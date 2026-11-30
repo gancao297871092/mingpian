@@ -186,7 +186,9 @@ const styles = StyleSheet.create({
     fontSize: setSpText(12),
     fontWeight: '400',
     color: '#333333',
-    lineHeight: scaleSizeH(12),
+    // 行高不能等于字号：1.0× 行高会裁切 g/y/p 等拉丁字母降部（"Ying" 的 g 底部缺一块）；
+    // 17（≈1.4×）与 my/tabs/common.tsx 对齐设计稿的 authorName 一致
+    lineHeight: scaleSizeH(17),
   },
   companyName: {
     fontSize: setSpText(10),

@@ -22,6 +22,7 @@ import Toast from 'react-native-toast-message';
 import SafeView from '@/components/SafeView';
 import EmptyState from '@/components/EmptyState';
 import { useMessageUnreadStore } from '@/store/message';
+import { useUserStore } from '@/store/user';
 import { isPushNotificationEnabled } from '@/native/JPush';
 import { openNotificationSettings } from '@/utils/permission';
 import { storageUtils } from '@/utils/storage';
@@ -84,6 +85,7 @@ export default function MessagePage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
+  const myId = useUserStore(s => s.userInfo?.wqUser?.id);
 
   // 支持推送点击跳转指定初始子 tab（如互动通知 → interaction），后续参数变化也响应
   const route = useRoute<RouteProp<MainTabParamList, 'message'>>();
@@ -265,13 +267,16 @@ export default function MessagePage() {
   // ===== 私信 tab（figma 29）=====
   const renderPrivateItem = useCallback(
     ({ item }: { item: any }) => {
-      const name = item.cpName || item.sendUserNickname || item.sendUsername || '未知用户';
+      // 私信列表展示用户昵称（优先昵称/姓名/用户名），不再优先企业名
+      const name = item.sendUserNickname || item.sendUserRealName || item.sendUsername || '未知用户';
       // 名片消息预览：新口径 msgType=2 + 历史 <custom-card> 海报格式，都归一为 [名片]；
       // 会话列表接口不返回 msgType 时兜底识别 content 形态 `cardId&海报url`（如 458&https://…/cards/…）
       const content = item.content || '';
       const isCardMsg =
         item.msgType === 2 || content.includes('<custom-card>') || /^\d+&https?:\/\//.test(content);
       const lastContent = isCardMsg ? '[名片]' : content;
+      // 消息摘要前缀（figma 批注 5）：最后一条是我发的且对方已读 → 摘要前加「已读 · 」
+      const peerRead = Number(item.userId) === Number(myId) && item.beMsgStatus === 1;
       return (
         <TouchableOpacity
           activeOpacity={0.7}
@@ -292,7 +297,7 @@ export default function MessagePage() {
               {name}
             </Text>
             <Text style={styles.rowDesc} numberOfLines={1}>
-              {lastContent}
+              {peerRead ? `已读 · ${lastContent}` : lastContent}
             </Text>
           </View>
           <View style={styles.rowRight}>
@@ -302,7 +307,7 @@ export default function MessagePage() {
         </TouchableOpacity>
       );
     },
-    [navigation],
+    [navigation, myId],
   );
 
   // ===== 互动 tab（figma 30）=====

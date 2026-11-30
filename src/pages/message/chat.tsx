@@ -196,8 +196,9 @@ export default function MessageChat() {
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
-  // 未发送草稿按会话存本地（MMKV），下次进入自动填入；发送成功即清空
-  const draftKey = peerUserId ? `chat_draft_${peerUserId}` : '';
+  // 未发送草稿按「我+对方」会话存本地（MMKV），下次进入自动填入；发送成功即清空。
+  // key 必须带 myId：MMKV 是设备级存储，不带我的话同机换账号（C 对 B）会读到别人（A 对 B）的草稿
+  const draftKey = myId && peerUserId ? `chat_draft_${myId}_${peerUserId}` : '';
   const [input, setInput] = useState(() => (draftKey ? storageUtils.getString(draftKey) || '' : ''));
   const updateInput = useCallback(
     (text: string) => {
@@ -823,8 +824,8 @@ export default function MessageChat() {
           )}
         </Animated.View>
         {/* 提示行：高度计入键盘上顶公式（用 padding 而非 margin 以便 onLayout 可测）。
-            预检不可发送（超条数/被拉黑）时替换为灰色限制提示条 */}
-        {sendBlocked ? (
+            预检不可发送（超条数/被拉黑）时显示灰色限制提示条 */}
+        {sendBlocked && (
           <View
             style={styles.gateBar}
             onLayout={e => {
@@ -833,15 +834,6 @@ export default function MessageChat() {
           >
             <Text style={styles.gateBarText}>{sendGate?.limitTip || '当前无法发送消息'}</Text>
           </View>
-        ) : (
-          <Text
-            style={styles.quickHint}
-            onLayout={e => {
-              layoutHeight.current.hint = e.nativeEvent.layout.height;
-            }}
-          >
-            发送名片，让对方更快认识你
-          </Text>
         )}
         {/* 输入区：与键盘 1:1 上移；区内 touch 不触发收键盘 */}
         <Animated.View
@@ -882,6 +874,8 @@ export default function MessageChat() {
               maxLength={500}
               multiline
               editable={!sendBlocked}
+              // 不可发送时连点击也禁用：editable=false 在 iOS 多行下仍可能响应触摸弹键盘
+              pointerEvents={sendBlocked ? 'none' : 'auto'}
             />
             <TouchableOpacity
               activeOpacity={0.85}
@@ -1155,12 +1149,6 @@ const styles = StyleSheet.create({
     fontSize: setSpText(11),
     color: '#A2AAB7',
     textAlign: 'center',
-  },
-  quickHint: {
-    textAlign: 'center',
-    fontSize: setSpText(11),
-    color: '#A2AAB7',
-    paddingVertical: scaleSizeH(12),
   },
   // 输入区
   compose: {

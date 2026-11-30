@@ -60,7 +60,6 @@ const BODY_LIMIT = 1000;
 const EDIT_BOTTOM_GAP = scaleSizeH(26);
 const LONG_BODY_LIMIT = 10000;
 const GUIDE_SHOWN_KEY = 'publishGuideShown';
-const SYNC_ON_KEY = 'publishSyncOn';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -299,18 +298,17 @@ export default function Publish() {
   const [commentWho, setCommentWho] = useState<CommentKey>('everyone');
   const { userInfo, setUserInfo } = useUserStore();
   /**
-   * 同步开关初值：本地已选（本次发布流程内）优先，否则用服务端默认值 aiConnectDefault
-   * （与「隐私与权限 > AI产业连接」同一开关），两者都无则默认关并弹引导询问。
+   * 同步开关初值 = 服务端默认值 aiConnectDefault（与「隐私与权限 > AI产业连接」同一开关）。
+   * 发布页的单条调整只影响本次发布，不持久化（设置页文案：不会改默认值）；
+   * 引导弹窗的「默认开启/保持关闭」才是保存默认值（chooseSyncDefault 会同步服务端）。
+   * 服务端无值（首次使用）默认关并弹引导询问。
    */
   const [syncOn, setSyncOnState] = useState(() => {
-    const local = storageUtils.getString(SYNC_ON_KEY);
-    if (local === '1' || local === '0') return local === '1';
     const server = useUserStore.getState().userInfo?.wqUser?.aiConnectDefault;
     return server === undefined ? false : Number(server) === 1;
   });
   const setSyncOn = (enabled: boolean) => {
     setSyncOnState(enabled);
-    storageUtils.set(SYNC_ON_KEY, enabled ? '1' : '0');
   };
   const [aiHelpVisible, setAiHelpVisible] = useState(false);
 

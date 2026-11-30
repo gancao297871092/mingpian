@@ -1,0 +1,16 @@
+diff --git a/node_modules/react-native/React/Fabric/Mounting/ComponentViews/TextInput/RCTTextInputComponentView.mm b/node_modules/react-native/React/Fabric/Mounting/ComponentViews/TextInput/RCTTextInputComponentView.mm
+index c0e56ac..156dc31 100644
+--- a/node_modules/react-native/React/Fabric/Mounting/ComponentViews/TextInput/RCTTextInputComponentView.mm
++++ b/node_modules/react-native/React/Fabric/Mounting/ComponentViews/TextInput/RCTTextInputComponentView.mm
+@@ -645,7 +645,10 @@ - (void)setDefaultInputAccessoryView
+ {
+   // InputAccessoryView component sets the inputAccessoryView when inputAccessoryViewID exists
+   if (_backedTextInputView.inputAccessoryViewID) {
+-    if (_backedTextInputView.isFirstResponder) {
++    // Only reload before the accessory view is linked. Reloading on every props update
++    // (e.g. each keystroke bumps mostRecentEventCount) kills in-progress IME composition
++    // (Chinese/Japanese marked text) on the first responder.
++    if (_backedTextInputView.isFirstResponder && _backedTextInputView.inputAccessoryView == nil) {
+       [_backedTextInputView reloadInputViews];
+     }
+     return;
