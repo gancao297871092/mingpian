@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, type TextStyle } from 'react-native';
+import { normalizeNewlines } from '@/utils/bbsContent';
 
 /**
  * 话题解析口径：# 起、到空白符或下一个 # 止（允许 #话题# 闭合写法）。
@@ -42,10 +43,12 @@ interface RichTextProps {
 }
 
 export default function RichText({ content, style, tagStyle, onTagPress }: RichTextProps) {
-  const parts = useMemo(() => parseTags(content), [content]);
+  // 先归一换行表示（\r\n、<br> 等），保证正文换行在纯文本渲染下不丢失
+  const text = useMemo(() => normalizeNewlines(content), [content]);
+  const parts = useMemo(() => parseTags(text), [text]);
 
   if (parts.length === 0) {
-    return <Text style={style}>{content}</Text>;
+    return <Text style={style}>{text}</Text>;
   }
 
   return (
