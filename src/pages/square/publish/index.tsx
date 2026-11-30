@@ -34,6 +34,7 @@ import AppBottomSheet from '@/components/AppBottomSheet';
 import ImageUploader from '@/components/ImageUploader';
 import VideoUploader from '@/components/VideoUploader';
 import { storageUtils } from '@/utils/storage';
+import { useUserStore } from '@/store/user';
 import { getEditorResult } from '@/utils/editorBridge';
 import { scaleSizeH, scaleSizeW } from '@/utils/screenUtils';
 import { getFeedCoverHeight } from '@/utils/feedLayout';
@@ -296,7 +297,17 @@ export default function Publish() {
   const [reprintSource, setReprintSource] = useState('');
   const [reprintDraft, setReprintDraft] = useState('');
   const [commentWho, setCommentWho] = useState<CommentKey>('everyone');
-  const [syncOn, setSyncOnState] = useState(() => storageUtils.getString(SYNC_ON_KEY) === '1');
+  const { userInfo, setUserInfo } = useUserStore();
+  /**
+   * 同步开关初值：本地已选（本次发布流程内）优先，否则用服务端默认值 aiConnectDefault
+   * （与「隐私与权限 > AI产业连接」同一开关），两者都无则默认关并弹引导询问。
+   */
+  const [syncOn, setSyncOnState] = useState(() => {
+    const local = storageUtils.getString(SYNC_ON_KEY);
+    if (local === '1' || local === '0') return local === '1';
+    const server = useUserStore.getState().userInfo?.wqUser?.aiConnectDefault;
+    return server === undefined ? false : Number(server) === 1;
+  });
   const setSyncOn = (enabled: boolean) => {
     setSyncOnState(enabled);
     storageUtils.set(SYNC_ON_KEY, enabled ? '1' : '0');
@@ -379,6 +390,23 @@ export default function Publish() {
     storageUtils.set(GUIDE_SHOWN_KEY, '1');
     setSyncOn(enabled);
     setEntryDialog(enabled ? 'onConfirm' : 'offConfirm');
+    // 同步服务端默认值（与「隐私与权限 > AI产业连接」同一开关）：乐观更新，失败回滚
+    if (userInfo?.wqUser) {
+      const prev = userInfo.wqUser.aiConnectDefault;
+      const next = enabled ? 1 : 0;
+      setUserInfo({ ...userInfo, wqUser: { ...userInfo.wqUser, aiConnectDefault: next } });
+      API.user
+        .baseUpdate({ aiConnectDefault: next })
+        .then(res => {
+          if (res.code !== '200') throw new Error(res.msg || 'error');
+        })
+        .catch(() => {
+          const cur = useUserStore.getState().userInfo;
+          if (cur?.wqUser) {
+            setUserInfo({ ...cur, wqUser: { ...cur.wqUser, aiConnectDefault: prev } });
+          }
+        });
+    }
   };
 
   const enableSyncOnce = () => {

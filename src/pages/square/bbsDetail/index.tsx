@@ -415,6 +415,11 @@ function CommentItem({
       <View style={styles.commentBody}>
         <View style={styles.replyNameRow}>
           <Text style={styles.commentName} numberOfLines={1}>{item.userName}</Text>
+          {item.isAuthor && (
+            <View style={styles.authorBadge}>
+              <Text style={styles.authorBadgeText}>作者</Text>
+            </View>
+          )}
         </View>
         <Text style={styles.commentContent}>{item.content}</Text>
         <View style={styles.commentMetaRow}>
@@ -793,6 +798,8 @@ export default function BbsDetail() {
           if (!mine.time) mine.time = '刚刚';
           if (!mine.userName && currentName) mine.userName = currentName;
           if (!mine.avatar && currentAvatar) mine.avatar = currentAvatar;
+          // 接口可能不回传 isAuthor，本地按「当前用户即动态作者」回填，昵称后立即显示「作者」徽标
+          if (!mine.isAuthor && isBbsAuthor) mine.isAuthor = true;
           if (replyTarget) {
             // 仅回复二级评论时展示"回复 xx"（与列表接口口径一致）
             if (!mine.replyTo && replyTarget.replyToName) mine.replyTo = replyTarget.replyToName;
@@ -818,7 +825,7 @@ export default function BbsDetail() {
         })
         .catch(() => { });
     },
-    [replyTarget, route.params.id, currentName, currentAvatar],
+    [replyTarget, route.params.id, currentName, currentAvatar, isBbsAuthor],
   );
 
   const onToggleTop = useCallback(

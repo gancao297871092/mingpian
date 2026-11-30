@@ -827,7 +827,8 @@ const styles = StyleSheet.create({
   },
   searchBar: {
     flex: 1,
-    height: scaleSizeH(44),
+    // 不写死高度：系统字体放大时（如 iPhone 12 开了大字体）搜索框随文字撑高，避免文字贴边/裁切
+    minHeight: scaleSizeH(44),
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#F5F5F5',
@@ -1155,7 +1156,8 @@ const styles = StyleSheet.create({
   },
   followBtn: {
     minWidth: scaleSizeW(64),
-    height: scaleSizeH(28),
+    // 不写死高度：系统字体放大时按钮随文字撑高
+    minHeight: scaleSizeH(28),
     borderRadius: scaleSizeW(90),
     borderWidth: 1,
     borderColor: BLUE,
@@ -1168,7 +1170,7 @@ const styles = StyleSheet.create({
   },
   followBtnText: {
     fontSize: setSpText(12),
-    lineHeight: setSpText(12),
+    // 不写死 lineHeight：等于字号的行高在系统字体放大时会裁切文字
     color: BLUE,
   },
   followBtnTextDone: {
