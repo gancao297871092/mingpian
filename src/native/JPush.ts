@@ -67,6 +67,18 @@ export function addPushNotificationListener(cb: (e: JPushNotificationEvent) => v
   JPush.addNotificationListener(cb as any);
 }
 
+/** 查询系统通知开关是否开启（双端；Android 返回 0/1 归一为 boolean，查询失败按已开启处理避免误弹引导） */
+export function isPushNotificationEnabled(): Promise<boolean> {
+  return new Promise(resolve => {
+    if (!pushSupported) return resolve(true);
+    try {
+      JPush.isNotificationEnabled((enabled: boolean | number) => resolve(!!enabled));
+    } catch {
+      resolve(true);
+    }
+  });
+}
+
 /** Android 13+ 通知运行时权限 */
 export function requestPushPermission(): void {
   if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {

@@ -450,6 +450,10 @@ export default function Publish() {
 
   const setActiveBody = activeTab === 'video' ? setVideoBody : setBody;
   const bodyInputRef = useRef<TextInput>(null);
+  /** 正文最近一次光标位置（onSelectionChange 维护；null=从未聚焦过，按文末插入） */
+  const bodySelectionRef = useRef<{ start: number; end: number } | null>(null);
+  /** 受控 selection：插入话题后把光标落到 # 之后，原生应用一次即释放（避免锁死用户移动光标） */
+  const [bodySelection, setBodySelection] = useState<{ start: number; end: number } | undefined>(undefined);
   const publishActionRef = useRef<() => void>(() => {});
 
   const openLongEditor = (insertOnMount?: string) => {
@@ -485,9 +489,21 @@ export default function Publish() {
   };
 
   const insertActiveBody = (insert: string) => {
-    setActiveBody(prev => (
-      prev.length >= BODY_LIMIT ? prev : prev + insert.slice(0, BODY_LIMIT - prev.length)
-    ));
+    // 在光标处插入（点话题按钮时焦点在按钮上，正文已 blur，光标取自 onSelectionChange 缓存）；
+    // 有选区时替换选区内容
+    const sel = bodySelectionRef.current;
+    const cur = activeTab === 'video' ? videoBody : body;
+    const start = sel ? Math.min(Math.min(sel.start, sel.end), cur.length) : cur.length;
+    const end = sel ? Math.min(Math.max(sel.start, sel.end), cur.length) : cur.length;
+    setActiveBody(prev => {
+      const s = sel ? Math.min(start, prev.length) : prev.length;
+      const e = sel ? Math.min(end, prev.length) : prev.length;
+      const room = BODY_LIMIT - (prev.length - (e - s));
+      if (room <= 0) return prev;
+      return prev.slice(0, s) + insert.slice(0, room) + prev.slice(e);
+    });
+    // 光标移到插入内容之后（未聚焦过则落在文末）
+    setBodySelection({ start: Math.min(start + insert.length, BODY_LIMIT), end: Math.min(start + insert.length, BODY_LIMIT) });
   };
 
   const enterBodyEditing = (insert?: string) => {
@@ -879,6 +895,13 @@ export default function Publish() {
           scrollEnabled
           maxLength={BODY_LIMIT}
           value={bodyValue}
+          selection={bodySelection}
+          onSelectionChange={e => {
+            // 话题按钮按光标插入用：缓存最新光标位置
+            bodySelectionRef.current = e.nativeEvent.selection;
+            // 受控 selection 已被原生应用/被用户改变后释放，避免光标被锁死
+            if (bodySelection) setBodySelection(undefined);
+          }}
           onChangeText={v => {
             // 话题输入拦截：超长截断 + 提示（2 秒节流）
             const r = clampTopics(v);

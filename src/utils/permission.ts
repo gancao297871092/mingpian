@@ -97,3 +97,24 @@ export async function requestPermission(type: PermissionType): Promise<Permissio
 export function openAppSettings(): void {
   Linking.openSettings();
 }
+
+/**
+ * 跳系统「通知设置」页（用于推送引导横幅「去开启」）：
+ * - Android：直达本应用的通知设置页（部分 ROM 不支持该 intent 时降级到应用详情设置页）；
+ * - iOS：打开本应用设置页（页面内含「通知」开关项）。
+ */
+export async function openNotificationSettings(): Promise<void> {
+  if (Platform.OS === 'android') {
+    try {
+      const pkg = 'com.wqlccx.com'; // android/app/build.gradle applicationId（无 flavors/suffix）
+      await Linking.sendIntent('android.settings.APP_NOTIFICATION_SETTINGS', [
+        { key: 'android.provider.extra.APP_PACKAGE', value: pkg },
+        { key: 'app_package', value: pkg },
+      ]);
+      return;
+    } catch {
+      // 降级走通用设置页
+    }
+  }
+  Linking.openSettings();
+}

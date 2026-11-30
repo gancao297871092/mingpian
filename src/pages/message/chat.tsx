@@ -55,7 +55,7 @@ interface ChatMessage {
   msgTime: string;
   /** 消息类型：1 文字（默认/缺省）/ 2 名片（content=名片ID，渲染名片卡片，点击跳名片详情） */
   msgType?: number;
-  /** 接收方已读标记：我方消息 beMsgStatus=1 显示「已读」 */
+  /** 接收方已读标记：beMsgStatus=1 已读；只在我方最后一条消息下方显示「已读/未读」 */
   beMsgStatus?: number;
 }
 
@@ -468,6 +468,14 @@ export default function MessageChat() {
     return items;
   }, [messages]);
 
+  /** 我方最后一条留言 id：已读/未读状态只显示在这条消息下方 */
+  const lastSelfMsgId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (Number(messages[i].userId) === Number(myId)) return messages[i].id;
+    }
+    return null;
+  }, [messages, myId]);
+
   // ===== 发送留言 =====
   const doSend = useCallback(
     async (content: string, msgType: 1 | 2 = 1): Promise<boolean> => {
@@ -689,12 +697,15 @@ export default function MessageChat() {
                 </Text>
               </View>
             )}
-            {isSelf && msg.beMsgStatus === 1 ? <Text style={styles.readFlag}>已读</Text> : null}
+            {/* 已读/未读：只显示在我方最后一条消息下方 */}
+            {isSelf && msg.id === lastSelfMsgId ? (
+              <Text style={styles.readFlag}>{msg.beMsgStatus === 1 ? '已读' : '未读'}</Text>
+            ) : null}
           </View>
         </View>
       );
     },
-    [myId, myAvatar, peer.avatar, peer.name, peer.cpName, peerUserId, navigation, cardAspects],
+    [myId, myAvatar, peer.avatar, peer.name, peer.cpName, peerUserId, navigation, cardAspects, lastSelfMsgId],
   );
 
   return (
