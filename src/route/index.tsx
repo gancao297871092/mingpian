@@ -988,7 +988,7 @@ export default function RootNavigator() {
           name="interactionFollow"
           component={FollowList}
           options={{
-            title: '关注',
+            title: '新增关注',
             headerStyle: { backgroundColor: '#FFFFFF' },
             headerTitleStyle: { color: '#000000' },
             headerShadowVisible: false,

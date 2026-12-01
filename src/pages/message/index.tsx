@@ -335,7 +335,7 @@ export default function MessagePage() {
       },
       {
         key: 'follow',
-        title: '关注',
+        title: '新增关注',
         desc: summary?.followLastContent || '查看新增关注',
         time: summary?.followLastTime,
         unread: summary?.followUnread ?? 0,
@@ -590,6 +590,8 @@ const styles = StyleSheet.create({
     paddingRight: scaleSizeW(10),
     backgroundColor: '#E0EAFF',
     borderRadius: scaleSizeW(24),
+    // 安卓不会因为父级 borderRadius 裁剪子视图，吉祥物左侧会盖住圆角，需裁剪出胶囊形
+    overflow: 'hidden',
   },
   bannerMascot: {
     position: 'absolute',

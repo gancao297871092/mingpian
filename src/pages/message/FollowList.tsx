@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -21,7 +21,8 @@ import {
 /**
  * 新增关注（互动消息详情，由「点赞与关注」拆出）
  * 数据：GET /v1/interaction/follow/list（每项 {id, kind:3, userId, userInfoVo, followedBack, isRead, createTime}，关注时间倒序分页）；
- * 进页即整组已读：POST /message/interaction/read {group:'follow'}。
+ * 红点规则（对齐 figma 38 批注 2 / CommentReplyList）：进入时按 isRead 在头像右上展示红点，不在进入时整组已读；
+ * 退出页面时整组已读 POST /message/interaction/read {group:'follow'}——再次进入仅对上次退出后新增的关注显示红点。
  */
 export default function FollowList() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -32,15 +33,12 @@ export default function FollowList() {
   const [pages, setPages] = useState(1);
   /** 本地回关状态覆盖（记录 id → followedBack） */
   const [followOverride, setFollowOverride] = useState<Record<string, number>>({});
-  /** 整组已读是否已完成：已完成后到的分页数据本地同步清红点 */
-  const readDoneRef = useRef(false);
 
   const fetchList = useCallback(async (pn: number, append: boolean) => {
     try {
       const res = await API.interaction.followList({ pageNum: pn, pageSize: 20 });
       const records = res.data?.list ?? [];
-      const normalized = readDoneRef.current ? records.map(it => ({ ...it, isRead: 1 })) : records;
-      setList(prev => (append ? [...prev, ...normalized] : normalized));
+      setList(prev => (append ? [...prev, ...records] : records));
       setPageNum(res.data?.pageNum ?? pn);
       setPages(res.data?.pages ?? 1);
     } catch {
@@ -50,18 +48,22 @@ export default function FollowList() {
     }
   }, []);
 
+  /** 整组已读：后端把本组通知置已读 + 同步底部 tab 红点（退出页面时调用） */
+  const markGroupRead = useCallback(async () => {
+    try {
+      await API.message.interactionRead({ group: 'follow' });
+      useMessageUnreadStore.getState().fetchUnread();
+    } catch {
+      // 静默
+    }
+  }, []);
+
   useEffect(() => {
     fetchList(1, false);
-    // 进入页面即把「关注」组通知置已读（清红点），并同步清掉列表项红点
-    API.message
-      .interactionRead({ group: 'follow' })
-      .then(() => {
-        readDoneRef.current = true;
-        useMessageUnreadStore.getState().fetchUnread();
-        setList(prev => prev.map(it => (it.isRead === 0 ? { ...it, isRead: 1 } : it)));
-      })
-      .catch(() => {});
-  }, [fetchList]);
+    return () => {
+      markGroupRead();
+    };
+  }, [fetchList, markGroupRead]);
 
   /** 回关（右侧「回关」按钮；followedBack=1 已回关置灰禁用） */
   const onFollowBack = useCallback(async (item: any) => {
@@ -86,7 +88,14 @@ export default function FollowList() {
           <TouchableOpacity
             activeOpacity={0.75}
             style={styles.itemRow}
-            onPress={() => targetUserId && navigation.navigate('userHome', { userId: targetUserId })}
+            onPress={() => {
+              if (!targetUserId) return;
+              // 点击该条即视为本次已读，本地清掉头像红点（对齐 CommentReplyList「本次浏览」）
+              setList(prev =>
+                prev.map(it => (String(it.id) === String(item.id) && it.isRead === 0 ? { ...it, isRead: 1 } : it)),
+              );
+              navigation.navigate('userHome', { userId: targetUserId });
+            }}
           >
             <MsgAvatar uri={item.userInfoVo?.avatar} name={name} showDot={item.isRead === 0} />
             <View style={styles.itemBody}>

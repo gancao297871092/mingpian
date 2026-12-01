@@ -3,6 +3,7 @@ import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
 import { storageUtils } from './storage';
 import { env } from '@/config/env';
 import { resetToLogin } from '@/route/navigationRef';
+import { useUserStore } from '@/store/user';
 
 export const BASE_URL = env.apiUrl;
 
@@ -35,9 +36,12 @@ let authAlertShowing = false;
 function handleAuthError() {
   // 只有「带着 token 却被拒」才是真·登录过期；游客态（无 token）调需登录接口属正常拒绝，
   // 静默 reject 由页面自身 catch 兜底——否则注销/未登录时每个聚焦页都会弹一次「登录已过期」
-  const hadToken = !!storageUtils.getString('token');
+  const hadToken = !!storageUtils.getString('token') || !!useUserStore.getState().token;
   storageUtils.remove('token');
   storageUtils.remove('userInfo');
+  // 同步清空用户 store：zustand persist 的 user-storage 快照随状态一并覆写，
+  // 否则只删底层 key 时，杀 App 重启后快照回填旧 token/userInfo，被封禁账号又「复活」成已登录态
+  useUserStore.getState().logout();
   if (!hadToken) return;
   if (authAlertShowing) return;
   authAlertShowing = true;
