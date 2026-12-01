@@ -1,6 +1,7 @@
 import Toast from 'react-native-toast-message';
+import { parseTopics } from '@/utils/bbsContent';
 
-/** 话题最大长度（话题 = # 起、到空白符或下一个 # 止，与 RichText / LongHtmlView 的解析口径一致） */
+/** 话题最大长度（话题口径见 parseTopics，与 RichText / LongHtmlView 显示端一致） */
 export const TOPIC_LIMIT = 20;
 
 let topicTipLastAt = 0;
@@ -18,24 +19,25 @@ export function tipTopicOverLimit() {
  * （按码点计数，与字数统计口径一致）；clamped = 是否发生了截断（用于触发提示）
  */
 export function clampTopics(input: string): { text: string; clamped: boolean } {
+  if (!input.includes('#')) return { text: input, clamped: false };
   let clamped = false;
-  const text = input.replace(/#([^\s#]+)#?/g, (raw, topic: string) => {
-    const chars = [...topic];
-    if (chars.length <= TOPIC_LIMIT) return raw;
-    clamped = true;
-    // 保留闭合 #（若有）
-    const closed = raw.endsWith('#') ? '#' : '';
-    return `#${chars.slice(0, TOPIC_LIMIT).join('')}${closed}`;
-  });
+  // parseTopics 解析无损：未截断时拼接结果与原文一致
+  const text = parseTopics(input)
+    .map(p => {
+      if (p.type !== 'tag') return p.value;
+      const chars = [...p.value];
+      if (chars.length <= TOPIC_LIMIT) return p.raw;
+      clamped = true;
+      // 保留闭合 #（若有）
+      const closed = p.raw && p.raw.length > p.value.length + 1 ? '#' : '';
+      return `#${chars.slice(0, TOPIC_LIMIT).join('')}${closed}`;
+    })
+    .join('');
   return { text, clamped };
 }
 
 /** 是否含超长话题（富文本 onHtmlChange 侧检测用：WebView 截断前的瞬时内容会带上来） */
 export function hasOverlongTopic(text: string): boolean {
-  const re = /#([^\s#]+)#?/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    if ([...m[1]].length > TOPIC_LIMIT) return true;
-  }
-  return false;
+  if (!text.includes('#')) return false;
+  return parseTopics(text).some(p => p.type === 'tag' && [...p.value].length > TOPIC_LIMIT);
 }

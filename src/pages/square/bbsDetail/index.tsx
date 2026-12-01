@@ -376,7 +376,7 @@ function ReplyRow({
                 <Text style={styles.commentReplyText}>回复</Text>
               </PermissionButton>
             </View>
-            <CommentLike commentId={reply.id} count={reply.likeCount} isLike={reply.isLike} showCount={false} />
+            <CommentLike commentId={reply.id} count={reply.likeCount} isLike={reply.isLike} />
           </View>
         </View>
       </View>

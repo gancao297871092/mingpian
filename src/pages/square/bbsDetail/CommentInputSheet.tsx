@@ -1,5 +1,5 @@
-import React, { forwardRef, useCallback, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { forwardRef, useCallback, useRef, useState } from 'react';
+import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { AppBottomSheetTextInput as BottomSheetTextInput } from '@/components/AppTextInput';
 import AppBottomSheet from '@/components/AppBottomSheet';
@@ -21,6 +21,9 @@ const CommentInputSheet = forwardRef<BottomSheetModal, CommentInputSheetProps>(f
 ) {
   const [text, setText] = useState('');
   const canSend = text.trim().length > 0;
+  const inputRef = useRef<TextInput>(null);
+  /** 每次弹层打开只手动聚焦一次 */
+  const focusedOnceRef = useRef(false);
 
   const handleSend = useCallback(() => {
     if (!canSend) return;
@@ -29,6 +32,15 @@ const CommentInputSheet = forwardRef<BottomSheetModal, CommentInputSheetProps>(f
     (ref as React.RefObject<BottomSheetModal>)?.current?.dismiss();
   }, [canSend, onSend, ref, text]);
 
+  // 弹层落位后再聚焦输入框：autoFocus 会在弹窗窗口未就绪时创建 InputConnection，
+  // 导致 Android 中文输入法组合态失效（拼音字母直接上屏、候选区空白，无法选词）
+  const onSheetChange = useCallback((index: number) => {
+    if (index >= 0 && !focusedOnceRef.current) {
+      focusedOnceRef.current = true;
+      inputRef.current?.focus();
+    }
+  }, []);
+
   return (
     <AppBottomSheet
       ref={ref}
@@ -36,16 +48,18 @@ const CommentInputSheet = forwardRef<BottomSheetModal, CommentInputSheetProps>(f
       bottomGap={false}
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
+      onChange={onSheetChange}
       onClose={() => {
         setText('');
+        focusedOnceRef.current = false;
         onClose?.();
       }}
     >
       <View style={styles.inputBox}>
         <BottomSheetTextInput
+          ref={inputRef}
           style={styles.input}
           multiline
-          autoFocus
           placeholder={placeholder}
           placeholderTextColor="#999999"
           selectionColor={BLUE}

@@ -69,12 +69,10 @@ const CUSTOM_CARD_TAG = '<custom-card>';
 const DEFAULT_CARD_ASPECT = 1.38;
 
 /**
- * 需要按键盘高度手动位移的平台：iOS 全量；Android 15+（API 35）。
- * Android 15 起强制 edge-to-edge（本应用 targetSdk 36），adjustResize 不再缩小窗口、
- * 键盘直接盖在页面上，必须与 iOS 一样按键盘高度上移输入区/列表；
- * Android 15 以下仍由 adjustResize 缩小页面，不做手动位移（避免重复上移）。
+ * 键盘位移策略：iOS 全量手动按键盘高度位移；
+ * Android 不做静态 API 版本假设——adjustResize 生效（容器被缩小）时不位移，
+ * resize 失效（Android 15+ edge-to-edge / HyperOS 等 ROM）时手动位移，见 onShow 的动态判定。
  */
-const MANUAL_KEYBOARD = Platform.OS === 'ios' || (Platform.OS === 'android' && Platform.Version >= 35);
 
 /** 时间分割线分组间隔：相邻留言超过 5 分钟则再显示一条时间（微信式，对齐 figma 32.消息详情） */
 const DIVIDER_GAP_MS = 5 * 60 * 1000;
@@ -229,12 +227,20 @@ export default function MessageChat() {
   /** 名片消息图片的宽高比（按 url 记忆，onLoad 后按真实比例展示） */
   const [cardAspects, setCardAspects] = useState<Record<string, number>>({});
 
-  // ===== 键盘升降：iOS/Android15+ 手动位移；Android15 以下由 adjustResize 缩小页面 =====
+  // ===== 键盘升降：iOS 手动位移；Android 动态判定（resize 生效则交给 resize，否则手动位移）=====
   // translateY 直接承载键盘高度（0~endCoordinates.height）；
   // 输入区与键盘 1:1 上移（插值 [0,500]→[0,-500]）；
   // 列表仅当内容真的被遮住时才上顶，内容底对齐输入区上沿（1:1 插值，见 listShift 注释）
   const translateY = useRef(new Animated.Value(0)).current;
   const layoutHeight = useRef({ keyboard: 0, contentHieght: 0, maxContentHieght: 0, hint: 0 });
+  /** 键盘手动位移量：iOS 恒为键盘高；Android 仅在 resize 未生效时为键盘高（resize 生效为 0） */
+  const shiftRef = useRef(0);
+  /** listWrap 最近一次实测高度（adjustResize 生效时键盘弹起会把它缩小） */
+  const lastListHRef = useRef(0);
+  /** 键盘关闭状态下的 listWrap 高度基准 */
+  const baseListHRef = useRef(0);
+  /** Android 键盘弹起后的延迟判定定时器（等 resize 布局落定） */
+  const kbdJudgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 布局尺寸变化后强制重算列表上顶量 */
   const [, forceRender] = useState(0);
   const listRef = useRef<FlatList<DisplayItem>>(null);
@@ -249,9 +255,9 @@ export default function MessageChat() {
 
   /**
    * 列表上顶量：内容底对齐到「输入区上沿」（不是键盘上沿——输入区浮在键盘上还占一段高度）
-   * = min(内容溢出量, 键盘高) − 提示行高；≤0 表示键盘没遮到内容，不顶
+   * = min(内容溢出量, 键盘手动位移量) − 提示行高；≤0 表示键盘没遮到内容，不顶
    */
-  const kbd = MANUAL_KEYBOARD ? layoutHeight.current.keyboard : 0;
+  const kbd = shiftRef.current;
   const over = layoutHeight.current.contentHieght - (layoutHeight.current.maxContentHieght - kbd);
   const listShift = Math.max(0, Math.min(Math.min(over, kbd) - layoutHeight.current.hint, 500));
 
@@ -272,6 +278,7 @@ export default function MessageChat() {
     Keyboard.dismiss();
     if (layoutHeight.current.keyboard !== 0) {
       layoutHeight.current.keyboard = 0;
+      shiftRef.current = 0;
       animateRun(0);
       forceRender(n => n + 1);
     }
@@ -282,15 +289,37 @@ export default function MessageChat() {
     const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const onShow = (e: any) => {
       if (!isFocused) return;
-      layoutHeight.current.keyboard = e?.endCoordinates?.height ?? 0;
-      animateRun(MANUAL_KEYBOARD ? layoutHeight.current.keyboard : 0);
+      const kbH = e?.endCoordinates?.height ?? 0;
+      layoutHeight.current.keyboard = kbH;
+      if (Platform.OS === 'ios') {
+        shiftRef.current = kbH;
+        animateRun(kbH);
+        forceRender(n => n + 1);
+        return;
+      }
+      /**
+       * Android：adjustResize 生效时容器会同步缩小（交给 resize，无需手动位移）；
+       * edge-to-edge（Android 15+ 强制）或部分 ROM（HyperOS 等 resize 失效）时容器不变，
+       * 必须手动按键盘高度上移。resize 与 keyboardDidShow 同帧触发、React onLayout 稍晚到达，
+       * 延迟一拍量容器高度再判定，避免「resize+位移」双顶或「都不生效」不顶。
+       */
       forceRender(n => n + 1);
+      if (kbdJudgeTimerRef.current) clearTimeout(kbdJudgeTimerRef.current);
+      kbdJudgeTimerRef.current = setTimeout(() => {
+        const base = baseListHRef.current || lastListHRef.current;
+        const shrunk = base - lastListHRef.current;
+        const shift = shrunk > kbH / 2 ? 0 : kbH;
+        shiftRef.current = shift;
+        animateRun(shift);
+        forceRender(n => n + 1);
+      }, 120);
     };
     const onHide = () => {
       // 不看 isFocused：跳转/被压栈时失焦可能早于 keyboardWillHide，
       // 守卫会把 translateY 卡在键盘高度（返回后输入区悬空）
       if (layoutHeight.current.keyboard === 0) return;
       layoutHeight.current.keyboard = 0;
+      shiftRef.current = 0;
       animateRun(0);
       forceRender(n => n + 1);
     };
@@ -299,6 +328,7 @@ export default function MessageChat() {
     return () => {
       showSub.remove();
       hideSub.remove();
+      if (kbdJudgeTimerRef.current) clearTimeout(kbdJudgeTimerRef.current);
     };
   }, [isFocused, animateRun]);
 
@@ -768,7 +798,21 @@ export default function MessageChat() {
         {/* 留言列表：顶部锚定；加载历史保持当前位置；随键盘按溢出量上顶 */}
         <Animated.View
           onLayout={e => {
-            layoutHeight.current.maxContentHieght = e.nativeEvent.layout.height;
+            const h = e.nativeEvent.layout.height;
+            layoutHeight.current.maxContentHieght = h;
+            // 记录实测高度：键盘弹起后若 adjustResize 生效，容器会被缩小（判定 resize 是否生效的依据）
+            lastListHRef.current = h;
+            if (layoutHeight.current.keyboard === 0) baseListHRef.current = h;
+            // resize 的 onLayout 晚于 120ms 判定到达时（低端机偶发），兜底取消手动位移避免双顶
+            const kb = layoutHeight.current.keyboard;
+            if (Platform.OS === 'android' && kb > 0 && shiftRef.current > 0) {
+              const shrunk = (baseListHRef.current || h) - h;
+              if (shrunk > kb / 2) {
+                shiftRef.current = 0;
+                animateRun(0);
+                forceRender(n => n + 1);
+              }
+            }
             if (Platform.OS === 'android' && stickToBottomRef.current) {
               requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: false }));
             }

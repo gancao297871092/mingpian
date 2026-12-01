@@ -4,6 +4,7 @@ import RenderHtml, { type MixedStyleDeclaration } from 'react-native-render-html
 import Svg, { Path } from 'react-native-svg';
 import Video from 'react-native-video';
 import { scaleSizeH, scaleSizeW } from '@/utils/screenUtils';
+import { parseTopics } from '@/utils/bbsContent';
 
 /** video 标签替换为 OSS 截帧 img（render-html 不支持 video 标签）；img 统一加 OSS 缩放参数避免加载原图 */
 export function normalizeLongHtmlForPreview(html: string): string {
@@ -26,37 +27,34 @@ export function normalizeLongHtmlForPreview(html: string): string {
 
 /** 话题主题色（与全局主色一致） */
 const TOPIC_COLOR = '#2962D4';
-/** 话题口径与 topicLimit.ts 一致：# 起、到空白符或下一个 #（允许未闭合尾话题） */
-const TOPIC_TEXT_RE = /#([^\s#<>]+)#?/g;
 
 /**
  * 文本节点内的 #话题# 染主题蓝（编辑器插入话题只是裸 # 字符，HTML 里没有话题标记，
  * 由显示端按约定补 span）。只处理文本节点（[^<]+ 段），标签/属性（如 style 的 # 色值）不触碰。
+ * 话题口径见 parseTopics（# 起到空白/下一个 # 止，相邻话题共享中间 #）；文本节点传 '<>' 避免跨标签匹配。
  */
 export function highlightTopicHtml(html: string): string {
   return html.replace(/<[^>]+>|[^<]+/g, seg => {
     if (seg.startsWith('<')) return seg;
-    return seg.replace(TOPIC_TEXT_RE, `<span style="color:${TOPIC_COLOR}">$&</span>`);
+    return parseTopics(seg, '<>')
+      .map(p => (p.type === 'tag' ? `<span style="color:${TOPIC_COLOR}">${p.raw}</span>` : p.value))
+      .join('');
   });
 }
 
 /** 纯文本预览分支的话题染色（与 highlightTopicHtml 同口径，避免转场后颜色闪烁） */
 function renderTopicPlainText(text: string): React.ReactNode[] {
-  const out: React.ReactNode[] = [];
-  let last = 0;
-  text.replace(/#([^\s#]+)#?/g, (m, _t: string, offset: number) => {
-    if (offset > last) out.push(text.slice(last, offset));
-    out.push(
-      <Text key={`topic-${offset}`} style={{ color: TOPIC_COLOR }}>
-        {m}
-      </Text>,
-    );
-    last = offset + m.length;
-    return m;
-  });
-  if (out.length === 0) return [text];
-  if (last < text.length) out.push(text.slice(last));
-  return out;
+  const parts = parseTopics(text);
+  if (!parts.some(p => p.type === 'tag')) return [text];
+  return parts.map((p, i) =>
+    p.type === 'tag' ? (
+      <Text key={`topic-${i}`} style={{ color: TOPIC_COLOR }}>
+        {p.raw}
+      </Text>
+    ) : (
+      p.value
+    ),
+  );
 }
 
 /** 视频截帧图 → 点击内联播放 */

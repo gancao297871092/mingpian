@@ -14,3 +14,21 @@ index c0e56ac..156dc31 100644
        [_backedTextInputView reloadInputViews];
      }
      return;
+diff --git a/node_modules/react-native/ReactCommon/react/renderer/textlayoutmanager/platform/ios/react/renderer/textlayoutmanager/RCTAttributedTextUtils.mm b/node_modules/react-native/ReactCommon/react/renderer/textlayoutmanager/platform/ios/react/renderer/textlayoutmanager/RCTAttributedTextUtils.mm
+index f96a049..9b8f2ad 100644
+--- a/node_modules/react-native/ReactCommon/react/renderer/textlayoutmanager/platform/ios/react/renderer/textlayoutmanager/RCTAttributedTextUtils.mm
++++ b/node_modules/react-native/ReactCommon/react/renderer/textlayoutmanager/platform/ios/react/renderer/textlayoutmanager/RCTAttributedTextUtils.mm
+@@ -530,6 +530,13 @@ static BOOL RCTIsAttributeEffectivelySame(
+     NSDictionary<NSAttributedStringKey, id> *insensitiveAttributes,
+     const TextAttributes &baseTextAttributes)
+ {
++  // The event emitter is React-internal metadata, not something UIKit shows, and a TextInput dispatches its events
++  // through its own emitter rather than through this attribute. Text typed into the field often carries no
++  // emitter while the state echoing it does, so comparing it reports a difference for identical text.
++  if ([attributeKey isEqualToString:RCTAttributedStringEventEmitterKey]) {
++    return YES;
++  }
++
+   id attribute1 = attributes1[attributeKey] ?: insensitiveAttributes[attributeKey];
+   id attribute2 = attributes2[attributeKey] ?: insensitiveAttributes[attributeKey];
+ 
