@@ -1226,6 +1226,9 @@ export default function Publish() {
           <Image source={ICONS.back} style={styles.icon25} />
         </TouchableOpacity>
         <Text style={styles.reprintTitle}>转载来源</Text>
+        <TouchableOpacity style={styles.reprintDone} hitSlop={8} onPress={confirmReprint}>
+          <Text style={styles.reprintDoneText}>完成</Text>
+        </TouchableOpacity>
       </View>
       <View style={styles.reprintInfo}>
         <Image source={ICONS.tip} style={styles.icon16} />
@@ -1986,6 +1989,18 @@ const styles = StyleSheet.create({
     fontSize: scaleSizeW(17),
     fontWeight: '600',
     color: TEXT_MAIN,
+  },
+  reprintDone: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+  },
+  reprintDoneText: {
+    fontSize: scaleSizeW(15),
+    fontWeight: '600',
+    color: PRIMARY,
   },
   reprintInfo: {
     flexDirection: 'row',

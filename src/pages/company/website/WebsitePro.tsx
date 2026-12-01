@@ -392,6 +392,21 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
     }),
   ).current;
 
+  /** tab 栏手势：只接管纵向拖动（转发页面滚动）；横向留给 tab 栏自身横滑，
+   *  否则 headerPan 把横向拖动吞掉，末尾 tab 滑不出来 */
+  const tabsPan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 5 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderGrant: () => {
+        dragStartY.current = pageYsRef.current[String(activeTabRef.current)] || 0;
+      },
+      onPanResponderMove: (_e, g) => {
+        const key = String(activeTabRef.current);
+        pageRefs.current[key]?.scrollTo?.({ y: Math.max(dragStartY.current - g.dy, 0), animated: false });
+      },
+    }),
+  ).current;
+
   /** 点 tab：pager 滚动到目标页 + 切换（momentumEnd 里按 activeTabRef 去重） */
   const onTabPress = useCallback(
     (tab: WebsiteTab, index: number) => {
@@ -602,7 +617,7 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
           <Reanimated.View
             style={[styles.tabsWrap, { marginTop: cardGap }, tabsWrapStyle]}
             onLayout={(e) => setTabBarH(e.nativeEvent.layout.height)}
-            {...headerPan.panHandlers}
+            {...tabsPan.panHandlers}
           >
             <WebsiteTabs
               tabs={tabs}

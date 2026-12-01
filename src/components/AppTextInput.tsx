@@ -24,7 +24,8 @@ function useKeyboardCompletion(props: TextInputProps) {
       ...props,
       returnKeyType: multiline ? 'default' as const : 'done' as const,
       submitBehavior: multiline ? 'newline' as const : 'blurAndSubmit' as const,
-      onSubmitEditing: multiline ? undefined : Keyboard.dismiss,
+      // 调用方显式传了 onSubmitEditing 时尊重之（如发布页转载来源：完成=确认并返回上一层弹窗），否则只收键盘
+      onSubmitEditing: multiline ? undefined : (props.onSubmitEditing ?? Keyboard.dismiss),
       // 数字键盘无 return 键，由 RN 的原生辅助栏提供「完成」。
       inputAccessoryViewButtonLabel: '完成',
       inputAccessoryViewID: multiline ? accessoryId : undefined,

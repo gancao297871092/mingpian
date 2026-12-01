@@ -12,8 +12,8 @@ import type { RootStackParamList } from '@/route/map';
 
 const PRIMARY = '#2962D4';
 const PHONE_REG = /^[\d+\-\s]{5,20}$/;
-/** 联系人/职位输入上限（后端按 100 字符兜底；产品口径 20 字足够覆盖中英文姓名与职位名） */
-const NAME_MAX = 20;
+/** 输入上限（产品口径：联系人 10 / 职位 20 / 电话 20；后端按 100 字符兜底） */
+const NAME_MAX = 10;
 const POSITION_MAX = 20;
 const PHONE_MAX = 20;
 
@@ -33,8 +33,17 @@ export default function CompanyContactEdit() {
       Toast.show({ type: 'error', text1: '请输入联系人' });
       return;
     }
+    // 长度兜底：存量数据/粘贴超限（maxLength 只约束键盘输入）时在前端拦截，避免漏到后端 100 字符报错
+    if (name.trim().length > NAME_MAX) {
+      Toast.show({ type: 'error', text1: `联系人姓名不能超过${NAME_MAX}个字符` });
+      return;
+    }
+    if (position.trim().length > POSITION_MAX) {
+      Toast.show({ type: 'error', text1: `职位不能超过${POSITION_MAX}个字符` });
+      return;
+    }
     if (!phone.trim()) {
-      Toast.show({ type: 'error', text1: '请输入联系电话' });
+      Toast.show({ type: 'error', text1: '请输入电话' });
       return;
     }
     if (!PHONE_REG.test(phone.trim())) {

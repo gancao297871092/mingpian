@@ -41,6 +41,11 @@ export default function SysMessageDetail() {
       return { label: '查看相关动态', onPress: () => navigation.navigate('bbsDetail', { id: String(id) }) };
     }
     if (type.includes('COMPANY')) {
+      // 企业纠错消息：businessId 是采集企业 id（bs_company_info_collect）→ 未录入企业页
+      // （与搜索企业列表同口径：未录入来源跳 unjoinedCompanyInfo）
+      if (type === 'COMPANY_ERROR') {
+        return { label: '查看相关企业', onPress: () => navigation.navigate('unjoinedCompanyInfo', { id, source: 'collect' }) };
+      }
       return { label: '查看相关企业', onPress: () => navigation.navigate('companyPage', { id }) };
     }
     if (type.includes('CARD')) {
