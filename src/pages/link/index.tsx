@@ -206,7 +206,7 @@ export default function LinkPage() {
         <View style={styles.discoverCard}>
           <View style={styles.discoverHeader}>
             <Text style={styles.sectionTitle}>合作发现</Text>
-            <Text style={styles.discoverSub}>发现方向 · 查找企业</Text>
+            <Text style={styles.discoverSub}>发现产业关系</Text>
           </View>
           <View style={styles.discoverRow}>
             <TouchableOpacity

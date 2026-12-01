@@ -247,7 +247,12 @@ export default function Follows() {
 
   const renderItem = useCallback(
     ({ item }: { item: FollowUser }) => (
-      <View style={styles.row}>
+      // 点行进个人主页；右侧关注按钮是嵌套 Touchable，点击不会触发行跳转
+      <TouchableOpacity
+        style={styles.row}
+        activeOpacity={0.7}
+        onPress={() => navigation.navigate('userHome', { userId: Number(item.id) })}
+      >
         {item.avatar ? (
           <AppImage source={{ uri: item.avatar }} style={styles.avatar} contentFit="cover" transition={150} />
         ) : (
@@ -261,9 +266,9 @@ export default function Follows() {
           {!!item.company && <Text style={styles.company} numberOfLines={1}>{item.company}</Text>}
         </View>
         <FollowButton item={item} tab={tab} other={isOther} onToggle={onToggleFollow} />
-      </View>
+      </TouchableOpacity>
     ),
-    [tab, isOther, onToggleFollow],
+    [tab, isOther, onToggleFollow, navigation],
   );
 
   return (

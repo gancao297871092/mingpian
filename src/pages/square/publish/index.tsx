@@ -27,7 +27,7 @@ import LongHtmlView from '@/components/LongHtmlView';
 import ImagePicker from 'react-native-image-crop-picker';
 import { API } from '@/api';
 import { ensureInteractVerified } from '@/utils/interactGuard';
-import { extractMediaSrcs, isLongFormBbs } from '@/utils/bbsContent';
+import { extractMediaSrcs, isLongFormBbs, normalizeNewlines } from '@/utils/bbsContent';
 import SafeView from '@/components/SafeView';
 import { KAV_BEHAVIOR } from '@/utils/keyboard';
 import AppBottomSheet from '@/components/AppBottomSheet';
@@ -239,7 +239,8 @@ export default function Publish() {
         const d: any = res.data ?? {};
         const bbs = d.bbs ?? {};
         setTitle(bbs.title || '');
-        setBody(bbs.content || '');
+        // 纯文本正文回显：存储里的 <br>（含后端包裹的 \n）还原为输入框换行
+        setBody(normalizeNewlines(bbs.content || ''));
         const toUrl = (o: any) => (typeof o === 'string' ? o : (o?.mdUrl ?? o?.url ?? ''));
         const imageList: string[] = (d.imageList ?? []).map(toUrl).filter(Boolean);
         const videoList: string[] = (d.videoList ?? []).map(toUrl).filter(Boolean);
@@ -257,7 +258,7 @@ export default function Publish() {
           setActiveTab('video');
           // 视频动态读到的是 videoTitle/videoBody，需单独回显（顶部 setTitle/setBody 只作用于短图文 tab）
           setVideoTitle(bbs.title || '');
-          setVideoBody(bbs.content || '');
+          setVideoBody(normalizeNewlines(bbs.content || ''));
           setVideoUrl(videoList[0] || null);
           setVideoCover(coverUrl);
         }

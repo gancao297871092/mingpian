@@ -481,6 +481,9 @@ const styles = StyleSheet.create({
     gap: scaleSizeW(5),
   },
   badgeText: {
+    // flex:1 占满行内剩余宽度：Text 紧贴内容宽度时，部分 Android 机型（realme/OPPO 定制字体）
+    // 测量与排版宽度存在亚像素误差，会把最后一个字挤换行（如「已认证：内勤」折行）
+    flex: 1,
     fontSize: setSpText(12),
     fontWeight: '400',
     color: '#6C6C6C',

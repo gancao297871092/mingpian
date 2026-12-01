@@ -314,14 +314,20 @@ export default function UserHome() {
     tabRefs[key]?.ensureLoaded?.();
     swiperRef.current?.scrollToOffset({ offset: i * windowWidth, animated: true });
   };
-  const indicatorTranslate =
-    tabKeys.length > 1 && tabLayouts.length === tabKeys.length
-      ? position.interpolate({
-          inputRange: tabKeys.map((_, i) => i),
-          outputRange: tabLayouts.map(l => l.x + (l.w - scaleSizeW(24)) / 2),
-          extrapolate: 'clamp',
-        })
-      : 0;
+  /** 指示器数据就绪：tab 布局按 tabKeys 下标逐个齐全。
+   *  onLayout 乱序到达会产生稀疏数组（length 相等但有空洞），
+   *  空洞会让 interpolate 的 outputRange 出现 undefined，解析出 undefined 的 translateX 直接渲染崩溃 */
+  const indicatorReady =
+    tabKeys.length > 1 &&
+    tabLayouts.length === tabKeys.length &&
+    tabKeys.every((_, i) => tabLayouts[i] != null);
+  const indicatorTranslate = indicatorReady
+    ? position.interpolate({
+        inputRange: tabKeys.map((_, i) => i),
+        outputRange: tabLayouts.map(l => l.x + (l.w - scaleSizeW(24)) / 2),
+        extrapolate: 'clamp',
+      })
+    : 0;
 
   const onListHeight = useCallback(
     (tab: TabKey) => (h: number) => {
@@ -564,7 +570,9 @@ export default function UserHome() {
                   });
                   return (
                     <TouchableOpacity
-                      key={t.key}
+                      // key 带 tabKeys 构成：隐私设置致 tab 增减时强制重挂载，onLayout 全部重发，
+                      // 保证 tabLayouts 重新收集齐全（不移动的 tab 不会重发 onLayout）
+                      key={`${t.key}:${tabKeys.join(',')}`}
                       activeOpacity={0.7}
                       style={styles.tabItem}
                       onLayout={e => {
@@ -585,7 +593,7 @@ export default function UserHome() {
                   );
                 })}
               </View>
-              {tabKeys.length > 1 && tabLayouts.length === tabKeys.length && (
+              {indicatorReady && (
                 <Animated.View style={[styles.tabIndicator, { transform: [{ translateX: indicatorTranslate }] }]} />
               )}
               </Animated.View>

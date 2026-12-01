@@ -22,6 +22,8 @@ export interface AppBottomSheetProps {
   scrollable?: boolean;
   /** scrollable 模式下的弹层高度占比（0~1），默认 0.85 */
   heightRatio?: number;
+  /** scrollable 模式下的吸顶子节点下标（如头部固定、列表滚动时传 [0]） */
+  stickyHeaderIndices?: number[];
   /** 键盘行为（含输入框的弹层传 'interactive'，配合 BottomSheetTextInput） */
   keyboardBehavior?: 'interactive' | 'extend' | 'fillParent';
   keyboardBlurBehavior?: 'none' | 'restore';
@@ -40,6 +42,7 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
     bottomGap = true,
     scrollable = false,
     heightRatio = 0.85,
+    stickyHeaderIndices,
     keyboardBehavior,
     keyboardBlurBehavior,
     onChange,
@@ -87,6 +90,7 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
         <BottomSheetScrollView
           contentContainerStyle={[styles.content, contentStyle]}
           showsVerticalScrollIndicator={false}
+          stickyHeaderIndices={stickyHeaderIndices}
         >
           {children}
         </BottomSheetScrollView>

@@ -12,9 +12,10 @@ export function isLongFormBbs(bbs: BbsContent): boolean {
 /**
  * 统一动态正文的换行展示：\r\n / \r 归一为 \n，HTML 的 <br> 换行标签转为 \n，
  * 保证纯文本渲染（RN Text 本身就按 \n 换行）时换行不丢失。
+ * 后端会把上报的 <br> 包裹成 \n<br>\n 存储，故 <br> 连同紧邻的单个 \n 一并归一为一个换行。
  */
 export function normalizeNewlines(text: string): string {
-  return text.replace(/\r\n?/g, '\n').replace(/<br\s*\/?>/gi, '\n');
+  return text.replace(/\r\n?/g, '\n').replace(/\n?<br\s*\/?>\n?/gi, '\n');
 }
 
 export interface TopicPart {
