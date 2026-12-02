@@ -77,6 +77,9 @@ const DEFAULT_CARD_ASPECT = 1.38;
 /** 时间分割线分组间隔：相邻留言超过 5 分钟则再显示一条时间（微信式，对齐 figma 32.消息详情） */
 const DIVIDER_GAP_MS = 5 * 60 * 1000;
 
+/** 留言分页大小：初始与加载更多均按 20 条/页（需服务端 /message/open 支持 pageSize 参数） */
+const PAGE_SIZE = 20;
+
 /** 解析 `<custom-card>{cardId}&{posterUrl}` 结构的名片留言 */
 function parseCardMessage(content: string): { cardId: string; url: string } | null {
   if (!content.includes(CUSTOM_CARD_TAG)) return null;
@@ -401,7 +404,7 @@ export default function MessageChat() {
   // ===== 留言加载 =====
   const fetchMessages = useCallback(
     async (lastId?: number) => {
-      const res = await API.message.open({ userId: peerUserId, msgNumber, lastId });
+      const res = await API.message.open({ userId: peerUserId, msgNumber, lastId, pageSize: PAGE_SIZE });
       const list: ChatMessage[] = (res.data ?? []) as ChatMessage[];
       // 先解析本页名片图的真实宽高比，再连同消息一起渲染：内容首帧即最终高度，贴底滚动落点精确
       const aspects = await resolveCardAspects(list);
@@ -412,6 +415,8 @@ export default function MessageChat() {
         // 最新一页：升序存入，并锁定会话号（吸附底部默认开启，由 onContentSizeChange 贴底）
         if (list[0]?.msgNumber) setMsgNumber(list[0].msgNumber);
         setMessages(list.slice().reverse());
+        // 阈值取新旧服务端页大小的较小值 10：新服务端（pageSize=20）下仅在边界多发起一次空翻页，
+        // 旧服务端（固定10条，未升级时）也不会因 10<PAGE_SIZE 误判没有历史而导致无法上滑加载
         setHasMore(list.length >= 10);
         setInitialLoaded(true);
         // 兜底：分批渲染/图片尺寸全部落定后再贴一次底，保证进入会话必见最新一条
@@ -855,6 +860,11 @@ export default function MessageChat() {
               requestAnimationFrame(() => {
                 if (stickToBottomRef.current) listRef.current?.scrollToEnd({ animated: false });
                 initialScrollDoneRef.current = true;
+                // 内容不足一屏时没有滚动范围，「到顶加载历史」永远触发不了（表现为无法上滑）：
+                // 主动补拉历史，直到内容撑满一屏或没有更多（onLoadMore 内部有 hasMore/加载中去重守卫；
+                // 若整页都是重复 id 被过滤、内容高度不变，本回调不再触发，链路自然终止不会死循环）
+                const viewportH = lastListHRef.current || baseListHRef.current;
+                if (viewportH > 0 && h < viewportH) onLoadMore();
               });
             }}
           />

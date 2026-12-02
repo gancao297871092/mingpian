@@ -37,8 +37,8 @@ export namespace API {
   }
 
   export namespace message {
-    /** 打开留言会话（初始/加载更多共用：不传 lastId 拉最新 10 条，传 lastId 往前翻；服务端顺带把己方未读置已读） */
-    export function open(data: { userId?: number; msgNumber?: number; lastId?: number }) {
+    /** 打开留言会话（初始/加载更多共用：不传 lastId 拉最新一页，传 lastId 往前翻；pageSize 默认服务端 10，App 传 20；服务端顺带把己方未读置已读） */
+    export function open(data: { userId?: number; msgNumber?: number; lastId?: number; pageSize?: number }) {
       return request.post<any[]>('/message/open', data);
     }
     /** 发送留言（beUserId=对方用户ID；msgNumber 为空时服务端按历史会话复用/新建；返回已入库的留言实体；
