@@ -35,6 +35,9 @@ export default function SysMessageDetail() {
   /** 业务跳转：businessType 映射（未知类型不显示按钮） */
   const bizTarget = useCallback((): { label: string; onPress: () => void } | null => {
     if (!msg?.businessId || !msg.businessType) return null;
+    // 审核未通过：业务实体未入库/不可见（企业审核驳回无企业页可看，推送路由同样不跳详情），不显示跳转按钮
+    const msgCode = String(msg.msgCode ?? '').trim();
+    if (msgCode === 'COMPANY_CHECK_REJECT') return null;
     const type = String(msg.businessType).toUpperCase();
     const id = msg.businessId;
     if (type.includes('BBS')) {
