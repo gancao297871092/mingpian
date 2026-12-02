@@ -122,6 +122,24 @@ const DEFAULT_TAGS_STYLES: Record<string, MixedStyleDeclaration> = {
   pre: { marginTop: 0, marginBottom: 0 },
 };
 
+/**
+ * Quill 编辑器 class 样式 → RN 样式（编辑器所见 = 回显所得）。
+ * ql-align-*：textAlign；ql-indent-N：Quill 语义 padding-left 3em×N（em 按当前字号换算，与编辑器一致）。
+ */
+const QUILL_CLASS_STYLES: Record<string, MixedStyleDeclaration> = {
+  'ql-align-center': { textAlign: 'center' },
+  'ql-align-right': { textAlign: 'right' },
+  'ql-align-justify': { textAlign: 'justify' },
+  'ql-indent-1': { paddingLeft: '3em' as any },
+  'ql-indent-2': { paddingLeft: '6em' as any },
+  'ql-indent-3': { paddingLeft: '9em' as any },
+  'ql-indent-4': { paddingLeft: '12em' as any },
+  'ql-indent-5': { paddingLeft: '15em' as any },
+  'ql-indent-6': { paddingLeft: '18em' as any },
+  'ql-indent-7': { paddingLeft: '21em' as any },
+  'ql-indent-8': { paddingLeft: '24em' as any },
+};
+
 function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress, highlightTopics }: LongHtmlViewProps) {
   // 富文本构建整棵文档树会阻塞 JS 线程：先出纯文本轮廓，转场结束后再挂载完整渲染
   const [ready, setReady] = useState(false);
@@ -193,7 +211,11 @@ function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress,
       source={{ html: normalized }}
       baseStyle={baseStyle}
       tagsStyles={mergedTagsStyles}
+      classesStyles={QUILL_CLASS_STYLES}
       renderers={renderers as any}
+      // 空行 <p><br></p> 渲染成一行高（默认渲染 <Text>\n</Text> 会占两行）；
+      // 段落中间/开头的 <br> 不受影响仍正常换行
+      enableExperimentalBRCollapsing
       renderersProps={{
         img: {
           initialDimensions: { width: contentWidth, height: Math.round(contentWidth * 0.75) },
