@@ -1,5 +1,6 @@
-import React, { forwardRef, useId } from 'react';
+import React, { forwardRef, useCallback, useEffect, useId, useRef } from 'react';
 import {
+  findNodeHandle,
   InputAccessoryView,
   Keyboard,
   Platform,
@@ -8,9 +9,11 @@ import {
   TextInput as NativeTextInput,
   TouchableOpacity,
   View,
+  type NativeSyntheticEvent,
+  type TargetedEvent,
   type TextInputProps,
 } from 'react-native';
-import { BottomSheetTextInput as NativeBottomSheetTextInput } from '@gorhom/bottom-sheet';
+import { useBottomSheetInternal } from '@gorhom/bottom-sheet';
 
 /** iOS「完成」只结束输入，不调用表单提交或清空内容。 */
 function useKeyboardCompletion(props: TextInputProps) {
@@ -61,18 +64,78 @@ const Input = forwardRef<NativeTextInput, TextInputProps>(function InputWithComp
 export type AppTextInput = NativeTextInput;
 export const AppTextInput = Object.assign(Input, { State: NativeTextInput.State });
 
+/**
+ * 底部弹层输入框：不用 @gorhom/bottom-sheet 的 BottomSheetTextInput——它内部套的是
+ * react-native-gesture-handler v3 的 TextInput（NativeDetector 每个按键重建手势），
+ * iOS 上会打断中文输入法组合态（拼音直接上屏、无法成词）。
+ * 这里用 RN 原生 TextInput 复刻 gorhom 的焦点/键盘追踪（textInputNodesRef + animatedKeyboardState），
+ * 弹层 keyboardBehavior/keyboardBlurBehavior 行为与官方组件一致。
+ */
+const SheetTextInput = forwardRef<NativeTextInput, TextInputProps>(function SheetTextInputImpl(
+  { onFocus, onBlur, ...rest },
+  providedRef,
+) {
+  const ref = useRef<NativeTextInput | null>(null);
+  const { animatedKeyboardState, textInputNodesRef } = useBottomSheetInternal();
+
+  const handleOnFocus = useCallback(
+    (e: NativeSyntheticEvent<TargetedEvent>) => {
+      animatedKeyboardState.set(state => ({ ...state, target: e.nativeEvent.target }));
+      onFocus?.(e);
+    },
+    [onFocus, animatedKeyboardState],
+  );
+
+  const handleOnBlur = useCallback(
+    (e: NativeSyntheticEvent<TargetedEvent>) => {
+      const keyboardState = animatedKeyboardState.get();
+      // RN 0.86 类型声明里 currentlyFocusedInput 的返回值不在 findNodeHandle 形参联合类型中（运行时可收），收窄绕过
+      const currentFocusedInput = findNodeHandle(NativeTextInput.State.currentlyFocusedInput() as never);
+      const shouldRemoveCurrentTarget = keyboardState.target === e.nativeEvent.target;
+      const shouldIgnoreBlurEvent = !!currentFocusedInput && textInputNodesRef.current.has(currentFocusedInput);
+      if (shouldRemoveCurrentTarget && !shouldIgnoreBlurEvent) {
+        animatedKeyboardState.set(state => ({ ...state, target: undefined }));
+      }
+      onBlur?.(e);
+    },
+    [onBlur, animatedKeyboardState, textInputNodesRef],
+  );
+
+  useEffect(() => {
+    const nodes = textInputNodesRef.current;
+    const node = findNodeHandle(ref.current);
+    if (node) nodes.add(node);
+    return () => {
+      const n = findNodeHandle(ref.current);
+      if (!n) return;
+      const keyboardState = animatedKeyboardState.get();
+      if (keyboardState.target === n) {
+        animatedKeyboardState.set(state => ({ ...state, target: undefined }));
+      }
+      nodes.delete(n);
+    };
+  }, [textInputNodesRef, animatedKeyboardState]);
+
+  return (
+    <NativeTextInput
+      {...rest}
+      ref={input => {
+        ref.current = input;
+        if (typeof providedRef === 'function') providedRef(input);
+        else if (providedRef) providedRef.current = input;
+      }}
+      onFocus={handleOnFocus}
+      onBlur={handleOnBlur}
+    />
+  );
+});
+
 export const AppBottomSheetTextInput = forwardRef<NativeTextInput, TextInputProps>(
   function SheetInputWithCompletion(props, ref) {
     const { inputProps, accessory } = useKeyboardCompletion(props);
     return (
       <>
-        <NativeBottomSheetTextInput
-          {...inputProps}
-          ref={input => {
-            if (typeof ref === 'function') ref(input ?? null);
-            else if (ref) ref.current = input ?? null;
-          }}
-        />
+        <SheetTextInput {...inputProps} ref={ref} />
         {accessory}
       </>
     );

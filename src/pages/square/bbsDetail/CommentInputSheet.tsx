@@ -1,5 +1,11 @@
 import React, { forwardRef, useCallback, useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { AppBottomSheetTextInput as BottomSheetTextInput } from '@/components/AppTextInput';
 import AppBottomSheet from '@/components/AppBottomSheet';
@@ -29,11 +35,13 @@ const CommentInputSheet = forwardRef<BottomSheetModal, CommentInputSheetProps>(f
     if (!canSend) return;
     onSend?.(text.trim());
     setText('');
+    // 非受控输入框：手动清空原生侧文本
+    inputRef.current?.clear();
     (ref as React.RefObject<BottomSheetModal>)?.current?.dismiss();
   }, [canSend, onSend, ref, text]);
 
-  // 弹层落位后再聚焦输入框：autoFocus 会在弹窗窗口未就绪时创建 InputConnection，
-  // 导致 Android 中文输入法组合态失效（拼音字母直接上屏、候选区空白，无法选词）
+  // 弹层落位后再聚焦输入框：过早聚焦会在窗口未就绪时建立输入会话，
+  // 导致中文输入法组合态失效（拼音字母直接上屏、候选区空白，无法选词）
   const onSheetChange = useCallback((index: number) => {
     if (index >= 0 && !focusedOnceRef.current) {
       focusedOnceRef.current = true;
@@ -46,8 +54,10 @@ const CommentInputSheet = forwardRef<BottomSheetModal, CommentInputSheetProps>(f
       ref={ref}
       backgroundColor="#FFFFFF"
       bottomGap={false}
+      // 弹层跟随键盘上移、只占底部一段（fillParent 会撑满全屏导致布局错乱）
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
+      enableContentPanningGesture={false}
       onChange={onSheetChange}
       onClose={() => {
         setText('');
@@ -63,7 +73,9 @@ const CommentInputSheet = forwardRef<BottomSheetModal, CommentInputSheetProps>(f
           placeholder={placeholder}
           placeholderTextColor="#999999"
           selectionColor={BLUE}
-          value={text}
+          // 非受控：绑定 value 会让 iOS 拼音组合态被 JS 回写摧毁（RN #52552，gorhom 弹层内必现）；
+          // defaultValue + onChangeText 只读不回写，拼音/中文输入正常，发送时用 ref.clear() 清空
+          defaultValue={text}
           onChangeText={setText}
           maxLength={maxLength}
         />

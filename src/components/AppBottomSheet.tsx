@@ -27,8 +27,10 @@ export interface AppBottomSheetProps {
   /** 键盘行为（含输入框的弹层传 'interactive'，配合 BottomSheetTextInput） */
   keyboardBehavior?: 'interactive' | 'extend' | 'fillParent';
   keyboardBlurBehavior?: 'none' | 'restore';
-  /** 弹层落位回调（index>=0 表示已展开；输入框手动聚焦应在此时进行，autoFocus 过早会破坏 Android 输入法组合态） */
+  /** 弹层落位回调（index>=0 表示已展开；输入框手动聚焦应在此时进行，过早聚焦会破坏输入法组合态） */
   onChange?: (index: number) => void;
+  /** 内容区拖动手势。含输入框的弹层建议关闭：iOS 上内容拖动手势会破坏输入法组合态（拼音直接上屏） */
+  enableContentPanningGesture?: boolean;
 }
 
 const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(function Sheet(
@@ -46,6 +48,7 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
     keyboardBehavior,
     keyboardBlurBehavior,
     onChange,
+    enableContentPanningGesture,
   },
   ref,
 ) {
@@ -85,6 +88,7 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
       keyboardBlurBehavior={keyboardBlurBehavior}
       android_keyboardInputMode="adjustResize"
       onChange={onChange}
+      enableContentPanningGesture={enableContentPanningGesture}
     >
       {scrollable ? (
         <BottomSheetScrollView
