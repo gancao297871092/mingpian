@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useHeaderHeight } from '@react-navigation/elements';
 import {
   ActivityIndicator,
@@ -324,16 +324,10 @@ export default function Publish() {
   const headerHeight = useHeaderHeight();
   const [syncHole, setSyncHole] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   /**
-   * 展开编辑输入区高度：实测 ScrollView 视口（键盘弹出后由 adjustResize/KAV 触发 onLayout 更新）
-   * 减去实测的「字数行+工具栏」高度与底部留白，逐机型精准填满剩余空间，不遮挡也不留白。
+   * 展开编辑输入区高度：纯 flex 自适应（bodyEditingContent flex:1 + 输入框 flex:1），
+   * KAV/resize 缩出多少视口就填多少，不做人工测量换算——实测 onLayout 链在部分机型
+   * （iPhone 17 真机 iOS 26）会拿到过期值，导致键盘上方留出一大块空白。
    */
-  const [editViewportH, setEditViewportH] = useState(0);
-  const [editChromeH, setEditChromeH] = useState(scaleSizeH(76));
-  const editingInputHeight = Math.max(
-    scaleSizeH(120),
-    (editViewportH || scaleSizeH(300)) - editChromeH - EDIT_BOTTOM_GAP,
-  );
-  const editingInputHeightStyle = useMemo(() => ({ height: editingInputHeight }), [editingInputHeight]);
 
   /**
    * 镂空区 = 同步行窗口坐标 + 坐标系偏移 - 遮罩窗口原点。
@@ -915,7 +909,7 @@ export default function Publish() {
           : null}
         <TextInput
           ref={bodyInputRef}
-          style={[bodyEditing ? styles.bodyEditingInput : styles.bodyInput, bodyEditing && editingInputHeightStyle]}
+          style={bodyEditing ? styles.bodyEditingInput : styles.bodyInput}
           placeholder="添加正文..."
           placeholderTextColor={TEXT_SUB}
           multiline
@@ -937,8 +931,8 @@ export default function Publish() {
           }}
         />
         {bodyEditing ? (
-          // 实测底部占位（字数行+工具栏），用于精准计算输入区高度
-          <View onLayout={e => setEditChromeH(e.nativeEvent.layout.height)}>
+          // 底部占位（字数行+工具栏）：flexShrink 0 保持自然高度，剩余空间全归输入框
+          <View>
             <Text style={[styles.editCounter, [...bodyValue].length > BODY_LIMIT && styles.titleCountOver]}>
               {[...bodyValue].length}/{BODY_LIMIT}
             </Text>
@@ -1391,7 +1385,6 @@ export default function Publish() {
           scrollEnabled={!bodyEditing}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          onLayout={e => setEditViewportH(e.nativeEvent.layout.height)}
         >
           {!bodyEditing && (
             <Animated.View
@@ -1618,9 +1611,10 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   bodyEditingInput: {
-    // 不复用 bodyInput 的 min/max 高度；高度由 editingInputHeightStyle 按实测视口/底部区域给定，超出后内部滚动。
+    // 不复用 bodyInput 的 min/max 高度；flex:1 自动填满视口剩余空间（底部字数行/工具栏之后），超出后内部滚动。
     ...BODY_TEXT_STYLE,
-    flexShrink: 0,
+    flex: 1,
+    minHeight: scaleSizeH(120),
   },
   bodyToolbar: {
     flexShrink: 0,
