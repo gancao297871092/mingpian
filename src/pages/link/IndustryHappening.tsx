@@ -14,6 +14,7 @@ import { useOpenOpportunityDetail } from './useOpportunityDetail';
 import { ChevronLeftIcon, ChevronRightIcon, DiamondIcon, HiBubbleIcon, SearchIcon } from './icons';
 
 const PURPLE = '#7B5BD6';
+const GREEN = '#36BE69';
 const TEXT_SUB = '#6C6C6C';
 const PAGE_SIZE = 10;
 
@@ -138,15 +139,20 @@ export default function IndustryHappening() {
             style={styles.card}
             onPress={() => openOpportunityDetail(item.opportunityId)}
           >
+            {/* 标题行：阶段标签（AI研判/明确表达）按示意图固定在标题右侧，与首行对齐 */}
             <View style={styles.cardTitleRow}>
-              <DiamondIcon />
-              <Text style={styles.cardTitle} numberOfLines={1}>{item.title}</Text>
+              <View style={styles.diamondWrap}>
+                <DiamondIcon />
+              </View>
+              <Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text>
+              <View style={[styles.stagePill, item.stage === '明确表达' ? styles.stagePillExpress : styles.stagePillAi]}>
+                <Text style={[styles.stagePillText, item.stage === '明确表达' ? styles.stageTextExpress : styles.stageTextAi]}>
+                  {item.stage}
+                </Text>
+              </View>
             </View>
             <Text style={styles.cardDesc}>{item.desc}</Text>
             <View style={styles.tagRow}>
-              <View style={styles.tagPill}>
-                <Text style={styles.tagText}>{item.stage}</Text>
-              </View>
               <View style={styles.evidencePill}>
                 <Text style={styles.evidenceText} numberOfLines={1}>{item.evidence}</Text>
               </View>
@@ -253,14 +259,42 @@ const styles = StyleSheet.create({
   },
   cardTitleRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: scaleSizeW(6),
+  },
+  // 标题最长两行时，让星钻与右侧阶段标签仍与首行视觉居中（图标 20 / 行高 22）
+  diamondWrap: {
+    marginTop: scaleSizeH(1),
   },
   cardTitle: {
     flex: 1,
     fontSize: setSpText(15),
     fontWeight: '500',
+    lineHeight: setSpText(22),
     color: '#000000',
+  },
+  // 阶段标签：AI研判 紫 / 明确表达 绿（配色同连接首页 tagAi/tagExpress）
+  stagePill: {
+    borderRadius: scaleSizeW(10),
+    paddingHorizontal: scaleSizeW(10),
+    paddingVertical: scaleSizeH(2),
+  },
+  stagePillAi: {
+    backgroundColor: '#EFE9FF',
+  },
+  stagePillExpress: {
+    backgroundColor: '#E7FFF2',
+  },
+  stagePillText: {
+    fontSize: setSpText(12),
+    fontWeight: '500',
+    lineHeight: setSpText(17),
+  },
+  stageTextAi: {
+    color: PURPLE,
+  },
+  stageTextExpress: {
+    color: GREEN,
   },
   cardDesc: {
     marginTop: scaleSizeH(14),
@@ -274,18 +308,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: scaleSizeW(6),
     marginTop: scaleSizeH(11),
-  },
-  tagPill: {
-    borderRadius: scaleSizeW(10),
-    backgroundColor: '#EFE9FF',
-    paddingHorizontal: scaleSizeW(10),
-    paddingVertical: scaleSizeH(3),
-  },
-  tagText: {
-    fontSize: setSpText(12),
-    fontWeight: '500',
-    lineHeight: setSpText(20),
-    color: PURPLE,
   },
   evidencePill: {
     borderRadius: scaleSizeW(10),
