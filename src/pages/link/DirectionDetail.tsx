@@ -1,7 +1,8 @@
 import React, { useCallback, useState } from 'react';
-import { ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AppImage from '@/components/AppImage';
 import LinearGradient from 'react-native-linear-gradient';
+import Svg, { Defs, Path, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import Toast from 'react-native-toast-message';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -52,6 +53,8 @@ export default function DirectionDetail() {
   const [data, setData] = useState<DirectionData>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  /** AI匹配理由展开状态：按企业 id 记录，默认收起（2 行截断） */
+  const [expandedReasons, setExpandedReasons] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     if (!opportunityId) {
@@ -111,7 +114,6 @@ export default function DirectionDetail() {
     }, [load]),
   );
 
-  const { width } = useWindowDimensions();
   const analysis = splitAnalysis(data.analysis);
 
   return (
@@ -129,9 +131,18 @@ export default function DirectionDetail() {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.content, { paddingTop: scaleSizeH(20) }]}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: scaleSizeH(20),
+            // 底部固定「明确该方向」栏显示时预留高度，避免遮挡内容
+            paddingBottom: loaded && data.canConfirm
+              ? scaleSizeH(130) + insets.bottom
+              : scaleSizeH(30),
+          },
+        ]}
       >
-        <View style={{ borderRadius: scaleSizeH(10), overflow: 'hidden', marginHorizontal: scaleSizeW(16) }}>
+        <View style={styles.titleCardWrap}>
           {/* 方向标题卡 */}
           <View style={styles.titleCard}>
             <Text style={styles.titleText}>{data.title}</Text>
@@ -139,63 +150,42 @@ export default function DirectionDetail() {
               <Text style={styles.aiPillText}>{data.stage}</Text>
             </View>
           </View>
-          {/* 明确方向卡：接口返回且可流转才渲染，避免普通员工看到「从有到无」闪烁 */}
-          {/* {loaded && data.canConfirm && (
-            <LinearGradient
-              colors={['#FEF4E9', '#FFE4C1']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.confirmCard}
-            >
-              <View style={{
-                marginTop: scaleSizeH(10),
-                paddingHorizontal: scaleSizeW(14),
-                paddingTop: scaleSizeH(16),
-                paddingBottom: scaleSizeH(14),
-              }}>
-                <Text style={styles.confirmTip}>
-                  {data.stage === '明确表达'
-                    ? '该方向已作为明确合作方向展示，并用于匹配相关企业'
-                    : '明确后，该方向将作为明确合作方向展示，并用于匹配相关企业'}
-                </Text>
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  style={styles.confirmBtn}
-                  disabled={submitting}
-                  onPress={onConfirm}
-                >
-                  <Text style={styles.confirmBtnText}>{data.stage === '明确表达' ? '撤回' : '明确该方向'}</Text>
-                </TouchableOpacity>
-              </View>
-            </LinearGradient>
-          )} */}
         </View>
 
-        <View style={{
-          paddingHorizontal: scaleSizeH(16), marginTop: scaleSizeH(16),
-          borderBottomLeftRadius: scaleSizeH(10), borderBottomRightRadius: scaleSizeH(10),
-          position: 'relative',
-        }}>
-          <AppImage style={{
-            width: width - scaleSizeH(32),
-            height: (width - scaleSizeH(32)) * 0.181,
-          }}
-            source={require('@/assets/link/link.png')}
-          />
-          <View style={[styles.analysisHeader, { position: "absolute", top: scaleSizeH(17), left: scaleSizeH(30) }]}>
-            <AnalysisIcon />
-            <Text style={styles.analysisTitle}>方向分析</Text>
-            <Text style={styles.analysisHint}>AI智能解读，仅供参考</Text>
-          </View>
-          <AppImage
-            source={require('@/assets/link/hero-mascot.png')}
-            style={styles.analysisMascot}
-            contentFit="cover"
-          />
-          <View style={[styles.analysisCard, { borderTopLeftRadius: scaleSizeH(0), borderTopRightRadius: scaleSizeH(0) }]}>
+        {/* 方向分析：白卡右上缺口透出蓝渐变，猫头鹰压在上面（figma 49 Component 5） */}
+        <View style={styles.analysisWrap}>
+          <View style={styles.analysisCard}>
+            <Svg
+              width={scaleSizeW(112)}
+              height={scaleSizeH(53)}
+              viewBox="0 0 112 53"
+              style={styles.analysisCorner}
+            >
+              <Defs>
+                <SvgGradient id="analysisCornerGrad" x1="0" y1="0" x2="0" y2="1">
+                  <Stop offset="0" stopColor="#2962D4" />
+                  <Stop offset="1" stopColor="#709FFF" />
+                </SvgGradient>
+              </Defs>
+              <Path
+                d="M0.28 0 L102 0 C107.52 0 112 4.48 112 10 L112 53 C112 46.37 106.63 41 100 41 L36.71 41 C32.33 41 28.29 38.61 26.22 34.77 L10.56 6.23 C8.49 2.39 4.41 0 0.28 0 Z"
+                fill="url(#analysisCornerGrad)"
+              />
+            </Svg>
+            <View style={styles.analysisHeader}>
+              <AnalysisIcon />
+              <Text style={styles.analysisTitle}>方向分析</Text>
+              <Text style={styles.analysisHint}>AI智能解读，仅供参考</Text>
+            </View>
             {!!analysis.lead && <Text style={styles.analysisLead}>{analysis.lead}</Text>}
             {!!analysis.body && <Text style={styles.analysisBody}>{analysis.body}</Text>}
           </View>
+          <AppImage
+            source={require('@/assets/link/analysis-mascot.png')}
+            style={styles.analysisMascot}
+            contentFit="cover"
+            pointerEvents="none"
+          />
         </View>
 
         {/* 判断依据 */}
@@ -217,35 +207,76 @@ export default function DirectionDetail() {
           </View>
         </View>
 
-        {/* 相关企业 */}
-        <View style={styles.plainCard}>
-          <Text style={styles.cardLabel}>相关企业</Text>
-          {data.companies.map(item => (
-            <TouchableOpacity
-              key={item.id}
-              activeOpacity={0.85}
-              style={styles.companyRow}
-              onPress={() => {
-                if (item.companyId) navigation.navigate('companyPage', { id: item.companyId });
-              }}
-            >
-              <AppImage
-                source={item.logo ? { uri: item.logo } : require('@/assets/link/mock-avatar.png')}
-                style={styles.companyAvatar}
-                contentFit="cover"
-              />
-              <View style={styles.companyInfo}>
-                <View style={styles.companyNameRow}>
-                  <Text style={styles.companyName} numberOfLines={1}>{item.name}</Text>
-                  <VerifiedBadgeIcon size={14} />
+        {/* 相关企业：居中分隔文案 + 每家企业一张卡（figma 49：AI匹配理由可展开/收起） */}
+        {data.companies.length > 0 && (
+          <>
+            <Text style={styles.relatedTitle}>- 相关企业 -</Text>
+            {data.companies.map(item => {
+              const expanded = !!expandedReasons[item.id];
+              return (
+                <View key={item.id} style={styles.companyCard}>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    style={styles.companyRow}
+                    onPress={() => {
+                      if (item.companyId) navigation.navigate('companyPage', { id: item.companyId });
+                    }}
+                  >
+                    <AppImage
+                      source={item.logo ? { uri: item.logo } : require('@/assets/link/mock-avatar.png')}
+                      style={styles.companyAvatar}
+                      contentFit="cover"
+                    />
+                    <View style={styles.companyNameRow}>
+                      <Text style={styles.companyName} numberOfLines={1}>{item.name}</Text>
+                      <VerifiedBadgeIcon size={14} />
+                    </View>
+                    <ChevronRightIcon size={12} />
+                  </TouchableOpacity>
+                  {!!item.sub && (
+                    <View style={styles.reasonBox}>
+                      <TouchableOpacity
+                        activeOpacity={0.7}
+                        style={styles.reasonHeader}
+                        onPress={() =>
+                          setExpandedReasons(prev => ({ ...prev, [item.id]: !expanded }))
+                        }
+                      >
+                        <Text style={styles.reasonLabel}>AI匹配理由</Text>
+                        <View style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }}>
+                          <ChevronRightIcon size={10} color="#6C6C6C" />
+                        </View>
+                      </TouchableOpacity>
+                      <Text style={styles.reasonText} numberOfLines={expanded ? undefined : 2}>
+                        {item.sub}
+                      </Text>
+                    </View>
+                  )}
                 </View>
-                <Text style={styles.companySub}>{item.sub}</Text>
-              </View>
-              <ChevronRightIcon size={12} />
-            </TouchableOpacity>
-          ))}
-        </View>
+              );
+            })}
+          </>
+        )}
       </ScrollView>
+
+      {/* 底部固定「明确该方向」栏（figma 49 Frame 1271）：接口返回且可流转才渲染，避免「从有到无」闪烁 */}
+      {loaded && data.canConfirm && (
+        <View style={[styles.footer, { paddingBottom: insets.bottom + scaleSizeH(10) }]}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            style={styles.confirmBtn}
+            disabled={submitting}
+            onPress={onConfirm}
+          >
+            <Text style={styles.confirmBtnText}>{data.stage === '明确表达' ? '撤回' : '明确该方向'}</Text>
+          </TouchableOpacity>
+          <Text style={styles.confirmTip}>
+            {data.stage === '明确表达'
+              ? '该方向已作为明确合作方向展示，并用于匹配相关企业'
+              : '明确后，该方向将作为明确合作方向展示，并用于匹配相关企业'}
+          </Text>
+        </View>
+      )}
     </SafeView>
   );
 }
@@ -287,7 +318,11 @@ const styles = StyleSheet.create({
     width: scaleSizeW(44),
   },
   content: {
-    paddingBottom: scaleSizeH(30),
+  },
+  titleCardWrap: {
+    borderRadius: scaleSizeH(10),
+    overflow: 'hidden',
+    marginHorizontal: scaleSizeW(16),
   },
   titleCard: {
     flexDirection: 'row',
@@ -317,46 +352,27 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#7B5BD6',
   },
-  confirmCard: {
-  },
-  confirmTip: {
-    fontSize: setSpText(14),
-    lineHeight: setSpText(20),
-    color: '#4C3416',
-  },
-  confirmBtn: {
-    alignSelf: 'center',
-    marginTop: scaleSizeH(12),
-    backgroundColor: '#4C3416',
-    borderRadius: 90,
-    paddingHorizontal: scaleSizeW(55),
-    paddingVertical: scaleSizeH(10),
-  },
-  confirmBtnText: {
-    fontSize: setSpText(15),
-    fontWeight: '500',
-    color: '#FFFFFF',
-  },
   analysisWrap: {
     zIndex: 2,
-    marginTop: scaleSizeH(20),
-    marginHorizontal: scaleSizeW(16),
+    position: 'relative',
+    marginTop: scaleSizeH(16),
+    paddingHorizontal: scaleSizeW(16),
   },
   analysisCard: {
     overflow: 'hidden',
     backgroundColor: 'rgba(255,255,255,0.8)',
+    borderWidth: 1,
+    borderColor: '#FFFFFF',
     borderRadius: scaleSizeW(10),
     paddingHorizontal: scaleSizeW(14),
+    paddingTop: scaleSizeH(17),
     paddingBottom: scaleSizeH(20),
   },
-  analysisFold: {
+  /** 卡片右上缺口（SVG 形状盖在白卡上） */
+  analysisCorner: {
     position: 'absolute',
-    top: scaleSizeH(2),
-    right: scaleSizeH(16),
-    width: scaleSizeW(109),
-    height: scaleSizeH(46),
-    borderTopRightRadius: scaleSizeW(16),
-    zIndex: -1,
+    top: 0,
+    right: 0,
   },
   analysisHeader: {
     flexDirection: 'row',
@@ -374,6 +390,7 @@ const styles = StyleSheet.create({
     color: TEXT_SUB,
   },
   analysisLead: {
+    marginTop: scaleSizeH(19),
     fontSize: setSpText(14),
     color: '#000000',
   },
@@ -385,10 +402,10 @@ const styles = StyleSheet.create({
   },
   analysisMascot: {
     position: 'absolute',
-    top: scaleSizeH(-20),
-    right: scaleSizeW(8),
+    top: scaleSizeH(-16),
+    right: scaleSizeW(14),
     width: scaleSizeW(76),
-    height: scaleSizeW(76),
+    height: scaleSizeW(75),
   },
   plainCard: {
     marginHorizontal: scaleSizeW(16),
@@ -425,11 +442,23 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: TEXT_SUB,
   },
+  relatedTitle: {
+    marginTop: scaleSizeH(16),
+    textAlign: 'center',
+    fontSize: setSpText(12),
+    color: TEXT_SUB,
+  },
+  companyCard: {
+    marginHorizontal: scaleSizeW(16),
+    marginTop: scaleSizeH(10),
+    backgroundColor: '#FFFFFF',
+    borderRadius: scaleSizeW(10),
+    padding: scaleSizeW(14),
+  },
   companyRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: scaleSizeW(10),
-    marginTop: scaleSizeH(15),
+    gap: scaleSizeW(5),
   },
   companyAvatar: {
     width: scaleSizeW(36),
@@ -438,11 +467,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#EAEAEA',
   },
-  companyInfo: {
-    flex: 1,
-    gap: scaleSizeH(4),
-  },
   companyNameRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: scaleSizeW(2),
@@ -453,9 +479,52 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#000000',
   },
-  companySub: {
+  reasonBox: {
+    marginTop: scaleSizeH(10),
+    backgroundColor: '#F6F7FB',
+    borderRadius: scaleSizeW(10),
+    padding: scaleSizeW(10),
+  },
+  reasonHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  reasonLabel: {
     fontSize: setSpText(12),
-    lineHeight: setSpText(16),
+    color: '#000000',
+  },
+  reasonText: {
+    marginTop: scaleSizeH(5),
+    fontSize: setSpText(12),
+    lineHeight: setSpText(20),
+    color: TEXT_SUB,
+  },
+  footer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: scaleSizeW(16),
+    paddingTop: scaleSizeH(20),
+  },
+  confirmBtn: {
+    height: scaleSizeH(48),
+    borderRadius: scaleSizeH(24),
+    backgroundColor: '#2962D4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmBtnText: {
+    fontSize: setSpText(15),
+    fontWeight: '500',
+    color: '#FFFFFF',
+  },
+  confirmTip: {
+    marginTop: scaleSizeH(10),
+    textAlign: 'center',
+    fontSize: setSpText(12),
     color: TEXT_SUB,
   },
 });
