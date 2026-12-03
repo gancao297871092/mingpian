@@ -853,34 +853,36 @@ export default function Publish() {
     </View>
   );
 
+  /** 正文工具栏（话题 + 展开/收起）：非编辑态跟在输入框下方，编辑态固定在键盘上方 */
+  const renderBodyToolbar = () => (
+    <View style={styles.bodyToolbar}>
+      <TouchableOpacity
+        style={styles.toolBtn}
+        activeOpacity={0.8}
+        onPress={() => {
+          insertActiveBody('#');
+          bodyInputRef.current?.focus();
+        }}
+      >
+        <Text style={styles.toolBtnStrong}>#</Text>
+        <Text style={styles.toolBtnText}>话题</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={styles.expandBtn}
+        activeOpacity={0.8}
+        onPress={() => bodyEditing ? exitBodyEditing() : enterBodyEditing()}
+      >
+        <ExpandIcon collapse={bodyEditing} />
+      </TouchableOpacity>
+    </View>
+  );
+
   const renderTextFields = (
     value: string,
     onChange: (v: string) => void,
     bodyValue: string,
     onBodyChange: (v: string) => void,
   ) => {
-    const toolbar = (
-      <View style={styles.bodyToolbar}>
-        <TouchableOpacity
-          style={styles.toolBtn}
-          activeOpacity={0.8}
-          onPress={() => {
-            insertActiveBody('#');
-            bodyInputRef.current?.focus();
-          }}
-        >
-          <Text style={styles.toolBtnStrong}>#</Text>
-          <Text style={styles.toolBtnText}>话题</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.expandBtn}
-          activeOpacity={0.8}
-          onPress={() => bodyEditing ? exitBodyEditing() : enterBodyEditing()}
-        >
-          <ExpandIcon collapse={bodyEditing} />
-        </TouchableOpacity>
-      </View>
-    );
     return (
       <>
         {!bodyEditing ?
@@ -912,6 +914,8 @@ export default function Publish() {
           placeholder="添加正文..."
           placeholderTextColor={TEXT_SUB}
           multiline
+          // iOS 不需要「完成」辅助栏：多行输入本身有换行键，展开态点「收起」即可退出
+          hideDoneAccessory
           scrollEnabled
           value={bodyValue}
           selection={bodySelection}
@@ -928,17 +932,7 @@ export default function Publish() {
             onBodyChange(r.text);
           }}
         />
-        {bodyEditing ? (
-          // 底部占位（字数行+工具栏）：flexShrink 0 保持自然高度，剩余空间全归输入框
-          <View>
-            <Text style={[styles.editCounter, [...bodyValue].length > BODY_LIMIT && styles.titleCountOver]}>
-              {[...bodyValue].length}/{BODY_LIMIT}
-            </Text>
-            {toolbar}
-          </View>
-        ) : (
-          toolbar
-        )}
+        {!bodyEditing && renderBodyToolbar()}
       </>
     );
   };
@@ -1509,6 +1503,15 @@ export default function Publish() {
             </Animated.View>
           )}
         </ScrollView>
+        {bodyEditing && (
+          // 展开编辑：字数 + 工具栏固定在键盘上方（原来跟在 ScrollView 内容末尾，键盘弹出后会被挤出可视区）
+          <View style={styles.editFooter}>
+            <Text style={[styles.editCounter, [...(activeTab === 'video' ? videoBody : body)].length > BODY_LIMIT && styles.titleCountOver]}>
+              {[...(activeTab === 'video' ? videoBody : body)].length}/{BODY_LIMIT}
+            </Text>
+            {renderBodyToolbar()}
+          </View>
+        )}
       </KeyboardAvoidingView>
 
       {renderEntryDialog()}
@@ -1652,6 +1655,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: scaleSizeW(16),
     paddingVertical: scaleSizeH(8),
+    backgroundColor: '#FFFFFF',
+  },
+  /** 展开编辑态固定底栏（字数 + 话题工具栏），贴在键盘上沿 */
+  editFooter: {
+    flexShrink: 0,
+    paddingHorizontal: scaleSizeW(16),
+    paddingBottom: scaleSizeH(6),
     backgroundColor: '#FFFFFF',
   },
   editCounter: {

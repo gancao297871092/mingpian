@@ -16,7 +16,7 @@ import {
 import { useBottomSheetInternal } from '@gorhom/bottom-sheet';
 
 /** iOS「完成」只结束输入，不调用表单提交或清空内容。 */
-function useKeyboardCompletion(props: TextInputProps) {
+function useKeyboardCompletion(props: TextInputProps, doneAccessory: boolean) {
   const id = useId();
   const accessoryId = `input-completion-${id}`;
   if (Platform.OS !== 'ios') return { inputProps: props, accessory: null };
@@ -34,9 +34,9 @@ function useKeyboardCompletion(props: TextInputProps) {
       submitBehavior: multiline ? 'newline' as const : 'blurAndSubmit' as const,
       // 调用方显式传了 onSubmitEditing 时尊重之（如发布页转载来源：完成=确认并返回上一层弹窗），否则只收键盘
       onSubmitEditing: multiline ? undefined : (props.onSubmitEditing ?? Keyboard.dismiss),
-      inputAccessoryViewID: multiline ? accessoryId : undefined,
+      inputAccessoryViewID: multiline && doneAccessory ? accessoryId : undefined,
     },
-    accessory: multiline ? (
+    accessory: multiline && doneAccessory ? (
       <InputAccessoryView nativeID={accessoryId} backgroundColor="#F6F7F9">
         <View style={styles.toolbar}>
           <TouchableOpacity
@@ -53,8 +53,16 @@ function useKeyboardCompletion(props: TextInputProps) {
   };
 }
 
-const Input = forwardRef<NativeTextInput, TextInputProps>(function InputWithCompletion(props, ref) {
-  const { inputProps, accessory } = useKeyboardCompletion(props);
+/** 扩展属性：iOS 多行输入框默认带「完成」辅助栏，个别页面（发布正文展开态）不需要，可关掉。 */
+export type AppTextInputProps = TextInputProps & {
+  hideDoneAccessory?: boolean;
+};
+
+const Input = forwardRef<NativeTextInput, AppTextInputProps>(function InputWithCompletion(
+  { hideDoneAccessory, ...props },
+  ref,
+) {
+  const { inputProps, accessory } = useKeyboardCompletion(props, !hideDoneAccessory);
   return (
     <>
       <NativeTextInput {...inputProps} ref={ref} />
@@ -135,7 +143,7 @@ const SheetTextInput = forwardRef<NativeTextInput, TextInputProps>(function Shee
 
 export const AppBottomSheetTextInput = forwardRef<NativeTextInput, TextInputProps>(
   function SheetInputWithCompletion(props, ref) {
-    const { inputProps, accessory } = useKeyboardCompletion(props);
+    const { inputProps, accessory } = useKeyboardCompletion(props, true);
     return (
       <>
         <SheetTextInput {...inputProps} ref={ref} />
