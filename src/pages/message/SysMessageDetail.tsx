@@ -38,6 +38,8 @@ export default function SysMessageDetail() {
     // 审核未通过：业务实体未入库/不可见（企业审核驳回无企业页可看，推送路由同样不跳详情），不显示跳转按钮
     const msgCode = String(msg.msgCode ?? '').trim();
     if (msgCode === 'COMPANY_CHECK_REJECT') return null;
+    // 企业员工审核（加入企业/职位变更/审批结果）：相关企业就是用户自己的企业，没必要再跳企业主页
+    if (msgCode === 'MSG_CODE_COMPANY_USER_CHECK') return null;
     const type = String(msg.businessType).toUpperCase();
     const id = msg.businessId;
     if (type.includes('BBS')) {
