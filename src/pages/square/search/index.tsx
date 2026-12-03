@@ -14,7 +14,8 @@ import {
 import { FlashList } from '@shopify/flash-list';
 import AppImage from '@/components/AppImage';
 import LinearGradient from 'react-native-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Svg, { Path } from 'react-native-svg';
 import SafeView from '@/components/SafeView';
@@ -236,6 +237,7 @@ function UserSeparator() {
 
 export default function SearchPage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const route = useRoute<RouteProp<RootStackParamList, 'search'>>();
   const token = useUserStore(s => s.token);
   const [keyword, setKeyword] = useState('');
   // 是否已执行搜索：搜索前筛选置灰、展示历史/热门；搜索后展示结果区与筛选下拉
@@ -336,6 +338,15 @@ export default function SearchPage() {
     },
     [history, persistHistory, searched, runSearch],
   );
+
+  // 外部带关键词进入（如动态详情点话题）：进页面直接按该关键词搜索一次
+  const didInitSearchRef = useRef(false);
+  useEffect(() => {
+    if (didInitSearchRef.current) return;
+    didInitSearchRef.current = true;
+    const kw = route.params?.initialKeyword;
+    if (kw) doSearch(kw);
+  }, [doSearch, route.params]);
 
   const onLoadMore = useCallback(() => {
     if (!loading && loaded && pageInfo.page < pageInfo.pages) runSearch(pageInfo.page + 1);

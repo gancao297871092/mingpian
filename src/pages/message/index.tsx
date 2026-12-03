@@ -595,10 +595,10 @@ const styles = StyleSheet.create({
   },
   bannerMascot: {
     position: 'absolute',
-    left: scaleSizeW(10),
-    top: scaleSizeH(2),
-    width: scaleSizeW(44),
-    height: scaleSizeW(44),
+    left: 0,
+    top: scaleSizeH(12),
+    width: scaleSizeW(62),
+    height: scaleSizeW(36),
   },
   bannerText: {
     flex: 1,

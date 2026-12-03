@@ -32,23 +32,37 @@ const TOPIC_COLOR = '#2962D4';
  * 文本节点内的 #话题# 染主题蓝（编辑器插入话题只是裸 # 字符，HTML 里没有话题标记，
  * 由显示端按约定补 span）。只处理文本节点（[^<]+ 段），标签/属性（如 style 的 # 色值）不触碰。
  * 话题口径见 parseTopics（# 起到空白/下一个 # 止，相邻话题共享中间 #）；文本节点传 '<>' 避免跨标签匹配。
+ * asLink=true 时包成 <a href="topic://话题名">，配合渲染器的 a 自定义 renderer 实现可点击话题。
  */
-export function highlightTopicHtml(html: string): string {
+export const TOPIC_LINK_SCHEME = 'topic://';
+
+export function highlightTopicHtml(html: string, asLink = false): string {
   return html.replace(/<[^>]+>|[^<]+/g, seg => {
     if (seg.startsWith('<')) return seg;
     return parseTopics(seg, '<>')
-      .map(p => (p.type === 'tag' ? `<span style="color:${TOPIC_COLOR}">${p.raw}</span>` : p.value))
+      .map(p => {
+        if (p.type !== 'tag') return p.value;
+        if (asLink) {
+          return `<a href="${TOPIC_LINK_SCHEME}${encodeURIComponent(p.value)}" style="color:${TOPIC_COLOR};text-decoration:none">${p.raw}</a>`;
+        }
+        return `<span style="color:${TOPIC_COLOR}">${p.raw}</span>`;
+      })
       .join('');
   });
 }
 
 /** 纯文本预览分支的话题染色（与 highlightTopicHtml 同口径，避免转场后颜色闪烁） */
-function renderTopicPlainText(text: string): React.ReactNode[] {
+function renderTopicPlainText(text: string, onTopicPress?: (topic: string) => void): React.ReactNode[] {
   const parts = parseTopics(text);
   if (!parts.some(p => p.type === 'tag')) return [text];
   return parts.map((p, i) =>
     p.type === 'tag' ? (
-      <Text key={`topic-${i}`} style={{ color: TOPIC_COLOR }}>
+      <Text
+        key={`topic-${i}`}
+        style={{ color: TOPIC_COLOR }}
+        onPress={onTopicPress ? () => onTopicPress(p.value) : undefined}
+        suppressHighlighting
+      >
         {p.raw}
       </Text>
     ) : (
@@ -99,6 +113,8 @@ interface LongHtmlViewProps {
   onImagePress?: (urls: string[], index: number) => void;
   /** 按 #话题# 口径（topicLimit.ts）把文本节点内话题染主题蓝（动态详情等场景） */
   highlightTopics?: boolean;
+  /** 话题可点击：回调收到话题名（不含 #）。传入后富文本话题包成 a 标签，纯文本预览同样可点 */
+  onTopicPress?: (topic: string) => void;
 }
 
 /**
@@ -140,13 +156,13 @@ const QUILL_CLASS_STYLES: Record<string, MixedStyleDeclaration> = {
   'ql-indent-8': { paddingLeft: '24em' as any },
 };
 
-function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress, highlightTopics }: LongHtmlViewProps) {
+function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress, highlightTopics, onTopicPress }: LongHtmlViewProps) {
   // 富文本构建整棵文档树会阻塞 JS 线程：先出纯文本轮廓，转场结束后再挂载完整渲染
   const [ready, setReady] = useState(false);
   const normalized = useMemo(() => {
     const n = normalizeLongHtmlForPreview(html);
-    return highlightTopics ? highlightTopicHtml(n) : n;
-  }, [html, highlightTopics]);
+    return highlightTopics ? highlightTopicHtml(n, !!onTopicPress) : n;
+  }, [html, highlightTopics, onTopicPress]);
   const plainPreview = useMemo(
     () => html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim(),
     [html],
@@ -188,8 +204,21 @@ function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress,
           </TouchableOpacity>
         );
       },
+      // 话题链接（topic://话题名）：拦截默认外链行为，回调给页面处理（如带话题进搜索）
+      a: ({ tnode, InternalRenderer, ...props }: any) => {
+        const href: string = tnode?.attributes?.href || '';
+        if (onTopicPress && href.startsWith(TOPIC_LINK_SCHEME)) {
+          const topic = decodeURIComponent(href.slice(TOPIC_LINK_SCHEME.length));
+          return (
+            <Text style={{ color: TOPIC_COLOR }} onPress={() => onTopicPress(topic)} suppressHighlighting>
+              <InternalRenderer tnode={tnode} {...props} />
+            </Text>
+          );
+        }
+        return <InternalRenderer tnode={tnode} {...props} />;
+      },
     }),
-    [imageUrls, onImagePress],
+    [imageUrls, onImagePress, onTopicPress],
   );
 
   useEffect(() => {
@@ -200,7 +229,7 @@ function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress,
   if (!ready) {
     return (
       <Text style={[baseStyle as any, styles.previewText]} numberOfLines={8}>
-        {highlightTopics ? renderTopicPlainText(plainPreview) : plainPreview}
+        {highlightTopics ? renderTopicPlainText(plainPreview, onTopicPress) : plainPreview}
       </Text>
     );
   }

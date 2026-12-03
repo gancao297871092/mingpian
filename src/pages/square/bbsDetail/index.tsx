@@ -661,6 +661,14 @@ export default function BbsDetail() {
     navigation.navigate('login');
     return false;
   }, [token, navigation]);
+  /** 点击话题：未登录先进登录页；已登录把话题名带进搜索页并直接搜索 */
+  const onTopicPress = useCallback(
+    (topic: string) => {
+      if (!requireLogin()) return;
+      navigation.navigate('search', { initialKeyword: topic });
+    },
+    [requireLogin, navigation],
+  );
   const isBbsAuthor = !!detail && !!myId && detail.authorId === myId;
   // commentScope：0所有人 1粉丝 2互关 3仅自己；不满足条件时评论区锁定
   const commentLockText = (() => {
@@ -1411,7 +1419,7 @@ export default function BbsDetail() {
         )}
         <View style={styles.contentBox}>
           {!!detail.title && <Text style={styles.title}>{detail.title}</Text>}
-          {!isLongForm && !!detail.content && <RichText content={detail.content} style={styles.body} />}
+          {!isLongForm && !!detail.content && <RichText content={detail.content} style={styles.body} onTagPress={onTopicPress} />}
           {detail.tags.length > 0 && <Text style={styles.tags}>{detail.tags.join('  ')}</Text>}
           <View style={styles.metaRow}>
             <Text style={styles.metaText}>
@@ -1428,6 +1436,7 @@ export default function BbsDetail() {
               baseStyle={styles.body}
               onImagePress={onRichImagePress}
               highlightTopics
+              onTopicPress={onTopicPress}
             />
           )}
           {/* AI 洞察横幅（figma 27.动态详情 146:1219）：识别到 N 个合作商机，「查看」跳 AI洞察 */}
