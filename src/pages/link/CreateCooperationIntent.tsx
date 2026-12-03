@@ -290,11 +290,10 @@ export default function CreateCooperationIntent() {
           <TextInput
             style={styles.descInput}
             multiline
-            maxLength={100}
             placeholder="简短说明此次合作..."
             placeholderTextColor="#999999"
             value={desc}
-            onChangeText={setDesc}
+            onChangeText={v => setDesc(v.slice(0, 100))}
           />
           <Text style={styles.descCounter}>{desc.length}/100</Text>
         </View>

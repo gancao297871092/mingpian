@@ -73,11 +73,11 @@ const CommentInputSheet = forwardRef<BottomSheetModal, CommentInputSheetProps>(f
           placeholder={placeholder}
           placeholderTextColor="#999999"
           selectionColor={BLUE}
-          // 非受控：绑定 value 会让 iOS 拼音组合态被 JS 回写摧毁（RN #52552，gorhom 弹层内必现）；
-          // defaultValue + onChangeText 只读不回写，拼音/中文输入正常，发送时用 ref.clear() 清空
-          defaultValue={text}
-          onChangeText={setText}
-          maxLength={maxLength}
+          // 非受控：不能绑定 value，也不能让 defaultValue 随输入变化
+          //（TextInput 会把 defaultValue 当文本同步源，变化就重设文本+光标，摧毁拼音组合态，RN #52552）；
+          // 输入只经 onChangeText 记录，发送时用 ref.clear() 清空；限长走 JS slice
+          //（原生 maxLength 会把拼音组合字母计入字数提前截断）
+          onChangeText={v => setText(maxLength ? v.slice(0, maxLength) : v)}
         />
       </View>
       <TouchableOpacity

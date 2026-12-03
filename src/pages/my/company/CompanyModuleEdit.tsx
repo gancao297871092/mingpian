@@ -130,7 +130,6 @@ export default function CompanyModuleEdit() {
               onChangeText={t => setName(t.slice(0, NAME_MAX))}
               placeholder="请输入模块名称"
               placeholderTextColor="#999999"
-              maxLength={NAME_MAX}
             />
             <Text style={styles.counter}>{name.length}/{NAME_MAX}</Text>
           </View>

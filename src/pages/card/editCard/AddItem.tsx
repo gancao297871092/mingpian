@@ -237,8 +237,7 @@ export default function AddItem({ route, navigation }: Props) {
               placeholder="板块名称"
               placeholderTextColor="#6C6C6C"
               value={itTitle}
-              onChangeText={setItTitle}
-              maxLength={40}
+              onChangeText={v => setItTitle(v.slice(0, 40))}
             />
             <Text style={styles.charCount}>{itTitle.length}/40</Text>
           </View>

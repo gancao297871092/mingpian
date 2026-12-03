@@ -421,10 +421,9 @@ export default function CooperationIntentView() {
           <TextInput
             style={styles.declineInput}
             value={declineOther}
-            onChangeText={setDeclineOther}
+            onChangeText={v => setDeclineOther(v.slice(0, 100))}
             placeholder="补充说明"
             placeholderTextColor="#9AA3B2"
-            maxLength={100}
             multiline
           />
         )}

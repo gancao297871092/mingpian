@@ -88,11 +88,10 @@ export default function CreateCooperationSignal() {
           <TextInput
             style={styles.input}
             multiline
-            maxLength={512}
             placeholder="例如：帮我连接华东的编织袋生产企业..."
             placeholderTextColor="#999999"
             value={demand}
-            onChangeText={setDemand}
+            onChangeText={v => setDemand(v.slice(0, 512))}
           />
           <View style={styles.inputFooter}>
             <Text style={styles.inputFooterText}>填写越具体，匹配越准</Text>

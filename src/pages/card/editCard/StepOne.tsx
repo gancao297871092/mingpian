@@ -5,9 +5,10 @@ import {
   Text,
   TouchableOpacity,
   View,
+  TextInput
 } from 'react-native';
 import { type BottomSheetModal } from '@gorhom/bottom-sheet';
-import { AppTextInput as TextInput } from '@/components/AppTextInput';
+// import { AppTextInput as TextInput } from '@/components/AppTextInput';
 import AppBottomSheet from '@/components/AppBottomSheet';
 import Toast from 'react-native-toast-message';
 import { API } from '@/api';
@@ -80,12 +81,20 @@ const StepOne = forwardRef<StepHandle, StepOneProps>(function StepOneForm({ card
   /** 职位弹层内的草稿勾选：打开时从已选拷贝，「保存」才写回（返回/下滑/点遮罩 = 放弃） */
   const [draftPositions, setDraftPositions] = useState<number[]>([]);
   const dataSynced = useRef(false);
+  // 输入框非受控（受控 value 回写会摧毁 iOS 拼音组合态，RN #52552）。
+  // 注意：defaultValue 也是 TextInput 的文本同步源（TextInput.js 会把它当作 text 下发），
+  // 如果每次输入都更新 defaultValue，原生会重设文本+光标，同样打断拼音组合态。
+  // 所以这里单独维护一份「初始值快照」：只在 data 回填时更新，配合 formVersion 重挂载生效。
+  const [initialForm, setInitialForm] = useState<Record<string, any>>({ ...data });
+  const [formVersion, setFormVersion] = useState(0);
 
   useEffect(() => {
     if (dataSynced.current) return;
     if (data && Object.keys(data).length > 0) {
       dataSynced.current = true;
       setForm((prev) => ({ ...prev, ...data }));
+      setInitialForm((prev) => ({ ...prev, ...data }));
+      setFormVersion(v => v + 1);
     }
   }, [data]);
 
@@ -233,15 +242,17 @@ const StepOne = forwardRef<StepHandle, StepOneProps>(function StepOneForm({ card
             {required && <Text style={styles.requiredMark}>*</Text>}
           </Text>
           <TextInput
+            // key 带 formVersion：data 回填后重挂载，defaultValue 才能生效（仅初始挂载读取）
+            key={`${key}-${formVersion}`}
             style={styles.formInput}
             placeholder="请输入"
             onFocus={onInputFocus}
             placeholderTextColor="#999999"
-            value={form[key] || ''}
-            onChangeText={(text) => updateField(key, text)}
+            // 非受控：defaultValue 取初始值快照（不能取 form，否则每次输入都会重设文本打断拼音）
+            defaultValue={initialForm[key] || ''}
+            onChangeText={(text) => updateField(key, maxLength ? text.slice(0, maxLength) : text)}
             keyboardType={keyboardType}
             editable={!disabled}
-            maxLength={maxLength}
             textAlign="right"
           />
         </View>
@@ -310,13 +321,14 @@ const StepOne = forwardRef<StepHandle, StepOneProps>(function StepOneForm({ card
             )}
           </View>
           <TextInput
+            key={`profile-${formVersion}`}
             style={[styles.formInput, styles.signInput]}
             placeholder="请输入"
             onFocus={onInputFocus}
             placeholderTextColor="#999999"
-            value={form.profile || ''}
-            onChangeText={(text) => updateField('profile', text)}
-            maxLength={100}
+            // 非受控：同上，defaultValue 用初始值快照，避免每次输入重设文本打断拼音
+            defaultValue={initialForm.profile || ''}
+            onChangeText={(text) => updateField('profile', text.slice(0, 100))}
             multiline
             textAlign="right"
           />

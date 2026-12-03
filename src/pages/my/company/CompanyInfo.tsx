@@ -145,7 +145,6 @@ function InfoTab({
           onChangeText={(t) => onChange({ posterTitle: t.slice(0, 40) })}
           placeholder="请输入企业名称"
           placeholderTextColor="#999999"
-          maxLength={40}
         />
         <EditPenIcon size={20} color={GRAY} />
       </View>

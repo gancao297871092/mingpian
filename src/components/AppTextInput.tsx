@@ -22,15 +22,18 @@ function useKeyboardCompletion(props: TextInputProps) {
   if (Platform.OS !== 'ios') return { inputProps: props, accessory: null };
 
   const multiline = !!props.multiline;
+  // 数字键盘类（无 return 键）：returnKeyType 设为 default，避免 RN 原生自动生成「完成」工具栏
+  // （RN 触发条件=数字键盘类 + returnKeyType 为 done/go/next 等，见 RCTTextInputComponentView.mm）
+  const padKeyboard = ['number-pad', 'phone-pad', 'decimal-pad', 'numbers-and-punctuation'].includes(
+    props.keyboardType ?? '',
+  );
   return {
     inputProps: {
       ...props,
-      returnKeyType: multiline ? 'default' as const : 'done' as const,
+      returnKeyType: multiline || padKeyboard ? 'default' as const : 'done' as const,
       submitBehavior: multiline ? 'newline' as const : 'blurAndSubmit' as const,
       // 调用方显式传了 onSubmitEditing 时尊重之（如发布页转载来源：完成=确认并返回上一层弹窗），否则只收键盘
       onSubmitEditing: multiline ? undefined : (props.onSubmitEditing ?? Keyboard.dismiss),
-      // 数字键盘无 return 键，由 RN 的原生辅助栏提供「完成」。
-      inputAccessoryViewButtonLabel: '完成',
       inputAccessoryViewID: multiline ? accessoryId : undefined,
     },
     accessory: multiline ? (

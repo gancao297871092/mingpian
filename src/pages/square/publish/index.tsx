@@ -895,8 +895,7 @@ export default function Publish() {
                 placeholder="添加标题"
                 placeholderTextColor={TEXT_SUB}
                 value={value}
-                onChangeText={onChange}
-                maxLength={TITLE_LIMIT}
+                onChangeText={v => onChange(v.slice(0, TITLE_LIMIT))}
                 multiline={false}
                 numberOfLines={1}
               />
@@ -914,7 +913,6 @@ export default function Publish() {
           placeholderTextColor={TEXT_SUB}
           multiline
           scrollEnabled
-          maxLength={BODY_LIMIT}
           value={bodyValue}
           selection={bodySelection}
           onSelectionChange={e => {
@@ -924,8 +922,8 @@ export default function Publish() {
             if (bodySelection) setBodySelection(undefined);
           }}
           onChangeText={v => {
-            // 话题输入拦截：超长截断 + 提示（2 秒节流）
-            const r = clampTopics(v);
+            // 话题输入拦截：超长截断 + 提示（2 秒节流）；JS 限长替代原生 maxLength（避免拼音组合被提前截断）
+            const r = clampTopics(v.slice(0, BODY_LIMIT));
             if (r.clamped) tipTopicOverLimit();
             onBodyChange(r.text);
           }}
@@ -987,8 +985,7 @@ export default function Publish() {
               placeholder="添加标题"
               placeholderTextColor={TEXT_SUB}
               value={longTitle}
-              onChangeText={setLongTitle}
-              maxLength={TITLE_LIMIT}
+              onChangeText={v => setLongTitle(v.slice(0, TITLE_LIMIT))}
               multiline={false}
               numberOfLines={1}
             />

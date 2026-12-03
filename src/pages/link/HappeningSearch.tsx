@@ -164,8 +164,7 @@ export default function HappeningSearch({ route, navigation }: Props) {
             placeholder="搜索合作机会"
             placeholderTextColor="#8490A2"
             value={keyword}
-            onChangeText={setKeyword}
-            maxLength={MAX_KEYWORD}
+            onChangeText={v => setKeyword(v.slice(0, MAX_KEYWORD))}
             returnKeyType="search"
             autoFocus={!presetKeyword}
             onSubmitEditing={() => doSearch()}

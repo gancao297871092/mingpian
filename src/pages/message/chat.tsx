@@ -203,10 +203,12 @@ export default function MessageChat() {
   const [input, setInput] = useState(() => (draftKey ? storageUtils.getString(draftKey) || '' : ''));
   const updateInput = useCallback(
     (text: string) => {
-      setInput(text);
+      // JS 限长（去掉原生 maxLength，避免 iOS 拼音组合字母被计入字数提前截断）
+      const value = text.slice(0, 500);
+      setInput(value);
       if (!draftKey) return;
-      if (text) {
-        storageUtils.set(draftKey, text);
+      if (value) {
+        storageUtils.set(draftKey, value);
       } else {
         storageUtils.remove(draftKey);
       }
@@ -925,7 +927,6 @@ export default function MessageChat() {
               onChangeText={updateInput}
               placeholder={sendBlocked ? '当前无法发送消息' : '请输入留言...'}
               placeholderTextColor="#9AA3B3"
-              maxLength={500}
               multiline
               editable={!sendBlocked}
               // 不可发送时连点击也禁用：editable=false 在 iOS 多行下仍可能响应触摸弹键盘

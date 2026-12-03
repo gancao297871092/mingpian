@@ -137,7 +137,6 @@ export default function CapCardEdit({ navigation, route }: Props) {
               onChangeText={(t) => setName(t.slice(0, NAME_MAX))}
               placeholder="例如：包装材料供应与协同交付"
               placeholderTextColor={GRAY}
-              maxLength={NAME_MAX}
             />
           </View>
 

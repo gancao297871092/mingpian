@@ -98,7 +98,6 @@ export default function CompanyErrorCorrection() {
             placeholder="请输入纠错的内容..."
             placeholderTextColor={GRAY}
             multiline
-            maxLength={500}
             textAlignVertical="top"
           />
           <Text style={styles.counter}>

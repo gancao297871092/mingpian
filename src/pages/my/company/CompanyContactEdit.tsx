@@ -95,8 +95,7 @@ export default function CompanyContactEdit() {
                 <TextInput
                   style={styles.rowInput}
                   value={row.value}
-                  onChangeText={row.onChange}
-                  maxLength={row.maxLength}
+                  onChangeText={v => row.onChange(v.slice(0, row.maxLength))}
                   placeholder="请输入"
                   placeholderTextColor="#999999"
                   keyboardType={row.keyboardType}
