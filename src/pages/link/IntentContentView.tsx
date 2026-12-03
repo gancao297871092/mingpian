@@ -221,7 +221,6 @@ const styles = StyleSheet.create({
     width: scaleSizeW(63),
     height: scaleSizeW(63),
     marginTop: scaleSizeH(-17),
-    transform: [{ scaleX: -1 }],
   },
   mascotLayer: {
     position: 'relative',

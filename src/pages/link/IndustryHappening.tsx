@@ -227,10 +227,10 @@ const styles = StyleSheet.create({
   },
   mascot: {
     position: 'absolute',
-    right: scaleSizeW(15),
-    top: scaleSizeH(-7),
-    width: scaleSizeW(108),
-    height: scaleSizeW(108),
+    right: scaleSizeW(10),
+    top: scaleSizeH(-13),
+    width: scaleSizeW(119),
+    height: scaleSizeW(119),
     transform: [{ scaleX: -1 }],
   },
   hiBubble: {

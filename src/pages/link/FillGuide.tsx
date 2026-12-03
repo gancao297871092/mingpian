@@ -67,7 +67,7 @@ export default function FillGuide() {
           <AppImage
             source={require('@/assets/link/guide-mascot.png')}
             style={[styles.heroMascot, { top: insets.top + scaleSizeH(39) }]}
-            contentFit="cover"
+            contentFit="contain"
           />
         </View>
 
