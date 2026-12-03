@@ -140,7 +140,7 @@ export default function DirectionDetail() {
             </View>
           </View>
           {/* 明确方向卡：接口返回且可流转才渲染，避免普通员工看到「从有到无」闪烁 */}
-          {loaded && data.canConfirm && (
+          {/* {loaded && data.canConfirm && (
             <LinearGradient
               colors={['#FEF4E9', '#FFE4C1']}
               start={{ x: 0, y: 0 }}
@@ -168,7 +168,7 @@ export default function DirectionDetail() {
                 </TouchableOpacity>
               </View>
             </LinearGradient>
-          )}
+          )} */}
         </View>
 
         <View style={{
