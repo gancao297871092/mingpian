@@ -118,7 +118,7 @@ export default function LinkPage() {
           <View style={styles.heroBadge}>
             <Text style={styles.heroBadgeText}>发合作信号</Text>
           </View>
-          <AppImage source={require('@/assets/link/hero-mascot.png')} style={styles.heroMascot} contentFit="cover" />
+          <AppImage source={require('@/assets/link/link-hero-mascot.png')} style={styles.heroMascot} contentFit="cover" />
         </View>
 
         {/* 我的信号 / 合作中心 */}
@@ -278,9 +278,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: -scaleSizeW(16),
     top: -scaleSizeH(26),
-    width: scaleSizeW(101),
-    height: scaleSizeW(101),
-    transform: [{ scaleX: -1 }],
+    width: scaleSizeW(93),
+    height: scaleSizeW(100),
   },
   heroBadge: {
     position: 'absolute',

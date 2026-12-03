@@ -130,7 +130,7 @@ export default function OpportunityDetail() {
             <Text style={styles.analysisHint}>AI智能解读，仅供参考</Text>
           </View>
           <AppImage
-            source={require('@/assets/link/hero-mascot.png')}
+            source={require('@/assets/link/analysis-mascot.png')}
             style={styles.analysisMascot}
             contentFit="cover"
           />
@@ -368,10 +368,10 @@ const styles = StyleSheet.create({
   },
   analysisMascot: {
     position: 'absolute',
-    top: scaleSizeH(-19),
-    right: scaleSizeW(16),
-    width: scaleSizeW(92),
-    height: scaleSizeW(92),
+    top: scaleSizeH(-16),
+    right: scaleSizeW(14),
+    width: scaleSizeW(76),
+    height: scaleSizeW(75),
   },
   companyCard: {
     marginHorizontal: scaleSizeW(16),
