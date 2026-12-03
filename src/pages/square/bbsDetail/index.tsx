@@ -1420,7 +1420,20 @@ export default function BbsDetail() {
         <View style={styles.contentBox}>
           {!!detail.title && <Text style={styles.title}>{detail.title}</Text>}
           {!isLongForm && !!detail.content && <RichText content={detail.content} style={styles.body} onTagPress={onTopicPress} />}
-          {detail.tags.length > 0 && <Text style={styles.tags}>{detail.tags.join('  ')}</Text>}
+          {detail.tags.length > 0 && (
+            <Text style={styles.tags}>
+              {detail.tags.map((tag, i) => (
+                <Text
+                  key={tag}
+                  suppressHighlighting
+                  onPress={() => onTopicPress(tag.replace(/^#+/, ''))}
+                >
+                  {i > 0 ? '  ' : ''}
+                  {tag}
+                </Text>
+              ))}
+            </Text>
+          )}
           <View style={styles.metaRow}>
             <Text style={styles.metaText}>
               {detail.timeText}{detail.location ? ` · ${detail.location}` : ''}
