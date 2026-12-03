@@ -141,9 +141,9 @@ const SheetTextInput = forwardRef<NativeTextInput, TextInputProps>(function Shee
   );
 });
 
-export const AppBottomSheetTextInput = forwardRef<NativeTextInput, TextInputProps>(
-  function SheetInputWithCompletion(props, ref) {
-    const { inputProps, accessory } = useKeyboardCompletion(props, true);
+export const AppBottomSheetTextInput = forwardRef<NativeTextInput, AppTextInputProps>(
+  function SheetInputWithCompletion({ hideDoneAccessory, ...props }, ref) {
+    const { inputProps, accessory } = useKeyboardCompletion(props, !hideDoneAccessory);
     return (
       <>
         <SheetTextInput {...inputProps} ref={ref} />

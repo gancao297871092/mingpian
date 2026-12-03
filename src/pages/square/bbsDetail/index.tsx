@@ -60,7 +60,6 @@ import {
   VERIFIED_PATH,
   declarationLabel,
   formatPushTime,
-  joinRegion,
   transformDetail,
   type DetailData,
 } from './detailTransform';
@@ -154,7 +153,8 @@ function transformReply(c: any): ReplyData {
     isLike: !!c.isLike,
     content: c.content || '',
     time: formatPushTime(c.createTime),
-    location: joinRegion(info.province, info.city),
+    // 评论/回复只展示省级地区（直辖市 province=city，province 为空时兜底 city）
+    location: info.province || info.city || '',
     likeCount: c.likeCount || 0,
   };
 }
@@ -1372,7 +1372,8 @@ export default function BbsDetail() {
             ) : (
               <Carousel
                 data={detail.images}
-                loop={true}
+                // 不循环滑动（产品口径：滑到末张/首张即停，不首尾相接）
+                loop={false}
                 autoplay={false}
                 onSnapToItem={onSnapToItem}
                 style={{ width: SCREEN_WIDTH, height: imgHeight }}
@@ -1555,7 +1556,10 @@ export default function BbsDetail() {
                 activeOpacity={0.7}
                 hitSlop={8}
                 style={styles.moreBtn}
-                onPress={() => moreSheetRef.current?.present()}
+                onPress={() => {
+                  if (!requireLogin()) return;
+                  moreSheetRef.current?.present();
+                }}
               >
                 <Svg width={scaleSizeW(30)} height={scaleSizeW(14)} viewBox="0 0 30 14">
                   <Circle cx={7} cy={7} r={2} fill="#999999" />
@@ -1671,13 +1675,13 @@ export default function BbsDetail() {
                 <Svg width={scaleSizeW(20)} height={scaleSizeW(21)} viewBox="0 0 20 21">
                   <Path d={THUMB_PATH} fill={liked ? LIKE_RED : '#000000'} />
                 </Svg>
-                <Text style={[styles.bottomActionText, { color: liked ? LIKE_RED : '#000000' }]}>{formatLikeCount(likeCount)}</Text>
+                <Text style={[styles.bottomActionText, { color: liked ? LIKE_RED : '#000000' }]}>{likeCount > 0 ? formatLikeCount(likeCount) : ''}</Text>
               </PermissionButton>
               <PermissionButton activeOpacity={0.7} hitSlop={6} disabled={refreshing} style={[styles.bottomAction, refreshing && styles.actionDisabled]} onPress={onToggleFav}>
                 <Svg width={scaleSizeW(22)} height={scaleSizeW(21)} viewBox="0 0 22 21">
                   <Path d={STAR_PATH} fill={faved ? '#FFB800' : '#000000'} />
                 </Svg>
-                <Text style={[styles.bottomActionText, { color: faved ? '#FFB800' : '#000000' }]}>{formatLikeCount(favCount)}</Text>
+                <Text style={[styles.bottomActionText, { color: faved ? '#FFB800' : '#000000' }]}>{favCount > 0 ? formatLikeCount(favCount) : ''}</Text>
               </PermissionButton>
               <PermissionButton
                 onPress={() => openCommentInput()}
@@ -1686,7 +1690,7 @@ export default function BbsDetail() {
                 <Svg width={scaleSizeW(21)} height={scaleSizeW(21)} viewBox="0 0 21 21">
                   <Path d={COMMENT_PATH} fill="#000000" />
                 </Svg>
-                <Text style={styles.bottomActionText}>{formatLikeCount(commentCount)}</Text>
+                <Text style={styles.bottomActionText}>{commentCount > 0 ? formatLikeCount(commentCount) : ''}</Text>
               </PermissionButton>
             </View>
           </View>

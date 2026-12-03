@@ -116,27 +116,6 @@ export default function OpportunityDetail() {
               <Text style={styles.aiPillText}>{data.stage}</Text>
             </View>
           </View>
-
-          <LinearGradient
-            colors={['#FEF4E9', '#FFE4C1']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.serviceBanner}
-          >
-            <View style={styles.serviceInner}>
-              <View style={styles.serviceTextCol}>
-                <Text style={styles.serviceTitle}>需要平台协助推进合作？</Text>
-                <Text style={styles.serviceSub}>发布、撮合、对接服务，帮助更高效达成合作</Text>
-              </View>
-              <TouchableOpacity
-                activeOpacity={0.85}
-                style={styles.serviceBtn}
-                onPress={() => navigation.navigate('platformAssist', { opportunityId })}
-              >
-                <Text style={styles.serviceBtnText}>了解服务</Text>
-              </TouchableOpacity>
-            </View>
-          </LinearGradient>
         </View>
 
         {/* 商机分析（对齐方向详情「方向分析」：白色横幅 + 蓝色角标 + 吉祥物） */}
@@ -209,6 +188,27 @@ export default function OpportunityDetail() {
             ))}
           </View>
         </View>
+
+        <LinearGradient
+            colors={['#FEF4E9', '#FFE4C1']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.serviceBanner}
+          >
+            <View style={styles.serviceInner}>
+              <View style={styles.serviceTextCol}>
+                <Text style={styles.serviceTitle}>需要平台协助推进合作？</Text>
+                <Text style={styles.serviceSub}>发布、撮合、对接服务，帮助更高效达成合作</Text>
+              </View>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                style={styles.serviceBtn}
+                onPress={() => navigation.navigate('platformAssist', { opportunityId })}
+              >
+                <Text style={styles.serviceBtnText}>了解服务</Text>
+              </TouchableOpacity>
+            </View>
+          </LinearGradient> 
       </ScrollView>
     </SafeView>
   );
@@ -264,19 +264,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: scaleSizeW(14),
     paddingTop: scaleSizeH(20),
     paddingBottom: scaleSizeH(10),
+    flexDirection:'row'
   },
   titleText: {
     fontSize: setSpText(15),
     fontWeight: '500',
     color: '#000000',
+    flex:1
   },
   aiPill: {
     alignSelf: 'flex-start',
-    marginTop: scaleSizeH(10),
     backgroundColor: '#EEE8FF',
     borderRadius: 90,
     paddingHorizontal: scaleSizeW(10),
     paddingVertical: scaleSizeH(3),
+    paddingLeft: scaleSizeH(16)
   },
   aiPillText: {
     fontSize: setSpText(12),
@@ -284,13 +286,16 @@ const styles = StyleSheet.create({
     color: '#7B5BD6',
   },
   serviceBanner: {
+    marginHorizontal: scaleSizeW(16),
+    marginTop: scaleSizeH(14),
+    borderRadius: scaleSizeH(12)
   },
   serviceInner: {
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: scaleSizeH(10),
     paddingHorizontal: scaleSizeW(14),
-    paddingTop: scaleSizeH(16),
+    paddingTop: scaleSizeH(10),
     paddingBottom: scaleSizeH(14),
   },
   serviceTextCol: {

@@ -78,6 +78,7 @@ const CommentInputSheet = forwardRef<BottomSheetModal, CommentInputSheetProps>(f
           // 输入只经 onChangeText 记录，发送时用 ref.clear() 清空；限长走 JS slice
           //（原生 maxLength 会把拼音组合字母计入字数提前截断）
           onChangeText={v => setText(maxLength ? v.slice(0, maxLength) : v)}
+          hideDoneAccessory
         />
       </View>
       <TouchableOpacity

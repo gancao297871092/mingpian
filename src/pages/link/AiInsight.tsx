@@ -8,7 +8,7 @@ import SafeView from '@/components/SafeView';
 import { API } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
-import { ChevronLeftIcon, ChevronRightIcon } from './icons';
+import { ChevronLeftIcon, ChevronRightIcon, DiamondIcon } from './icons';
 
 const PURPLE = '#7B5BD6';
 const GREEN = '#36BE69';
@@ -29,22 +29,7 @@ interface FeedInfo {
   cover: string;
 }
 
-const CN_NUM = ['', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十'];
-
-/** 汇总文案：按商机标题拼装（figma 516:3434「…主要反映了A、B和C三个合作方向。」） */
-function buildSummary(titles: string[]): string {
-  const list = titles.filter(Boolean);
-  const n = list.length;
-  if (n === 0) return '';
-  const shown = list.slice(0, 3);
-  const joined = shown.length > 1
-    ? `${shown.slice(0, -1).join('、')}和${shown[shown.length - 1]}`
-    : shown[0];
-  const count = CN_NUM[n] ?? String(n);
-  return `结合内容语义与上下文，AI判断这篇内容主要反映了${joined}${n > 3 ? '等' : ''}${count}个合作方向。`;
-}
-
-/** AI洞察（figma 516:3407）：来源动态 + AI总结 + 识别出的合作商机列表，点击进方向详情 */
+/** AI洞察（新版 figma 4015:8037）：来源动态 + 机器人/绿色胶囊横幅 + 商机卡列表，点击进方向详情 */
 export default function AiInsight() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -84,12 +69,10 @@ export default function AiInsight() {
     load();
   }, [load]);
 
-  const summary = buildSummary(items.map(i => i.title));
-
   return (
     <SafeView backgroundColor="#E8EFFF">
       <AppImage
-        source={require('@/assets/link/hero-bg.png')}
+        source={require('@/assets/link/ai-insight-header.png')}
         style={styles.headerBg}
         contentFit="cover"
       />
@@ -104,7 +87,7 @@ export default function AiInsight() {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + scaleSizeH(64) }]}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + scaleSizeH(73) }]}
       >
         {/* 来源动态卡 */}
         <View style={styles.feedCard}>
@@ -119,10 +102,10 @@ export default function AiInsight() {
           )}
         </View>
 
-        {/* AI 识别横幅：机器人压在绿色胶囊与总结卡左上角 */}
+        {/* AI 识别横幅：机器人压在绿色胶囊左侧 */}
         <View style={styles.bannerRow}>
           <View style={styles.bannerPill}>
-            <Text style={styles.bannerText}>AI识别到 {items.length} 个合作商机</Text>
+            <Text style={styles.bannerText}>已为您到 {items.length} 个合作商机</Text>
           </View>
           <AppImage
             source={require('@/assets/link/ai-insight-robot.png')}
@@ -131,20 +114,7 @@ export default function AiInsight() {
           />
         </View>
 
-        {/* AI 总结卡（与机器人底部重叠，磨砂盖在机器人下沿） */}
-        {!!summary && (
-          <View style={styles.summaryCard}>
-            <Text style={styles.summaryText}>{summary}</Text>
-            <Text style={styles.summaryNote}>以下结果仅供合作判断参考，可根据实际情况发送合作意向。</Text>
-          </View>
-        )}
-
-        {/* 合作商机 */}
-        <View style={styles.sectionRow}>
-          <Text style={styles.sectionTitle}>合作商机</Text>
-          <Text style={styles.sectionCount}>共 {items.length} 条</Text>
-        </View>
-
+        {/* 合作商机卡列表 */}
         {items.map(item => {
           const confirmed = item.stage === '明确表达';
           return (
@@ -155,16 +125,24 @@ export default function AiInsight() {
               onPress={() => navigation.navigate('directionDetail', { opportunityId: item.opportunityId })}
             >
               <View style={styles.oppRow}>
+                <DiamondIcon size={12} />
+                <Text style={styles.oppTitle} numberOfLines={1}>{item.title}</Text>
                 <View style={[styles.stagePill, confirmed ? styles.stagePillExpress : styles.stagePillAi]}>
                   <Text style={confirmed ? styles.stageTextExpress : styles.stageTextAi}>{item.stage || 'AI研判'}</Text>
                 </View>
-                <Text style={styles.oppTitle} numberOfLines={1}>{item.title}</Text>
+              </View>
+              {!!item.analysis && <Text style={styles.oppDesc} numberOfLines={3}>{item.analysis}</Text>}
+              <View style={styles.divider} />
+              <View style={styles.detailRow}>
+                <Text style={styles.detailText}>查看详情</Text>
                 <ChevronRightIcon size={10} />
               </View>
-              {!!item.analysis && <Text style={styles.oppAnalysis}>{item.analysis}</Text>}
             </TouchableOpacity>
           );
         })}
+
+        {/* 底部免责文案 */}
+        <Text style={styles.footerNote}>以上结果仅供参考，如需对接可返回动态页联系对方</Text>
       </ScrollView>
     </SafeView>
   );
@@ -177,7 +155,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: scaleSizeH(218),
-    opacity: 0.3,
   },
   navbar: {
     position: 'absolute',
@@ -232,8 +209,7 @@ const styles = StyleSheet.create({
     gap: scaleSizeH(20),
   },
   feedTitle: {
-    fontSize: setSpText(14),
-    fontWeight: '500',
+    fontSize: setSpText(15),
     color: '#000000',
     lineHeight: setSpText(20),
   },
@@ -243,8 +219,8 @@ const styles = StyleSheet.create({
     lineHeight: setSpText(12),
   },
   feedCover: {
-    width: scaleSizeW(53),
-    height: scaleSizeW(71),
+    width: scaleSizeW(54),
+    height: scaleSizeW(72),
     borderRadius: scaleSizeW(4),
     borderWidth: 1,
     borderColor: '#D9D9D9',
@@ -255,6 +231,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginHorizontal: scaleSizeW(16),
     height: scaleSizeW(75),
+    transform: [{translateY: scaleSizeH(14)}]
   },
   bannerRobot: {
     position: 'absolute',
@@ -265,71 +242,31 @@ const styles = StyleSheet.create({
   },
   bannerPill: {
     marginLeft: scaleSizeW(38),
-    paddingLeft: scaleSizeW(46),
+    paddingLeft: scaleSizeW(35),
     paddingRight: scaleSizeW(16),
-    paddingVertical: scaleSizeH(6),
+    height: scaleSizeH(24),
+    justifyContent: 'center',
     backgroundColor: '#0CC160',
-    borderTopRightRadius: scaleSizeW(90),
-    borderBottomRightRadius: scaleSizeW(90),
+    borderRadius: scaleSizeH(12),
   },
   bannerText: {
     fontSize: setSpText(14),
-    fontWeight: '500',
     lineHeight: setSpText(24),
     color: '#FFFFFF',
-  },
-  summaryCard: {
-    marginHorizontal: scaleSizeW(16),
-    marginTop: scaleSizeH(-21),
-    backgroundColor: 'rgba(255,255,255,0.8)',
-    borderWidth: 1,
-    borderColor: '#FFFFFF',
-    borderRadius: scaleSizeW(10),
-    paddingHorizontal: scaleSizeW(14),
-    paddingTop: scaleSizeH(20),
-    paddingBottom: scaleSizeH(16),
-  },
-  summaryText: {
-    fontSize: setSpText(14),
-    lineHeight: setSpText(24),
-    color: '#000000',
-  },
-  summaryNote: {
-    marginTop: scaleSizeH(10),
-    fontSize: setSpText(12),
-    color: TEXT_SUB,
-  },
-  sectionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginHorizontal: scaleSizeW(16),
-    marginTop: scaleSizeH(20),
-    marginBottom: scaleSizeH(10),
-  },
-  sectionTitle: {
-    fontSize: setSpText(14),
-    fontWeight: '500',
-    color: '#000000',
-  },
-  sectionCount: {
-    fontSize: setSpText(14),
-    color: TEXT_SUB,
   },
   oppCard: {
     marginHorizontal: scaleSizeW(16),
     marginBottom: scaleSizeH(10),
-    backgroundColor: 'rgba(255,255,255,0.8)',
-    borderWidth: 1,
-    borderColor: '#FFFFFF',
+    backgroundColor: '#FFFFFF',
     borderRadius: scaleSizeW(10),
     paddingHorizontal: scaleSizeW(14),
-    paddingVertical: scaleSizeH(14),
+    paddingTop: scaleSizeH(18),
+    paddingBottom: scaleSizeH(14),
   },
   oppRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: scaleSizeW(9),
+    gap: scaleSizeW(5),
   },
   stagePill: {
     flexShrink: 0,
@@ -345,24 +282,42 @@ const styles = StyleSheet.create({
   },
   stageTextAi: {
     fontSize: setSpText(12),
-    fontWeight: '500',
     color: PURPLE,
   },
   stageTextExpress: {
     fontSize: setSpText(12),
-    fontWeight: '500',
     color: GREEN,
   },
   oppTitle: {
     flex: 1,
     fontSize: setSpText(15),
-    fontWeight: '500',
     color: '#000000',
   },
-  oppAnalysis: {
-    marginTop: scaleSizeH(12),
+  oppDesc: {
+    marginTop: scaleSizeH(14),
     fontSize: setSpText(14),
-    lineHeight: setSpText(24),
+    lineHeight: setSpText(20),
+    color: TEXT_SUB,
+  },
+  divider: {
+    marginTop: scaleSizeH(15),
+    height: 1,
+    backgroundColor: '#EEEEEE',
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: scaleSizeH(11),
+  },
+  detailText: {
+    fontSize: setSpText(14),
+    color: '#000000',
+  },
+  footerNote: {
+    marginTop: scaleSizeH(10),
+    textAlign: 'center',
+    fontSize: setSpText(12),
     color: TEXT_SUB,
   },
 });
