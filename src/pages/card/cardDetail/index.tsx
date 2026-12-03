@@ -383,9 +383,9 @@ const styles = StyleSheet.create({
     paddingTop: scaleSizeH(137),
   },
   unavailableImage: {
-    width: scaleSizeW(120),
-    height: scaleSizeH(127),
-    marginBottom: scaleSizeH(6),
+    width: scaleSizeW(112),
+    height: scaleSizeW(112),
+    marginBottom: scaleSizeH(10),
   },
   unavailableText: {
     fontSize: setSpText(14),

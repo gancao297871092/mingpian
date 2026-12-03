@@ -1487,7 +1487,7 @@ export default function BbsDetail() {
       <SafeView backgroundColor="#F6F7FB">
         <NavHeader showDivider={false} backgroundColor='#F6F7FB' />
         <View style={styles.unavailableWrap}>
-          <RNImage source={require('@/assets/empty-state/empty-search.png')} style={styles.unavailableImage} resizeMode="contain" />
+          <RNImage source={require('@/assets/empty-state/empty-unavailable.png')} style={styles.unavailableImage} resizeMode="contain" />
           <Text style={styles.unavailableText}>当前内容无法查看</Text>
           <TouchableOpacity
             activeOpacity={0.7}
@@ -1754,10 +1754,9 @@ const styles = StyleSheet.create({
     paddingTop: scaleSizeH(137),
   },
   unavailableImage: {
-    width: scaleSizeW(120),
-    height: scaleSizeH(127),
-    marginBottom: scaleSizeH(6),
-    opacity: 0.3,
+    width: scaleSizeW(112),
+    height: scaleSizeW(112),
+    marginBottom: scaleSizeH(10),
   },
   unavailableText: {
     fontSize: setSpText(14),
@@ -2135,9 +2134,8 @@ const styles = StyleSheet.create({
     paddingVertical: scaleSizeH(30),
   },
   restrictedImage: {
-    width: scaleSizeW(122),
-    height: scaleSizeW(129),
-    opacity: 0.3,
+    width: scaleSizeW(112),
+    height: scaleSizeW(112),
   },
   restrictedText: {
     fontSize: setSpText(14),
