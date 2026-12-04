@@ -373,22 +373,29 @@ export default function UnjoinedCompanyInfo() {
     };
   }, []);
 
-  /** 认领企业前置校验：账号实名认证（对齐认证中心口径，仅 authStatus=1 已认证放行；userInfo 未加载先补拉） */
+  /** 认领企业前置校验：先拦「已加入企业」，再校验账号实名认证（仅 authStatus=1 放行；userInfo 未加载先补拉） */
   const ensureRealNameForClaim = useCallback(async () => {
     const store = useUserStore.getState();
     if (!store.token) return false;
-    let authStatus = store.userInfo?.wqUser?.authStatus ?? 0;
-    if (!store.userInfo) {
+    let info = store.userInfo;
+    if (!info) {
       try {
         const res = await API.user.info();
         if (res.code === '200' && res.data) {
           useUserStore.getState().setUserInfo(res.data);
-          authStatus = res.data.wqUser?.authStatus ?? 0;
+          info = res.data;
         }
       } catch {
-        // 拉取失败按未认证处理，继续弹提示
+        // 拉取失败继续用空信息判断，按未认证处理
       }
     }
+    // 账号已有企业（已认领/加入）时不能再认领其他企业（cpId 可能在 userInfo 顶层或 wqUser 上，与「我的」页同口径）
+    const myCpId = info?.cpId ?? info?.wqUser?.cpId;
+    if (myCpId) {
+      AppAlert.alert('提示', '您已经加入其他企业', [{ text: '知道了', style: 'cancel' }]);
+      return false;
+    }
+    const authStatus = info?.wqUser?.authStatus ?? 0;
     if (authStatus === 1) return true;
     if (authStatus === 2) {
       AppAlert.alert('提示', '实名认证审核中，通过后即可认领企业', [{ text: '知道了', style: 'cancel' }]);
@@ -403,7 +410,7 @@ export default function UnjoinedCompanyInfo() {
 
   const onClaim = useCallback(async () => {
     if (!detail) return;
-    // 认领企业需要账号实名认证
+    // 认领企业前置校验：已加入企业 / 未实名认证拦截
     if (!(await ensureRealNameForClaim())) return;
     /** 已是平台采集记录（搜索入口）：走企业认证流程（对齐小程序 enterprise.vue） */
     if (source === 'collect') {
@@ -762,13 +769,11 @@ export default function UnjoinedCompanyInfo() {
       </View>
 
       {!!detail && (
-        <BusinessInfoSheet
-          ref={bizSheetRef}
-          detail={detail}
-          onClose={() => bizSheetRef.current?.dismiss()}
-        />
+        // onDismiss 时库内部已卸载完成，再在 onClose 里 dismiss() 会把 modal 状态卡在 DISMISSING，
+        // 导致下次 present() 时 portal 渲染被跳过（点按钮无反应）
+        <BusinessInfoSheet ref={bizSheetRef} detail={detail} />
       )}
-      <DisclaimerSheet ref={disclaimerSheetRef} onClose={() => disclaimerSheetRef.current?.dismiss()} />
+      <DisclaimerSheet ref={disclaimerSheetRef} />
 
       <Modal transparent visible={!!preview} onRequestClose={() => setPreview(null)}>
         {!!preview && (

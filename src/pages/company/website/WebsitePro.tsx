@@ -695,7 +695,7 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
         <WebsiteShare cpId={cpId} title={data?.name} coverUrl={data?.avatar} />
       </View>
 
-      <ContactSheet ref={contactRef} contacts={contacts} onClose={() => contactRef.current?.dismiss()} />
+      <ContactSheet ref={contactRef} contacts={contacts} />
 
       <Modal transparent visible={!!preview} onRequestClose={() => setPreview(null)}>
         {!!preview && (
