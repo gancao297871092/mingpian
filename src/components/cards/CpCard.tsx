@@ -71,7 +71,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: scaleSizeW(3) },
     shadowOpacity: 0.25,
     shadowRadius: scaleSizeW(6),
-    elevation: 4,
+    // Android 半透明圆按钮上 elevation 阴影会透出并渲染成八角形（shadow* 仅 iOS 生效）
+    elevation: 0,
   },
   shareIcon: {
     width: scaleSizeW(32),

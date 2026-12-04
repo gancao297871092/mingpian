@@ -2089,7 +2089,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.18,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
-    elevation: 5,
+    // Android 半透明圆按钮上 elevation 阴影会透出并渲染成八角形（shadow* 仅 iOS 生效）
+    elevation: 0,
   },
   // 视频播放中的 开/关声音 浮层按钮（原生控制条无此功能，避开底部控制条放右上角）
   videoMuteBtn: {

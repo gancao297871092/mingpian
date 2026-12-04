@@ -233,7 +233,8 @@ const styles = StyleSheet.create({
         shadowOpacity: 1,
       },
       android: {
-        elevation: 4,
+        // Android 降级为半透明 View，elevation 阴影会渗色成脏灰块，去掉平台阴影
+        elevation: 0,
       },
     }),
   },

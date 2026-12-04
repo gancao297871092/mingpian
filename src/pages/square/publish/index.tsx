@@ -529,9 +529,10 @@ export default function Publish() {
 
   const enterBodyEditing = (insert?: string) => {
     if (insert) insertActiveBody(insert);
-    bodyInputRef.current?.focus();
     animateLayout();
     setBodyEditing(true);
+    // 展开后输入框随容器切换会重挂载，等落位后再聚焦弹键盘（过早聚焦会被重挂载顶掉）
+    setTimeout(() => bodyInputRef.current?.focus(), 300);
   };
 
   const exitBodyEditing = () => {
@@ -1367,13 +1368,23 @@ export default function Publish() {
         behavior={KAV_BEHAVIOR}
         keyboardVerticalOffset={headerHeight}
       >
+        {bodyEditing ? (
+          // 展开编辑态用纯 View 容器：iOS 上多行 TextInput 放进外层 ScrollView 后滚动不可靠
+          //（实测展开态正文无法上下滑动），纯 flex 容器下输入框内部滚动正常
+          <View
+            style={[
+              styles.container,
+              styles.bodyEditingContent,
+              { paddingBottom: EDIT_BOTTOM_GAP },
+            ]}
+          >
+            {activeTab === 'video'
+              ? renderTextFields(videoTitle, setVideoTitle, videoBody, setVideoBody)
+              : renderTextFields(title, setTitle, body, setBody)}
+          </View>
+        ) : (
         <ScrollView
           style={styles.container}
-          contentContainerStyle={bodyEditing ? [
-            styles.bodyEditingContent,
-            { paddingBottom: EDIT_BOTTOM_GAP },
-          ] : undefined}
-          scrollEnabled={!bodyEditing}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
@@ -1503,6 +1514,7 @@ export default function Publish() {
             </Animated.View>
           )}
         </ScrollView>
+        )}
         {bodyEditing && (
           // 展开编辑：字数 + 工具栏固定在键盘上方（原来跟在 ScrollView 内容末尾，键盘弹出后会被挤出可视区）
           <View style={styles.editFooter}>

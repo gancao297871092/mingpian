@@ -1,5 +1,6 @@
 import React, { forwardRef, useCallback, useRef, useState } from 'react';
 import {
+  Keyboard,
   StyleSheet,
   Text,
   TextInput,
@@ -8,6 +9,7 @@ import {
 } from 'react-native';
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { AppBottomSheetTextInput as BottomSheetTextInput } from '@/components/AppTextInput';
+import { Easing } from 'react-native-reanimated';
 import AppBottomSheet from '@/components/AppBottomSheet';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 
@@ -37,13 +39,15 @@ const CommentInputSheet = forwardRef<BottomSheetModal, CommentInputSheetProps>(f
     setText('');
     // 非受控输入框：手动清空原生侧文本
     inputRef.current?.clear();
+    // 先收键盘再关弹层：键盘与弹层动画并行，避免串行的拖沓感
+    Keyboard.dismiss();
     (ref as React.RefObject<BottomSheetModal>)?.current?.dismiss();
   }, [canSend, onSend, ref, text]);
 
-  // 弹层落位后再聚焦输入框：过早聚焦会在窗口未就绪时建立输入会话，
-  // 导致中文输入法组合态失效（拼音字母直接上屏、候选区空白，无法选词）
-  const onSheetChange = useCallback((index: number) => {
-    if (index >= 0 && !focusedOnceRef.current) {
+  // 弹层开始展开动画时即聚焦（此刻窗口已挂载，不会破坏输入法组合态）：
+  // 键盘随弹层一起升起；若等弹层落位（onChange）再聚焦，两段动画串行会明显慢
+  const onSheetAnimate = useCallback((_fromIndex: number, toIndex: number) => {
+    if (toIndex >= 0 && !focusedOnceRef.current) {
       focusedOnceRef.current = true;
       inputRef.current?.focus();
     }
@@ -58,7 +62,9 @@ const CommentInputSheet = forwardRef<BottomSheetModal, CommentInputSheetProps>(f
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
       enableContentPanningGesture={false}
-      onChange={onSheetChange}
+      onAnimate={onSheetAnimate}
+      // 开/关动画换干脆的 timing（默认 spring 回弹慢、体感拖沓）
+      animationConfigs={{ duration: 220, easing: Easing.out(Easing.cubic) }}
       onClose={() => {
         setText('');
         focusedOnceRef.current = false;

@@ -911,7 +911,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.12,
     shadowRadius: 20,
     shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
+    // Android 半透明圆按钮上 elevation 阴影会透出并渲染成八角形，去掉平台阴影（shadow* 仅 iOS 生效）
+    elevation: 0,
   },
   backCircleOnSticky: {
     backgroundColor: 'transparent',
