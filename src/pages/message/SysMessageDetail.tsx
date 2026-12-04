@@ -43,7 +43,10 @@ export default function SysMessageDetail() {
     const type = String(msg.businessType).toUpperCase();
     const id = msg.businessId;
     if (type.includes('BBS')) {
-      return { label: '查看相关动态', onPress: () => navigation.navigate('bbsDetail', { id: String(id) }) };
+      // 企业动态审核消息（BBS_CHECK_*）：未通过/待审核动态普通详情不可见，
+      // 与「动态审核」列表进入动态审核详情一致，走 audit 审核模式
+      const audit = msgCode.startsWith('BBS_CHECK');
+      return { label: '查看相关动态', onPress: () => navigation.navigate('bbsDetail', { id: String(id), audit }) };
     }
     if (type.includes('COMPANY')) {
       // 企业纠错消息：businessId 是采集企业 id（bs_company_info_collect）→ 未录入企业页
