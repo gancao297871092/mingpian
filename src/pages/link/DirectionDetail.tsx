@@ -257,6 +257,14 @@ export default function DirectionDetail() {
             })}
           </>
         )}
+
+        {/* 无相关企业：按老 UI 显示「相关企业 / 暂无」空卡片 */}
+        {loaded && data.companies.length === 0 && (
+          <View style={styles.plainCard}>
+            <Text style={styles.cardLabel}>相关企业</Text>
+            <Text style={styles.emptyRelatedText}>暂无</Text>
+          </View>
+        )}
       </ScrollView>
 
       {/* 底部固定「明确该方向」栏（figma 49 Frame 1271）：接口返回且可流转才渲染，避免「从有到无」闪烁 */}
@@ -421,6 +429,11 @@ const styles = StyleSheet.create({
   cardLabel: {
     fontSize: setSpText(14),
     color: '#000000',
+  },
+  emptyRelatedText: {
+    marginTop: scaleSizeH(10),
+    fontSize: setSpText(14),
+    color: '#999999',
   },
   evidenceWrap: {
     flexDirection: 'row',
