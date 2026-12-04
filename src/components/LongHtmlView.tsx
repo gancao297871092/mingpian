@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, InteractionManager, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, InteractionManager, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import RenderHtml, { type MixedStyleDeclaration } from 'react-native-render-html';
 import Svg, { Path } from 'react-native-svg';
 import Video from 'react-native-video';
@@ -118,6 +118,24 @@ interface LongHtmlViewProps {
 }
 
 /**
+ * iOS 原生 Text 不支持中文合成斜体（PingFang 无 italic 字形、CoreText 不自动合成，
+ * 而 WebView 编辑器里 WebKit 会合成），导致编辑器里的中文斜体在回显里丢失。
+ * 用内联 View + skewX 斜切模拟斜体（内联 View 是真实挂载的视图，transform 生效；
+ * 嵌套 Text 只是 AttributedString 的 span，transform 会被忽略）。
+ * Android 系统会自动合成斜体，保持原生 italic 不包 View（也避免重复斜切）。
+ */
+function FakeItalicRenderer({ tnode, InternalRenderer, ...props }: any) {
+  if (Platform.OS !== 'ios') {
+    return <InternalRenderer tnode={tnode} {...props} />;
+  }
+  return (
+    <View style={styles.italicSkew}>
+      <InternalRenderer tnode={tnode} {...props} />
+    </View>
+  );
+}
+
+/**
  * 与 Quill 编辑器（LongTextEdit）对齐：块级元素不带上下外边距。
  * render-html 默认按浏览器 UA 样式给 p 等加 1em 上下 margin，而 Quill 每行一个 <p>，
  * 会导致预览间距远大于编辑器内所见；统一归零后间距完全由 baseStyle 的 lineHeight 决定。
@@ -217,6 +235,9 @@ function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress,
         }
         return <InternalRenderer tnode={tnode} {...props} />;
       },
+      // iOS 中文合成斜体（见 FakeItalicRenderer 注释）
+      em: FakeItalicRenderer,
+      i: FakeItalicRenderer,
     }),
     [imageUrls, onImagePress, onTopicPress],
   );
@@ -259,6 +280,9 @@ export default React.memo(LongHtmlView);
 const styles = StyleSheet.create({
   previewText: {
     lineHeight: scaleSizeH(24),
+  },
+  italicSkew: {
+    transform: [{ skewX: '-15deg' }],
   },
   videoBox: {
     width: '100%',
