@@ -177,6 +177,16 @@ function transformComment(c: any): CommentData {
   };
 }
 
+/** 后端不回传 isAuthor 时，本地按「评论者 userId == 动态作者 userId」回填（含各级回复），保证昵称后显示「作者」徽标 */
+function fillAuthorFlag(list: CommentData[], authorId?: number): CommentData[] {
+  if (!authorId) return list;
+  return list.map(c => ({
+    ...c,
+    isAuthor: c.isAuthor || c.userId === authorId,
+    replies: c.replies.map(r => ({ ...r, isAuthor: r.isAuthor || r.userId === authorId })),
+  }));
+}
+
 const PROGRESS_W = scaleSizeW(120);
 
 /** 顶部不定进度条（缓存渲染 + 接口在途时提示数据更新中） */
@@ -653,6 +663,9 @@ export default function BbsDetail() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(true);
   const [detail, setDetail] = useState<DetailData | null>(null);
+  /** 最新 authorId 的 ref，供 loadComments/expandReplies 在闭包内读取（避免 deps 变化触发重复拉取） */
+  const authorIdRef = useRef<number | undefined>(undefined);
+  authorIdRef.current = detail?.authorId;
   /** AI 从动态识别出的合作商机（/square/bbs/detail data.aiInsight；审核模式无此数据） */
   const [aiInsight, setAiInsight] = useState<AiInsightItem[]>([]);
   const [unavailable, setUnavailable] = useState(false);
@@ -770,7 +783,7 @@ export default function BbsDetail() {
         .list({ bbsId: Number(route.params.id), pageNum: page, pageSize })
         .then(res => {
           console.log(res)
-          const mapped = (res.data?.list ?? []).map(transformComment);
+          const mapped = fillAuthorFlag((res.data?.list ?? []).map(transformComment), authorIdRef.current);
           setComments(prev => (page === 1 ? mapped : [...prev, ...mapped]));
           setCommentPage(page);
           setCommentPages(res.data?.pages || 1);
@@ -793,7 +806,12 @@ export default function BbsDetail() {
       expandingRef.current.add(item.id);
       fetchReplies(item.id, item.userId)
         .then(list => {
-          setComments(prev => prev.map(c => (c.id === item.id ? { ...c, replies: list } : c)));
+          const bbsAuthorId = authorIdRef.current;
+          const filled =
+            bbsAuthorId != null
+              ? list.map(r => ({ ...r, isAuthor: r.isAuthor || r.userId === bbsAuthorId }))
+              : list;
+          setComments(prev => prev.map(c => (c.id === item.id ? { ...c, replies: filled } : c)));
         })
         .catch(() => { })
         .finally(() => expandingRef.current.delete(item.id));
@@ -1309,6 +1327,13 @@ export default function BbsDetail() {
   useEffect(() => {
     if (!isAudit && !refreshing && !unavailable) loadComments(1);
   }, [loadComments, isAudit, refreshing, unavailable]);
+
+  // 详情晚于评论列表返回时，本地补填「作者」徽标（幂等，不触发接口请求）
+  useEffect(() => {
+    const authorId = detail?.authorId;
+    if (!authorId) return;
+    setComments(prev => fillAuthorFlag(prev, authorId));
+  }, [detail?.authorId]);
 
   const onToggleFollow = useCallback(() => {
     if (!authorId || refreshing) return;
