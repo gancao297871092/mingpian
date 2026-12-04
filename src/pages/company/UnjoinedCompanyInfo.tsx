@@ -373,8 +373,38 @@ export default function UnjoinedCompanyInfo() {
     };
   }, []);
 
-  const onClaim = useCallback(() => {
+  /** 认领企业前置校验：账号实名认证（对齐认证中心口径，仅 authStatus=1 已认证放行；userInfo 未加载先补拉） */
+  const ensureRealNameForClaim = useCallback(async () => {
+    const store = useUserStore.getState();
+    if (!store.token) return false;
+    let authStatus = store.userInfo?.wqUser?.authStatus ?? 0;
+    if (!store.userInfo) {
+      try {
+        const res = await API.user.info();
+        if (res.code === '200' && res.data) {
+          useUserStore.getState().setUserInfo(res.data);
+          authStatus = res.data.wqUser?.authStatus ?? 0;
+        }
+      } catch {
+        // 拉取失败按未认证处理，继续弹提示
+      }
+    }
+    if (authStatus === 1) return true;
+    if (authStatus === 2) {
+      AppAlert.alert('提示', '实名认证审核中，通过后即可认领企业', [{ text: '知道了', style: 'cancel' }]);
+      return false;
+    }
+    AppAlert.alert('提示', '认领企业需要完成账号实名认证，是否去认证？', [
+      { text: '取消', style: 'cancel' },
+      { text: '去认证', onPress: () => navigation.navigate('companyRealName') },
+    ]);
+    return false;
+  }, [navigation]);
+
+  const onClaim = useCallback(async () => {
     if (!detail) return;
+    // 认领企业需要账号实名认证
+    if (!(await ensureRealNameForClaim())) return;
     /** 已是平台采集记录（搜索入口）：走企业认证流程（对齐小程序 enterprise.vue） */
     if (source === 'collect') {
       navigation.navigate('companyCert');
@@ -413,7 +443,7 @@ export default function UnjoinedCompanyInfo() {
         },
       },
     ]);
-  }, [detail, navigation, source]);
+  }, [detail, navigation, source, ensureRealNameForClaim]);
 
   const onCall = useCallback((phone: string) => {
     const num = (phone || '').trim();
