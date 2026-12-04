@@ -129,6 +129,8 @@ interface CommentData extends ReplyData {
   isTop?: boolean;
   replyCount: number;
   authorReplied?: boolean;
+  /** 动态作者赞过（后端 authorLiked 字段回填） */
+  authorLiked?: boolean;
   replies: ReplyData[];
 }
 
@@ -170,6 +172,7 @@ function transformComment(c: any): CommentData {
     isTop: Number(c.isTop) === 1,
     replyCount: c.replyCount || 0,
     authorReplied: !!c.authorReplied,
+    authorLiked: !!c.authorLiked,
     replies: (c.firstReplies ?? []).map((r: any) => applyReplyToRule(transformReply(r), c.userId)),
   };
 }
@@ -375,7 +378,13 @@ function ReplyRow({
 }) {
   console.log('ReplyRow reply', reply.avatar);
   return (
-    <TouchableOpacity activeOpacity={1} onLongPress={onLongPress} delayLongPress={350}>
+    <TouchableOpacity
+      activeOpacity={1}
+      onLongPress={onLongPress}
+      delayLongPress={350}
+      // 点击整条回复 = 触发回复TA（与「回复」按钮一致）
+      onPress={() => onReply?.(reply.userName, reply.userId)}
+    >
       <View style={styles.replyRow}>
         <AppImage source={reply.avatar ? { uri: reply.avatar } : DEFAULT_AVATAR} style={styles.replyAvatar} contentFit="cover" transition={150} recyclingKey={reply.avatar || 'default'} />
         <View style={styles.replyBody}>
@@ -419,7 +428,10 @@ function CommentItem({
   onExpandReplies?: (item: CommentData) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const visibleReplies = expanded ? item.replies : item.replies.slice(0, 1);
+  // 折叠规则（1000735）：第一条回复是作者时才内联展示该条，其余情况全部折叠
+  const firstReply = item.replies[0];
+  const showFirstReply = !!firstReply && !!firstReply.isAuthor;
+  const visibleReplies = expanded ? item.replies : showFirstReply ? [firstReply] : [];
   const hiddenCount = item.replyCount - visibleReplies.length;
 
   const onToggleExpand = () => {
@@ -431,7 +443,14 @@ function CommentItem({
   };
 
   return (
-    <TouchableOpacity activeOpacity={1} style={styles.commentRow} onLongPress={() => onLongPress?.(item)} delayLongPress={350}>
+    <TouchableOpacity
+      activeOpacity={1}
+      style={styles.commentRow}
+      onLongPress={() => onLongPress?.(item)}
+      delayLongPress={350}
+      // 点击整条评论 = 触发回复TA（1000745）
+      onPress={() => onReply?.({ name: item.userName, commentId: item.id, replyToUserId: item.userId })}
+    >
       <AppImage source={item.avatar ? { uri: item.avatar } : DEFAULT_AVATAR} style={styles.commentAvatar} contentFit="cover" transition={150} recyclingKey={item.avatar || 'default'} />
       <View style={styles.commentBody}>
         <View style={styles.replyNameRow}>
@@ -456,11 +475,20 @@ function CommentItem({
           </View>
           <CommentLike commentId={item.id} count={item.likeCount} isLike={item.isLike} />
         </View>
-        {item.isTop && (
+        {/* 徽标优先级（1000739）：置顶 ＞ 作者回复过 ＞ 作者赞过；位置在一级评论下方、回复区上方（1000738） */}
+        {item.isTop ? (
           <View style={styles.topBadge}>
             <Text style={styles.topBadgeText}>置顶评论</Text>
           </View>
-        )}
+        ) : item.authorReplied ? (
+          <View style={styles.authorLikedBadge}>
+            <Text style={styles.authorLikedText}>作者回复过</Text>
+          </View>
+        ) : item.authorLiked ? (
+          <View style={styles.authorLikedBadge}>
+            <Text style={styles.authorLikedText}>作者赞过</Text>
+          </View>
+        ) : null}
         {visibleReplies.map(r => (
           <ReplyRow
             key={r.id}
@@ -469,16 +497,11 @@ function CommentItem({
             onLongPress={() => onLongPressReply?.(r)}
           />
         ))}
-        {item.replyCount > 1 && (
+        {item.replyCount > 0 && (expanded || hiddenCount > 0) && (
           <TouchableOpacity activeOpacity={0.7} style={styles.expandRow} onPress={onToggleExpand}>
             <View style={styles.expandDash} />
             <Text style={styles.expandText}>{expanded ? '收起' : `展开 ${hiddenCount} 条回复`}</Text>
           </TouchableOpacity>
-        )}
-        {item.authorReplied && (
-          <View style={styles.authorLikedBadge}>
-            <Text style={styles.authorLikedText}>作者回复过</Text>
-          </View>
         )}
       </View>
     </TouchableOpacity>
@@ -670,12 +693,14 @@ export default function BbsDetail() {
     [requireLogin, navigation],
   );
   const isBbsAuthor = !!detail && !!myId && detail.authorId === myId;
+  /** 与作者是否互关（详情接口 isMutualFollow；commentScope=2 锁定判断用） */
+  const [mutualFollow, setMutualFollow] = useState(false);
   // commentScope：0所有人 1粉丝 2互关 3仅自己；不满足条件时评论区锁定
   const commentLockText = (() => {
     if (!detail || isBbsAuthor) return '';
     const scope = detail.commentScope;
     if (scope === 3) return '作者已关闭评论';
-    if (scope === 2) return following ? '' : '作者仅允许互关好友评论';
+    if (scope === 2) return mutualFollow ? '' : '作者仅允许互关好友评论';
     if (scope === 1) return following ? '' : '作者仅允许粉丝评论';
     return '';
   })();
@@ -690,7 +715,7 @@ export default function BbsDetail() {
   const pendingActionRef = useRef<'report' | 'visibility' | null>(null);
   const [replyTarget, setReplyTarget] = useState<ReplyTarget | null>(null);
   const [selectedComment, setSelectedComment] = useState<CommentData | ReplyData | null>(null);
-  const [actionVariant, setActionVariant] = useState<'user' | 'author' | 'manage'>('user');
+  const [actionVariant, setActionVariant] = useState<'user' | 'owner' | 'author' | 'manage'>('user');
   // 二级回复可弹出操作层但不提供置顶
   const [canPin, setCanPin] = useState(true);
 
@@ -739,8 +764,10 @@ export default function BbsDetail() {
 
   const loadComments = useCallback(
     (page: number) => {
+      // 未登录只允许看前 8 条一级评论（1000726），更多内容引导登录；登录后正常分页
+      const pageSize = token ? 20 : 8;
       return API.bbsComment
-        .list({ bbsId: Number(route.params.id), pageNum: page, pageSize: 20 })
+        .list({ bbsId: Number(route.params.id), pageNum: page, pageSize })
         .then(res => {
           console.log(res)
           const mapped = (res.data?.list ?? []).map(transformComment);
@@ -751,7 +778,7 @@ export default function BbsDetail() {
         })
         .catch(() => { });
     },
-    [route.params.id],
+    [route.params.id, token],
   );
 
   const fetchReplies = useCallback(async (commentId: string, commentUserId: number): Promise<ReplyData[]> => {
@@ -792,19 +819,25 @@ export default function BbsDetail() {
     }
   }, [commentRestricted, commentLockText, navigation]);
 
+  /** 长按操作层变体：动态作者 author；非作者时按评论归属区分 owner（本人，含删除）/ user（他人） */
+  const commentActionVariant = useCallback(
+    (userId: number) => (isBbsAuthor ? 'author' : userId === myId ? 'owner' : 'user') as 'user' | 'owner' | 'author',
+    [isBbsAuthor, myId],
+  );
+
   const openCommentActions = useCallback((item: CommentData) => {
     setSelectedComment(item);
     setCanPin(true);
-    setActionVariant(isBbsAuthor ? 'author' : 'user');
+    setActionVariant(commentActionVariant(item.userId));
     actionSheetRef.current?.present();
-  }, [isBbsAuthor]);
+  }, [commentActionVariant]);
 
   const openReplyActions = useCallback((reply: ReplyData) => {
     setSelectedComment(reply);
     setCanPin(false);
-    setActionVariant(isBbsAuthor ? 'author' : 'user');
+    setActionVariant(commentActionVariant(reply.userId));
     actionSheetRef.current?.present();
-  }, [isBbsAuthor]);
+  }, [commentActionVariant]);
 
   const onSendComment = useCallback(
     (text: string) => {
@@ -915,6 +948,9 @@ export default function BbsDetail() {
     [comments],
   );
 
+  /** 动态 H5 分享链接（company.lccxin.com?id=动态 id，id 取详情数据） */
+  const bbsShareUrl = `https://company.lccxin.com/?id=${detail?.id ?? route.params.id}`;
+
   const onCommentAction = useCallback(
     (action: CommentAction) => {
       if (actionVariant === 'manage') {
@@ -968,10 +1004,30 @@ export default function BbsDetail() {
       } else if (action === 'copy' && selectedComment) {
         Clipboard.setString(selectedComment.content);
         Toast.show({ type: 'success', text1: '复制成功' });
+      } else if (action === 'forward' && selectedComment) {
+        // 转发评论到微信好友（1000740/41/42：复制/转发/举报…）
+        (async () => {
+          if (!(await isWechatAvailable())) {
+            Toast.show({ type: 'error', text1: '微信不可用' });
+            return;
+          }
+          const base = {
+            title: '评论分享',
+            description: selectedComment.content ? selectedComment.content.slice(0, 60) : '查看这条评论',
+            scene: 0,
+            webpageUrl: bbsShareUrl,
+          };
+          try {
+            await shareWebpage(base);
+            Toast.show({ type: 'success', text1: '已分享' });
+          } catch {
+            Toast.show({ type: 'error', text1: '分享失败' });
+          }
+        })();
       }
       actionSheetRef.current?.dismiss();
     },
-    [actionVariant, isBbsAuthor, detail?.isLifeTop, selectedComment, onToggleTop, onDeleteComment, navigation, route.params.id, requireLogin],
+    [actionVariant, isBbsAuthor, detail?.isLifeTop, selectedComment, onToggleTop, onDeleteComment, navigation, route.params.id, requireLogin, bbsShareUrl],
   );
 
   const onActionSheetClose = useCallback(() => {
@@ -1097,9 +1153,6 @@ export default function BbsDetail() {
     [selectedComment],
   );
 
-  /** 动态 H5 分享链接（company.lccxin.com?id=动态 id，id 取详情数据） */
-  const bbsShareUrl = `https://company.lccxin.com/?id=${detail?.id ?? route.params.id}`;
-
   const shareBbsToWechat = useCallback(
     async (scene: number) => {
       if (!(await isWechatAvailable())) {
@@ -1205,6 +1258,7 @@ export default function BbsDetail() {
         setLiked(d.isLiked);
         setFaved(d.isFaved);
         setFollow(d.authorId, (fromMy ? d.isFollowed : res.data.isFollowed === 1) || route.params.isFollowed === true);
+        setMutualFollow(res.data?.isMutualFollow === 1);
         setVisibility(VISIBILITY_FROM_VALUE[d.visibility] ?? 'public');
         setCommentWho(COMMENT_FROM_VALUE[d.commentScope] ?? 'everyone');
         setLikeCount(d.likeCount);
@@ -1253,8 +1307,8 @@ export default function BbsDetail() {
   }, [unavailable, isAudit, route.params, detail?.authorId, myId, navigation, redirectCountdown]);
 
   useEffect(() => {
-    if (!isAudit && !commentRestricted && !refreshing && !unavailable) loadComments(1);
-  }, [loadComments, commentRestricted, isAudit, refreshing, unavailable]);
+    if (!isAudit && !refreshing && !unavailable) loadComments(1);
+  }, [loadComments, isAudit, refreshing, unavailable]);
 
   const onToggleFollow = useCallback(() => {
     if (!authorId || refreshing) return;
@@ -1477,7 +1531,7 @@ export default function BbsDetail() {
               </View>
             </TouchableOpacity>
           )}
-          {!isAudit && !commentRestricted && (
+          {!isAudit && (
             <>
               <View style={styles.divider} />
               <Text style={styles.commentCount}>共 {commentCount} 条评论</Text>
@@ -1599,7 +1653,7 @@ export default function BbsDetail() {
           <DetailSkeleton />
         ) : (
           <FlatList
-            data={isAudit || commentRestricted ? [] : comments}
+            data={isAudit ? [] : comments}
             keyExtractor={item => item.id}
             renderItem={({ item }) => (
               <CommentItem
@@ -1612,16 +1666,7 @@ export default function BbsDetail() {
             )}
             ListHeaderComponent={renderHeader()}
             ListEmptyComponent={
-              isAudit ? null : commentRestricted ? (
-                <View style={styles.restrictedEmpty}>
-                  <RNImage
-                    source={require('@/assets/empty-state/comment-restricted.png')}
-                    style={styles.restrictedImage}
-                    resizeMode="contain"
-                  />
-                  <Text style={styles.restrictedText}>{commentLockText}</Text>
-                </View>
-              ) : (
+              isAudit ? null : (
                 <EmptyState variant="comment" title="暂无评论" style={styles.emptyComment} />
               )
             }
@@ -1739,7 +1784,7 @@ export default function BbsDetail() {
         onClose={onActionSheetClose}
       />
       <CommentReportSheet ref={reportSheetRef} onSubmit={onReportComment} />
-      <MoreActionSheet ref={moreSheetRef} onAction={onMoreAction} />
+      <MoreActionSheet ref={moreSheetRef} hideReport={isBbsAuthor} onAction={onMoreAction} />
       <PermissionSheet
         ref={visibilitySheetRef}
         visibility={visibility}
@@ -1747,9 +1792,10 @@ export default function BbsDetail() {
         onSelectVisibility={onSelectVisibility}
         onSelectComment={onSelectComment}
       />
-      <Modal transparent visible={previewIndex >= 0} onRequestClose={closePreview}>
+      {/* 安卓图片查看器异常（1000728）：statusBarTranslucent 覆盖状态栏 + 黑色底，避免透出底层页面 */}
+      <Modal transparent statusBarTranslucent visible={previewIndex >= 0} onRequestClose={closePreview}>
         {detail && previewIndex >= 0 && (
-          <>
+          <View style={styles.previewBackdrop}>
             <GestureViewer
               data={previewImages ?? detail.images}
               initialIndex={previewIndex}
@@ -1759,7 +1805,7 @@ export default function BbsDetail() {
               onSingleTap={closePreview}
             />
             <PreviewBadge />
-          </>
+          </View>
         )}
       </Modal>
     </SafeView>
@@ -1975,6 +2021,10 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  previewBackdrop: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
   dotsRow: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -2150,20 +2200,6 @@ const styles = StyleSheet.create({
   },
   emptyComment: {
     paddingVertical: scaleSizeH(60),
-  },
-  restrictedEmpty: {
-    alignItems: 'center',
-    paddingVertical: scaleSizeH(30),
-  },
-  restrictedImage: {
-    width: scaleSizeW(112),
-    height: scaleSizeW(112),
-  },
-  restrictedText: {
-    fontSize: setSpText(14),
-    fontWeight: '400',
-    color: '#C1C1C1',
-    lineHeight: scaleSizeH(19),
   },
   commentRow: {
     flexDirection: 'row',
