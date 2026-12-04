@@ -41,7 +41,6 @@ import { useSettingStore } from '@/store/setting';
 import { useBbsInteractionStore } from '@/store/bbsInteraction';
 import { toggleFollow, useFollowStore, setFollow } from '@/store/follow';
 import { getDetailCache, removeDetailCache } from '@/utils/detailCache';
-import { ossVideoSnapshot } from './detailTransform';
 import CommentInputSheet from './CommentInputSheet';
 import CommentActionSheet, { type CommentAction } from './CommentActionSheet';
 import CommentReportSheet from './CommentReportSheet';
@@ -1183,9 +1182,15 @@ export default function BbsDetail() {
         scene,
         webpageUrl: bbsShareUrl,
       };
-      const coverUrl =
-        detail?.images?.[0] ??
-        (detail?.isVideo && detail.videoUrl ? ossVideoSnapshot(detail.videoUrl) : undefined);
+      // 微信卡片缩略图：native-wechat 下载后原样 setThumbData 未压缩，超过 32KB 微信会丢弃显示默认链接图标。
+      // 实测静态资源 CDN 域名（static.cqwqjl.com）不转发 x-oss-process，必须换成 OSS 源站域名处理才生效。
+      const OSS_ORIGIN = 'https://sdfaaf.oss-cn-hangzhou.aliyuncs.com';
+      const toOssOrigin = (u: string) => u.replace(/^https:\/\/static\.cqwqjl\.com/, OSS_ORIGIN);
+      const coverUrl = detail?.images?.[0]
+        ? `${toOssOrigin(detail.images[0].split('?x-oss-process=')[0])}?x-oss-process=image/resize,w_96/format,jpg/quality,q_70`
+        : detail?.isVideo && detail.videoUrl
+          ? `${toOssOrigin(detail.videoUrl)}?x-oss-process=video/snapshot,t_0,f_jpg,w_96,h_96,m_fast`
+          : undefined;
       try {
         await shareWebpage({ ...base, coverUrl });
         Toast.show({ type: 'success', text1: '已分享' });
