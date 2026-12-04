@@ -50,8 +50,7 @@ export default MoreActionSheet;
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: scaleSizeW(10),
+    justifyContent: 'space-around',
     marginTop: scaleSizeH(4),
   },
   item: {
