@@ -23,12 +23,13 @@ const CommentReportSheet = forwardRef<BottomSheetModal, CommentReportSheetProps>
   const canSubmit = selected >= 0;
 
   return (
-    <AppBottomSheet ref={ref} onClose={() => { setSelected(-1); onClose?.(); }}>
+    <AppBottomSheet ref={ref} heightRatio={0.66} onClose={() => { setSelected(-1); onClose?.(); }}>
       <Text style={styles.title}>评论举报</Text>
       <View style={styles.tipBanner}>
         <TipIcon />
         <Text style={styles.tipText}>请选择最符合的举报原因，帮助我们准确处理</Text>
       </View>
+      {/* 弹层固定高度（heightRatio），列表占满剩余空间、内容超出可滚动——后续增加选项也不受影响 */}
       <BottomSheetScrollView style={styles.list} showsVerticalScrollIndicator={false}>
         {REASONS.map((reason, i) => (
           <View key={reason}>
@@ -91,8 +92,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: scaleSizeW(10),
     marginTop: scaleSizeH(14),
-    maxHeight: scaleSizeH(435),
-    flexGrow: 0,
   },
   reasonRow: {
     height: scaleSizeH(55),

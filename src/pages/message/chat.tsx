@@ -355,19 +355,25 @@ export default function MessageChat() {
     if (!peerUserId) return;
     (async () => {
       try {
-        const res = await API.common.userBaseInfo({ userId: peerUserId });
+        // 用 /user/home/info 而非 /common/user/base/info：后者只回 UserInfoVo，
+        // 不含关注状态字段（undefined ?? undefined → false），会把 store 里主页
+        // 已回灌的正确关注态覆盖成「未关注」（聊天页显示错误）；homeInfo 的
+        // isFollowed 是后端实查关注关系的准确值（0/1）。
+        const res = await API.user.homeInfo({ targetUserId: peerUserId });
         const d = res.data ?? {};
+        const ui = d.userInfo ?? {};
         setPeer({
           // 接口字段为空时保留路由参数占位值，避免头部返空
-          name: d.wqUser?.username || route.params?.name || '',
-          avatar: d.wqUser?.avatar || route.params?.avatar || '',
-          cpName: d.cpName || '',
-          cpId: d.cpId,
-          userType: d.wqUser?.userType,
-          cpCheckStatus: d.cpCheckStatus,
-          authCompany: d.wqUser?.authCompany,
+          name: ui.wqUser?.username || route.params?.name || '',
+          avatar: ui.wqUser?.avatar || route.params?.avatar || '',
+          cpName: ui.cpName || '',
+          cpId: ui.cpId,
+          userType: ui.wqUser?.userType,
+          cpCheckStatus: ui.cpCheckStatus,
+          authCompany: ui.wqUser?.authCompany,
         });
-        setFollow(peerUserId, !!(d.isFollowed ?? d.wqUser?.currentUserIsFollow));
+        const followFlag = d.isFollowed ?? ui.wqUser?.currentUserIsFollow;
+        if (followFlag != null) setFollow(peerUserId, !!Number(followFlag));
       } catch {
         // 拦截器已提示错误
       }

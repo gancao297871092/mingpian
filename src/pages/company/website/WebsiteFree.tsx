@@ -14,6 +14,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import AppImage from '@/components/AppImage';
+import EmptyState from '@/components/EmptyState';
 import { GestureViewer } from 'react-native-gesture-image-viewer';
 import Reanimated, {
   Extrapolation,
@@ -547,7 +548,7 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
                 </>
               )}
               {!!data && !stripHtml(introHtml) && medias.length === 0 && (
-                <Text style={styles.emptyText}>暂无内容</Text>
+                <EmptyState variant="content" title="暂无内容" />
               )}
               {!data && <ActivityIndicator style={styles.contentLoading} color="#2962D4" />}
             </View>
@@ -857,12 +858,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: scaleSizeW(15),
     paddingHorizontal: scaleSizeW(16),
-  },
-  emptyText: {
-    marginTop: scaleSizeH(40),
-    fontSize: setSpText(13),
-    color: '#999999',
-    textAlign: 'center',
   },
   skeletonName: {
     width: scaleSizeW(180),

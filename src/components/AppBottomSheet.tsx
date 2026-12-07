@@ -21,7 +21,11 @@ export interface AppBottomSheetProps {
   bottomGap?: boolean;
   /** 内容超长时可滚动（内部使用 BottomSheetScrollView，弹层高度由 heightRatio 决定） */
   scrollable?: boolean;
-  /** scrollable 模式下的弹层高度占比（0~1），默认 0.85 */
+  /**
+   * 弹层固定高度占比（0~1）。scrollable 模式下默认 0.85；
+   * 非 scrollable 模式下传了则弹层固定该高度（children 布局自控，可在内部嵌滚动容器），
+   * 不传则动态高度（内容多高弹层多高）。
+   */
   heightRatio?: number;
   /** scrollable 模式下的吸顶子节点下标（如头部固定、列表滚动时传 [0]） */
   stickyHeaderIndices?: number[];
@@ -49,7 +53,7 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
     enablePanDownToClose = true,
     bottomGap = true,
     scrollable = false,
-    heightRatio = 0.85,
+    heightRatio,
     stickyHeaderIndices,
     keyboardBehavior,
     keyboardBlurBehavior,
@@ -62,7 +66,9 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
 ) {
   const insets = useSafeAreaInsets();
 
-  const snapPoints = useMemo(() => [`${Math.round(heightRatio * 100)}%`], [heightRatio]);
+  const snapPoints = useMemo(() => [`${Math.round((heightRatio ?? 0.85) * 100)}%`], [heightRatio]);
+  /** 固定高度：scrollable 或显式传了 heightRatio；否则动态高度（内容自适应） */
+  const fixedHeight = scrollable || heightRatio != null;
 
   const renderBackdrop = useCallback(
     (props: BottomSheetBackdropProps) => (
@@ -84,8 +90,8 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
   return (
     <BottomSheetModal
       ref={ref}
-      enableDynamicSizing={!scrollable}
-      snapPoints={scrollable ? snapPoints : undefined}
+      enableDynamicSizing={!fixedHeight}
+      snapPoints={fixedHeight ? snapPoints : undefined}
       enablePanDownToClose={enablePanDownToClose}
       onDismiss={onClose}
       backdropComponent={renderBackdrop}
