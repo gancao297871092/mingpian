@@ -109,10 +109,27 @@ function ChevronDown({ up, color = '#6C6C6C' }: { up?: boolean; color?: string }
   );
 }
 
-function CloseIcon({ color = '#999999' }: { color?: string }) {
+function CloseIcon({ color = '#999999', size = 10 }: { color?: string; size?: number }) {
   return (
-    <Svg width={scaleSizeW(10)} height={scaleSizeW(10)} viewBox="0 0 10 10">
+    <Svg width={scaleSizeW(size)} height={scaleSizeW(size)} viewBox="0 0 10 10">
       <Path d="M1 1L9 9M9 1L1 9" stroke={color} strokeWidth={1.2} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+/** 筛选下拉三角（figma 搜索结果：6×6 实心圆角三角，面板展开时翻转朝上） */
+function TriangleDown({ up, color = TEXT_SUB }: { up?: boolean; color?: string }) {
+  return (
+    <Svg
+      width={scaleSizeW(6)}
+      height={scaleSizeW(6)}
+      viewBox="0 0 6 6"
+      style={up ? styles.chevronUp : undefined}
+    >
+      <Path
+        d="M5.85889 1.93306L3.30244 4.72856C3.22627 4.81528 3.11612 4.86509 3.0001 4.86509C2.88467 4.86509 2.77451 4.81528 2.69776 4.72856L0.141311 1.93306C0.0165067 1.80122 -0.0221652 1.60903 0.0428739 1.43911C0.107913 1.26919 0.263186 1.15083 0.444241 1.13501H5.55479C5.73643 1.15024 5.89287 1.26802 5.95733 1.43853C6.02237 1.60903 5.98369 1.80005 5.85889 1.93306Z"
+        fill={color}
+      />
     </Svg>
   );
 }
@@ -805,7 +822,7 @@ export default function SearchPage() {
               style={styles.clearBtn}
               onPress={() => setKeyword('')}
             >
-              <CloseIcon color="#FFFFFF" />
+              <CloseIcon color="#999999" size={8} />
             </TouchableOpacity>
           )}
           <TouchableOpacity activeOpacity={0.7} style={styles.searchBtn} onPress={() => doSearch(keyword)}>
@@ -843,7 +860,7 @@ export default function SearchPage() {
                 <Text style={[styles.filterText, t.active && styles.filterTextActive]} numberOfLines={1}>
                   {t.label}
                 </Text>
-                <ChevronDown up={t.active} />
+                <TriangleDown up={t.active} />
               </TouchableOpacity>
             ))}
           </View>
@@ -962,10 +979,11 @@ const styles = StyleSheet.create({
     color: '#000000',
   },
   clearBtn: {
-    width: scaleSizeW(16),
-    height: scaleSizeW(16),
-    borderRadius: scaleSizeW(8),
-    backgroundColor: '#C4C4C4',
+    // figma 搜索结果：20×20 圆形浅灰底 + 8×8 × 图标
+    width: scaleSizeW(20),
+    height: scaleSizeW(20),
+    borderRadius: scaleSizeW(10),
+    backgroundColor: '#E9EBF1',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: scaleSizeW(12),
