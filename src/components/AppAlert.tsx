@@ -201,7 +201,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: scaleSizeH(8) },
     shadowOpacity: 0.12,
     shadowRadius: scaleSizeW(20),
-    elevation: 16,
+    // elevation 移到 card：无背景容器上 Android 阴影按矩形轮廓渲染，圆角弹窗四角会露出直角阴影
   },
   card: {
     width: '100%',
@@ -210,6 +210,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     // 卡片填充：不透明浅灰（反馈：半透明会透出底部内容）
     backgroundColor: '#F5F5F5',
+    // Android 平台阴影（iOS 走外层 shadow*，不受影响）
+    elevation: 16,
   },
   body: {
     paddingHorizontal: scaleSizeW(8),

@@ -45,14 +45,21 @@ interface OpportunityItem {
   contactStage?: string;
 }
 
-/** 线索来源 → 卡片标签（合作池里是对方发来的，合作中心里是我方发出的） */
-function sourceLabel(source: number | undefined, topTab: TopTab): string {
-  if (source === 1) return topTab === 'pool' ? '对方申请' : '我方触达';
+/**
+ * 线索来源 → 卡片标签。
+ * mine（合作中心）：pool=1 是企业池接手来的（对方发来的）→「对方申请」；其余我方发出的 →「我方触达」。
+ * pool（企业合作池）：source=1 意向书 →「对方申请」，source=2 信号 →「信号匹配」。
+ */
+function sourceLabel(source: number | undefined, topTab: TopTab, pool?: number): string {
+  if (topTab === 'mine') {
+    return pool === 1 ? '对方申请' : '我方触达';
+  }
+  if (source === 1) return '对方申请';
   if (source === 2) return '信号匹配';
   if (source === 5) return '平台匹配';
   if (source === 3) return '广场';
   if (source === 4) return '官网';
-  return topTab === 'pool' ? '对方申请' : '我方触达';
+  return '对方申请';
 }
 
 /** 合作池卡片：本企业收到的合作机会（对方企业视角） */
@@ -66,7 +73,7 @@ function toPoolItem(item: LinkLeadPoolItem, sub: PoolSub): OpportunityItem {
     sub: item.targetCompanyTypes || '',
     statusTag: sub === 'docked' ? (item.ownerUserName ? `${item.ownerUserName}负责` : '已对接') : '待接手',
     statusTone: 'blue',
-    sourceTag: sourceLabel(lead.source, 'pool'),
+    sourceTag: sourceLabel(lead.source, 'pool', lead.pool),
     timeTag: formatRelativeTime(lead.updateTime || lead.createTime),
     message: lead.sourceSignalTitle
       ? `对方正在寻找「${lead.sourceSignalTitle}」开展合作，您可能符合其合作方向。`
@@ -84,6 +91,20 @@ function toMineItem(item: LinkLeadItem, sub: MineSub): OpportunityItem {
   const lead: LinkLead = item.lead ?? ({} as LinkLead);
   const stage = item.contactStage;
   const isConnected = lead.status === 3;
+  /** 对方发来的（企业池接手，pool=1）；否则我方发出的 */
+  const isPeerApply = lead.pool === 1;
+  let message: string | undefined;
+  if (isPeerApply) {
+    // 对方发来的：显示对方信号标题（来源信号）
+    message = lead.sourceSignalTitle
+      ? `对方正在寻找 ${lead.sourceSignalTitle} 开展合作，您可能符合其合作方向。`
+      : `对方希望就「${lead.title || '合作方向'}」开展合作，您可能符合其合作方向。`;
+  } else if (lead.sourceSignalTitle) {
+    // 我方发出的：显示我方信号名
+    message = `来源信号：${lead.sourceSignalTitle}`;
+  } else if (sub === 'waiting') {
+    message = '你已向对方发送合作申请，等待对方查看并回应。';
+  }
   return {
     id: String(lead.id),
     leadId: lead.id,
@@ -92,13 +113,9 @@ function toMineItem(item: LinkLeadItem, sub: MineSub): OpportunityItem {
     sub: isConnected ? `${stage ?? '待联系'}` : item.targetCompanyTypes || '',
     statusTag: sub === 'waiting' ? '等待对方' : '沟通中',
     statusTone: 'blue',
-    sourceTag: sourceLabel(lead.source, 'mine'),
+    sourceTag: sourceLabel(lead.source, 'mine', lead.pool),
     timeTag: formatRelativeTime(lead.updateTime || lead.createTime),
-    message: lead.sourceSignalTitle
-      ? `来源信号：${lead.sourceSignalTitle}`
-      : sub === 'waiting'
-        ? '你已向对方发送合作申请，等待对方查看并回应。'
-        : undefined,
+    message,
     actionText: sub === 'waiting' ? '查看申请' : '继续沟通',
     actionTone: 'solid',
     intentId: lead.source === 1 ? lead.sourceId : undefined,

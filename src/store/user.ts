@@ -132,6 +132,7 @@ export const useUserStore = create<UserState>()(
       },
       logout: () => {
         storageUtils.remove('token');
+        storageUtils.remove('userInfo');
         set({ token: null, userInfo: null });
       },
     }),

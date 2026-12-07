@@ -8,6 +8,7 @@ import {
   type BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { WithSpringConfig, WithTimingConfig } from 'react-native-reanimated';
 import { scaleSizeH, scaleSizeW } from '@/utils/screenUtils';
 
 export interface AppBottomSheetProps {
@@ -22,9 +23,20 @@ export interface AppBottomSheetProps {
   scrollable?: boolean;
   /** scrollable 模式下的弹层高度占比（0~1），默认 0.85 */
   heightRatio?: number;
+  /** scrollable 模式下的吸顶子节点下标（如头部固定、列表滚动时传 [0]） */
+  stickyHeaderIndices?: number[];
   /** 键盘行为（含输入框的弹层传 'interactive'，配合 BottomSheetTextInput） */
   keyboardBehavior?: 'interactive' | 'extend' | 'fillParent';
   keyboardBlurBehavior?: 'none' | 'restore';
+  /** 弹层落位回调（index>=0 表示已展开；输入框手动聚焦应在此时进行，过早聚焦会破坏输入法组合态） */
+  onChange?: (index: number) => void;
+  /** 弹层开始动画回调（toIndex>=0 表示展开中；此刻弹层窗口已挂载，聚焦输入框是安全的，
+   *  且能让键盘随弹层动画同步升起，避免「弹层落位→再聚焦」两段动画串行的慢感） */
+  onAnimate?: (fromIndex: number, toIndex: number) => void;
+  /** 开/关动画配置（默认 spring 偏慢；输入类弹层建议传 timing 250ms 左右更干脆） */
+  animationConfigs?: WithTimingConfig | WithSpringConfig;
+  /** 内容区拖动手势。含输入框的弹层建议关闭：iOS 上内容拖动手势会破坏输入法组合态（拼音直接上屏） */
+  enableContentPanningGesture?: boolean;
 }
 
 const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(function Sheet(
@@ -38,8 +50,13 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
     bottomGap = true,
     scrollable = false,
     heightRatio = 0.85,
+    stickyHeaderIndices,
     keyboardBehavior,
     keyboardBlurBehavior,
+    onChange,
+    onAnimate,
+    animationConfigs,
+    enableContentPanningGesture,
   },
   ref,
 ) {
@@ -78,11 +95,16 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
       keyboardBehavior={keyboardBehavior}
       keyboardBlurBehavior={keyboardBlurBehavior}
       android_keyboardInputMode="adjustResize"
+      onChange={onChange}
+      onAnimate={onAnimate}
+      animationConfigs={animationConfigs}
+      enableContentPanningGesture={enableContentPanningGesture}
     >
       {scrollable ? (
         <BottomSheetScrollView
           contentContainerStyle={[styles.content, contentStyle]}
           showsVerticalScrollIndicator={false}
+          stickyHeaderIndices={stickyHeaderIndices}
         >
           {children}
         </BottomSheetScrollView>

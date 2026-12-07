@@ -26,7 +26,7 @@ export type RootStackParamList = {
   privateBbs: undefined;
   bbsDetail: { id: string; isFollowed?: boolean; fromMy?: boolean; audit?: boolean };
   bbsShareImage: { id: string };
-  search: undefined;
+  search: { initialKeyword?: string } | undefined;
   editProfile: undefined;
   userHome: { userId?: number; preview?: boolean } | undefined;
   settings: undefined;

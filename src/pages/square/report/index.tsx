@@ -88,12 +88,11 @@ export default function ReportBbs() {
           <TextInput
             style={styles.textarea}
             multiline
-            maxLength={500}
             placeholder="详细描述举报原因..."
             placeholderTextColor="#999999"
             textAlignVertical="top"
             value={reason}
-            onChangeText={setReason}
+            onChangeText={v => setReason(v.slice(0, 500))}
           />
           <Text style={styles.counter}>{reason.length}/500</Text>
         </View>

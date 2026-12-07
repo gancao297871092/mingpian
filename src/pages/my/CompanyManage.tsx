@@ -52,8 +52,10 @@ interface Butler {
   mobile?: string;
   phone?: string;
   tel?: string;
-  avatar?: string;
 }
+
+/** 管家头像：接口不下发头像字段，对齐小程序 viewManager 使用固定远程图 */
+const BUTLER_AVATAR_URL = 'https://card.yiduipj.com/static/ming/127@2x.png';
 
 function ButlerSheet({ sheetRef, butlers }: { sheetRef: React.RefObject<BottomSheetModal | null>; butlers: Butler[] }) {
   return (
@@ -64,7 +66,7 @@ function ButlerSheet({ sheetRef, butlers }: { sheetRef: React.RefObject<BottomSh
         const phone = b.mobile || b.phone || b.tel || '';
         return (
           <View key={b.id} style={styles.butlerCard}>
-            <AppImage source={{ uri: b.avatar }} style={styles.butlerAvatar} contentFit="cover" transition={150} recyclingKey={b.avatar} />
+            <AppImage source={{ uri: BUTLER_AVATAR_URL }} style={styles.butlerAvatar} contentFit="cover" transition={150} recyclingKey={BUTLER_AVATAR_URL} />
             <View style={styles.butlerText}>
               <Text style={styles.butlerName}>{b.realName || ''}</Text>
               <Text style={styles.butlerPhone}>{phone || '未设置'}</Text>

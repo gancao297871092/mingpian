@@ -87,8 +87,11 @@ export default function Home() {
   const [followUnread, setFollowUnread] = useState(0);
   const params = useMemo(() => ({ tab: activeTab }), [activeTab]);
 
+  /** 首拉失败标记（iOS 新装包网络授权弹窗期间请求会失败），供自动重试使用 */
+  const fetchFailedRef = useRef(false);
   const fetchWaterfallList = useCallback((p: FetchParams): Promise<PageList<WaterfallItem>> => {
     return API.square.feed(p).then((res) => {
+      fetchFailedRef.current = false;
       const data = res.data;
       // 后端随 /square/feed 返回关注流未读数（登录态才有），用于关注 tab 角标
       if (typeof data.followUnreadCount === 'number') {
@@ -104,6 +107,9 @@ export default function Home() {
           pages: data.pages,
         },
       };
+    }).catch(err => {
+      fetchFailedRef.current = true;
+      throw err;
     });
   }, [cardWidth]);
 
@@ -133,6 +139,24 @@ export default function Home() {
     loadMore,
     isLastPage,
   } = usePageList<WaterfallItem, FetchParams>(fetchWaterfallList, params, 8, true);
+
+  // iOS 新装包：网络授权弹窗期间首拉失败会停在「暂无内容」（该弹窗不触发 AppState 事件，
+  // 回前台重拉的兜底不生效），改为失败后自动重试，授权后自动恢复（间隔 2s、最多 5 次）
+  const [retryTick, setRetryTick] = useState(0);
+  useEffect(() => {
+    if (!fetchFailedRef.current || fetching || list.length > 0 || retryTick >= 5) return;
+    const timer = setTimeout(() => {
+      fetchFailedRef.current = false;
+      setRetryTick(t => t + 1);
+      refresh();
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [fetching, list.length, retryTick, refresh]);
+
+  // 拿到内容后重置重试计数
+  useEffect(() => {
+    if (list.length > 0) setRetryTick(0);
+  }, [list.length]);
 
   const likeMap = useBbsInteractionStore(s => s.likeMap);
   const favMap = useBbsInteractionStore(s => s.favMap);

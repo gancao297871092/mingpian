@@ -55,8 +55,7 @@ export default function EditBio() {
         <TextInput
           style={styles.input}
           value={value}
-          onChangeText={setValue}
-          maxLength={MAX_LEN}
+          onChangeText={v => setValue(v.slice(0, MAX_LEN))}
           multiline
           autoFocus
           textAlignVertical="top"

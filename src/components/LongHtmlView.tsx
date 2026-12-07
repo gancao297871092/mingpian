@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, InteractionManager, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, InteractionManager, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import RenderHtml, { type MixedStyleDeclaration } from 'react-native-render-html';
 import Svg, { Path } from 'react-native-svg';
 import Video from 'react-native-video';
 import { scaleSizeH, scaleSizeW } from '@/utils/screenUtils';
+import { parseTopics } from '@/utils/bbsContent';
 
 /** video 标签替换为 OSS 截帧 img（render-html 不支持 video 标签）；img 统一加 OSS 缩放参数避免加载原图 */
 export function normalizeLongHtmlForPreview(html: string): string {
@@ -26,37 +27,48 @@ export function normalizeLongHtmlForPreview(html: string): string {
 
 /** 话题主题色（与全局主色一致） */
 const TOPIC_COLOR = '#2962D4';
-/** 话题口径与 topicLimit.ts 一致：# 起、到空白符或下一个 #（允许未闭合尾话题） */
-const TOPIC_TEXT_RE = /#([^\s#<>]+)#?/g;
 
 /**
  * 文本节点内的 #话题# 染主题蓝（编辑器插入话题只是裸 # 字符，HTML 里没有话题标记，
  * 由显示端按约定补 span）。只处理文本节点（[^<]+ 段），标签/属性（如 style 的 # 色值）不触碰。
+ * 话题口径见 parseTopics（# 起到空白/下一个 # 止，相邻话题共享中间 #）；文本节点传 '<>' 避免跨标签匹配。
+ * asLink=true 时包成 <a href="topic://话题名">，配合渲染器的 a 自定义 renderer 实现可点击话题。
  */
-export function highlightTopicHtml(html: string): string {
+export const TOPIC_LINK_SCHEME = 'topic://';
+
+export function highlightTopicHtml(html: string, asLink = false): string {
   return html.replace(/<[^>]+>|[^<]+/g, seg => {
     if (seg.startsWith('<')) return seg;
-    return seg.replace(TOPIC_TEXT_RE, `<span style="color:${TOPIC_COLOR}">$&</span>`);
+    return parseTopics(seg, '<>')
+      .map(p => {
+        if (p.type !== 'tag') return p.value;
+        if (asLink) {
+          return `<a href="${TOPIC_LINK_SCHEME}${encodeURIComponent(p.value)}" style="color:${TOPIC_COLOR};text-decoration:none">${p.raw}</a>`;
+        }
+        return `<span style="color:${TOPIC_COLOR}">${p.raw}</span>`;
+      })
+      .join('');
   });
 }
 
 /** 纯文本预览分支的话题染色（与 highlightTopicHtml 同口径，避免转场后颜色闪烁） */
-function renderTopicPlainText(text: string): React.ReactNode[] {
-  const out: React.ReactNode[] = [];
-  let last = 0;
-  text.replace(/#([^\s#]+)#?/g, (m, _t: string, offset: number) => {
-    if (offset > last) out.push(text.slice(last, offset));
-    out.push(
-      <Text key={`topic-${offset}`} style={{ color: TOPIC_COLOR }}>
-        {m}
-      </Text>,
-    );
-    last = offset + m.length;
-    return m;
-  });
-  if (out.length === 0) return [text];
-  if (last < text.length) out.push(text.slice(last));
-  return out;
+function renderTopicPlainText(text: string, onTopicPress?: (topic: string) => void): React.ReactNode[] {
+  const parts = parseTopics(text);
+  if (!parts.some(p => p.type === 'tag')) return [text];
+  return parts.map((p, i) =>
+    p.type === 'tag' ? (
+      <Text
+        key={`topic-${i}`}
+        style={{ color: TOPIC_COLOR }}
+        onPress={onTopicPress ? () => onTopicPress(p.value) : undefined}
+        suppressHighlighting
+      >
+        {p.raw}
+      </Text>
+    ) : (
+      p.value
+    ),
+  );
 }
 
 /** 视频截帧图 → 点击内联播放 */
@@ -101,6 +113,26 @@ interface LongHtmlViewProps {
   onImagePress?: (urls: string[], index: number) => void;
   /** 按 #话题# 口径（topicLimit.ts）把文本节点内话题染主题蓝（动态详情等场景） */
   highlightTopics?: boolean;
+  /** 话题可点击：回调收到话题名（不含 #）。传入后富文本话题包成 a 标签，纯文本预览同样可点 */
+  onTopicPress?: (topic: string) => void;
+}
+
+/**
+ * iOS 原生 Text 不支持中文合成斜体（PingFang 无 italic 字形、CoreText 不自动合成，
+ * 而 WebView 编辑器里 WebKit 会合成），导致编辑器里的中文斜体在回显里丢失。
+ * 用内联 View + skewX 斜切模拟斜体（内联 View 是真实挂载的视图，transform 生效；
+ * 嵌套 Text 只是 AttributedString 的 span，transform 会被忽略）。
+ * Android 系统会自动合成斜体，保持原生 italic 不包 View（也避免重复斜切）。
+ */
+function FakeItalicRenderer({ tnode, InternalRenderer, ...props }: any) {
+  if (Platform.OS !== 'ios') {
+    return <InternalRenderer tnode={tnode} {...props} />;
+  }
+  return (
+    <View style={styles.italicSkew}>
+      <InternalRenderer tnode={tnode} {...props} />
+    </View>
+  );
 }
 
 /**
@@ -124,13 +156,31 @@ const DEFAULT_TAGS_STYLES: Record<string, MixedStyleDeclaration> = {
   pre: { marginTop: 0, marginBottom: 0 },
 };
 
-function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress, highlightTopics }: LongHtmlViewProps) {
+/**
+ * Quill 编辑器 class 样式 → RN 样式（编辑器所见 = 回显所得）。
+ * ql-align-*：textAlign；ql-indent-N：Quill 语义 padding-left 3em×N（em 按当前字号换算，与编辑器一致）。
+ */
+const QUILL_CLASS_STYLES: Record<string, MixedStyleDeclaration> = {
+  'ql-align-center': { textAlign: 'center' },
+  'ql-align-right': { textAlign: 'right' },
+  'ql-align-justify': { textAlign: 'justify' },
+  'ql-indent-1': { paddingLeft: '3em' as any },
+  'ql-indent-2': { paddingLeft: '6em' as any },
+  'ql-indent-3': { paddingLeft: '9em' as any },
+  'ql-indent-4': { paddingLeft: '12em' as any },
+  'ql-indent-5': { paddingLeft: '15em' as any },
+  'ql-indent-6': { paddingLeft: '18em' as any },
+  'ql-indent-7': { paddingLeft: '21em' as any },
+  'ql-indent-8': { paddingLeft: '24em' as any },
+};
+
+function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress, highlightTopics, onTopicPress }: LongHtmlViewProps) {
   // 富文本构建整棵文档树会阻塞 JS 线程：先出纯文本轮廓，转场结束后再挂载完整渲染
   const [ready, setReady] = useState(false);
   const normalized = useMemo(() => {
     const n = normalizeLongHtmlForPreview(html);
-    return highlightTopics ? highlightTopicHtml(n) : n;
-  }, [html, highlightTopics]);
+    return highlightTopics ? highlightTopicHtml(n, !!onTopicPress) : n;
+  }, [html, highlightTopics, onTopicPress]);
   const plainPreview = useMemo(
     () => html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim(),
     [html],
@@ -172,8 +222,24 @@ function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress,
           </TouchableOpacity>
         );
       },
+      // 话题链接（topic://话题名）：拦截默认外链行为，回调给页面处理（如带话题进搜索）
+      a: ({ tnode, InternalRenderer, ...props }: any) => {
+        const href: string = tnode?.attributes?.href || '';
+        if (onTopicPress && href.startsWith(TOPIC_LINK_SCHEME)) {
+          const topic = decodeURIComponent(href.slice(TOPIC_LINK_SCHEME.length));
+          return (
+            <Text style={{ color: TOPIC_COLOR }} onPress={() => onTopicPress(topic)} suppressHighlighting>
+              <InternalRenderer tnode={tnode} {...props} />
+            </Text>
+          );
+        }
+        return <InternalRenderer tnode={tnode} {...props} />;
+      },
+      // iOS 中文合成斜体（见 FakeItalicRenderer 注释）
+      em: FakeItalicRenderer,
+      i: FakeItalicRenderer,
     }),
-    [imageUrls, onImagePress],
+    [imageUrls, onImagePress, onTopicPress],
   );
 
   useEffect(() => {
@@ -184,7 +250,7 @@ function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress,
   if (!ready) {
     return (
       <Text style={[baseStyle as any, styles.previewText]} numberOfLines={8}>
-        {highlightTopics ? renderTopicPlainText(plainPreview) : plainPreview}
+        {highlightTopics ? renderTopicPlainText(plainPreview, onTopicPress) : plainPreview}
       </Text>
     );
   }
@@ -195,7 +261,11 @@ function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress,
       source={{ html: normalized }}
       baseStyle={baseStyle}
       tagsStyles={mergedTagsStyles}
+      classesStyles={QUILL_CLASS_STYLES}
       renderers={renderers as any}
+      // 空行 <p><br></p> 渲染成一行高（默认渲染 <Text>\n</Text> 会占两行）；
+      // 段落中间/开头的 <br> 不受影响仍正常换行
+      enableExperimentalBRCollapsing
       renderersProps={{
         img: {
           initialDimensions: { width: contentWidth, height: Math.round(contentWidth * 0.75) },
@@ -210,6 +280,9 @@ export default React.memo(LongHtmlView);
 const styles = StyleSheet.create({
   previewText: {
     lineHeight: scaleSizeH(24),
+  },
+  italicSkew: {
+    transform: [{ skewX: '-15deg' }],
   },
   videoBox: {
     width: '100%',
@@ -236,6 +309,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.18,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
-    elevation: 5,
+    // Android 半透明圆按钮上 elevation 阴影会透出并渲染成八角形（shadow* 仅 iOS 生效）
+    elevation: 0,
   },
 });

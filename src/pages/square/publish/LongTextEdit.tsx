@@ -439,6 +439,10 @@ export default function LongTextEdit({ route, navigation }: Props) {
     try {
       const image = await ImagePicker.openPicker({
         mediaType: 'photo',
+        // 先按边长降采样再压缩：超大图（如上亿像素全景图）不限制尺寸时，
+        // 压缩前会把全尺寸位图解码进内存（宽×高×4 字节可达数百 MB），OOM 导致选图白屏
+        compressImageMaxWidth: 1920,
+        compressImageMaxHeight: 1920,
         compressImageQuality: 0.8,
       });
       const url = await uploadToOss(image.path, image.mime || 'image/jpeg');

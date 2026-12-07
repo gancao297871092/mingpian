@@ -107,10 +107,9 @@ export default function CompanyApply() {
               <TextInput
                 style={styles.cardInput}
                 value={item.value}
-                onChangeText={v => onChange(item.key, v)}
+                onChangeText={v => onChange(item.key, v.slice(0, 20))}
                 placeholder="请输入您要申请的职位名称"
                 placeholderTextColor="rgba(153, 153, 153, 0.6)"
-                maxLength={20}
               />
               {index !== 0 && (
                 <TouchableOpacity activeOpacity={0.7} hitSlop={10} style={styles.cardRemove} onPress={() => onRemove(item.key)}>

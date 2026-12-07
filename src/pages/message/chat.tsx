@@ -55,7 +55,7 @@ interface ChatMessage {
   msgTime: string;
   /** 消息类型：1 文字（默认/缺省）/ 2 名片（content=名片ID，渲染名片卡片，点击跳名片详情） */
   msgType?: number;
-  /** 接收方已读标记：我方消息 beMsgStatus=1 显示「已读」 */
+  /** 接收方已读标记：beMsgStatus=1 已读；只在我方最后一条消息下方显示「已读/未读」 */
   beMsgStatus?: number;
 }
 
@@ -69,15 +69,16 @@ const CUSTOM_CARD_TAG = '<custom-card>';
 const DEFAULT_CARD_ASPECT = 1.38;
 
 /**
- * 需要按键盘高度手动位移的平台：iOS 全量；Android 15+（API 35）。
- * Android 15 起强制 edge-to-edge（本应用 targetSdk 36），adjustResize 不再缩小窗口、
- * 键盘直接盖在页面上，必须与 iOS 一样按键盘高度上移输入区/列表；
- * Android 15 以下仍由 adjustResize 缩小页面，不做手动位移（避免重复上移）。
+ * 键盘位移策略：iOS 全量手动按键盘高度位移；
+ * Android 不做静态 API 版本假设——adjustResize 生效（容器被缩小）时不位移，
+ * resize 失效（Android 15+ edge-to-edge / HyperOS 等 ROM）时手动位移，见 onShow 的动态判定。
  */
-const MANUAL_KEYBOARD = Platform.OS === 'ios' || (Platform.OS === 'android' && Platform.Version >= 35);
 
 /** 时间分割线分组间隔：相邻留言超过 5 分钟则再显示一条时间（微信式，对齐 figma 32.消息详情） */
 const DIVIDER_GAP_MS = 5 * 60 * 1000;
+
+/** 留言分页大小：初始与加载更多均按 20 条/页（需服务端 /message/open 支持 pageSize 参数） */
+const PAGE_SIZE = 20;
 
 /** 解析 `<custom-card>{cardId}&{posterUrl}` 结构的名片留言 */
 function parseCardMessage(content: string): { cardId: string; url: string } | null {
@@ -196,15 +197,18 @@ export default function MessageChat() {
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
-  // 未发送草稿按会话存本地（MMKV），下次进入自动填入；发送成功即清空
-  const draftKey = peerUserId ? `chat_draft_${peerUserId}` : '';
+  // 未发送草稿按「我+对方」会话存本地（MMKV），下次进入自动填入；发送成功即清空。
+  // key 必须带 myId：MMKV 是设备级存储，不带我的话同机换账号（C 对 B）会读到别人（A 对 B）的草稿
+  const draftKey = myId && peerUserId ? `chat_draft_${myId}_${peerUserId}` : '';
   const [input, setInput] = useState(() => (draftKey ? storageUtils.getString(draftKey) || '' : ''));
   const updateInput = useCallback(
     (text: string) => {
-      setInput(text);
+      // JS 限长（去掉原生 maxLength，避免 iOS 拼音组合字母被计入字数提前截断）
+      const value = text.slice(0, 500);
+      setInput(value);
       if (!draftKey) return;
-      if (text) {
-        storageUtils.set(draftKey, text);
+      if (value) {
+        storageUtils.set(draftKey, value);
       } else {
         storageUtils.remove(draftKey);
       }
@@ -228,12 +232,20 @@ export default function MessageChat() {
   /** 名片消息图片的宽高比（按 url 记忆，onLoad 后按真实比例展示） */
   const [cardAspects, setCardAspects] = useState<Record<string, number>>({});
 
-  // ===== 键盘升降：iOS/Android15+ 手动位移；Android15 以下由 adjustResize 缩小页面 =====
+  // ===== 键盘升降：iOS 手动位移；Android 动态判定（resize 生效则交给 resize，否则手动位移）=====
   // translateY 直接承载键盘高度（0~endCoordinates.height）；
   // 输入区与键盘 1:1 上移（插值 [0,500]→[0,-500]）；
   // 列表仅当内容真的被遮住时才上顶，内容底对齐输入区上沿（1:1 插值，见 listShift 注释）
   const translateY = useRef(new Animated.Value(0)).current;
   const layoutHeight = useRef({ keyboard: 0, contentHieght: 0, maxContentHieght: 0, hint: 0 });
+  /** 键盘手动位移量：iOS 恒为键盘高；Android 仅在 resize 未生效时为键盘高（resize 生效为 0） */
+  const shiftRef = useRef(0);
+  /** listWrap 最近一次实测高度（adjustResize 生效时键盘弹起会把它缩小） */
+  const lastListHRef = useRef(0);
+  /** 键盘关闭状态下的 listWrap 高度基准 */
+  const baseListHRef = useRef(0);
+  /** Android 键盘弹起后的延迟判定定时器（等 resize 布局落定） */
+  const kbdJudgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 布局尺寸变化后强制重算列表上顶量 */
   const [, forceRender] = useState(0);
   const listRef = useRef<FlatList<DisplayItem>>(null);
@@ -248,9 +260,9 @@ export default function MessageChat() {
 
   /**
    * 列表上顶量：内容底对齐到「输入区上沿」（不是键盘上沿——输入区浮在键盘上还占一段高度）
-   * = min(内容溢出量, 键盘高) − 提示行高；≤0 表示键盘没遮到内容，不顶
+   * = min(内容溢出量, 键盘手动位移量) − 提示行高；≤0 表示键盘没遮到内容，不顶
    */
-  const kbd = MANUAL_KEYBOARD ? layoutHeight.current.keyboard : 0;
+  const kbd = shiftRef.current;
   const over = layoutHeight.current.contentHieght - (layoutHeight.current.maxContentHieght - kbd);
   const listShift = Math.max(0, Math.min(Math.min(over, kbd) - layoutHeight.current.hint, 500));
 
@@ -271,6 +283,7 @@ export default function MessageChat() {
     Keyboard.dismiss();
     if (layoutHeight.current.keyboard !== 0) {
       layoutHeight.current.keyboard = 0;
+      shiftRef.current = 0;
       animateRun(0);
       forceRender(n => n + 1);
     }
@@ -281,15 +294,37 @@ export default function MessageChat() {
     const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const onShow = (e: any) => {
       if (!isFocused) return;
-      layoutHeight.current.keyboard = e?.endCoordinates?.height ?? 0;
-      animateRun(MANUAL_KEYBOARD ? layoutHeight.current.keyboard : 0);
+      const kbH = e?.endCoordinates?.height ?? 0;
+      layoutHeight.current.keyboard = kbH;
+      if (Platform.OS === 'ios') {
+        shiftRef.current = kbH;
+        animateRun(kbH);
+        forceRender(n => n + 1);
+        return;
+      }
+      /**
+       * Android：adjustResize 生效时容器会同步缩小（交给 resize，无需手动位移）；
+       * edge-to-edge（Android 15+ 强制）或部分 ROM（HyperOS 等 resize 失效）时容器不变，
+       * 必须手动按键盘高度上移。resize 与 keyboardDidShow 同帧触发、React onLayout 稍晚到达，
+       * 延迟一拍量容器高度再判定，避免「resize+位移」双顶或「都不生效」不顶。
+       */
       forceRender(n => n + 1);
+      if (kbdJudgeTimerRef.current) clearTimeout(kbdJudgeTimerRef.current);
+      kbdJudgeTimerRef.current = setTimeout(() => {
+        const base = baseListHRef.current || lastListHRef.current;
+        const shrunk = base - lastListHRef.current;
+        const shift = shrunk > kbH / 2 ? 0 : kbH;
+        shiftRef.current = shift;
+        animateRun(shift);
+        forceRender(n => n + 1);
+      }, 120);
     };
     const onHide = () => {
       // 不看 isFocused：跳转/被压栈时失焦可能早于 keyboardWillHide，
       // 守卫会把 translateY 卡在键盘高度（返回后输入区悬空）
       if (layoutHeight.current.keyboard === 0) return;
       layoutHeight.current.keyboard = 0;
+      shiftRef.current = 0;
       animateRun(0);
       forceRender(n => n + 1);
     };
@@ -298,6 +333,7 @@ export default function MessageChat() {
     return () => {
       showSub.remove();
       hideSub.remove();
+      if (kbdJudgeTimerRef.current) clearTimeout(kbdJudgeTimerRef.current);
     };
   }, [isFocused, animateRun]);
 
@@ -370,7 +406,7 @@ export default function MessageChat() {
   // ===== 留言加载 =====
   const fetchMessages = useCallback(
     async (lastId?: number) => {
-      const res = await API.message.open({ userId: peerUserId, msgNumber, lastId });
+      const res = await API.message.open({ userId: peerUserId, msgNumber, lastId, pageSize: PAGE_SIZE });
       const list: ChatMessage[] = (res.data ?? []) as ChatMessage[];
       // 先解析本页名片图的真实宽高比，再连同消息一起渲染：内容首帧即最终高度，贴底滚动落点精确
       const aspects = await resolveCardAspects(list);
@@ -381,6 +417,8 @@ export default function MessageChat() {
         // 最新一页：升序存入，并锁定会话号（吸附底部默认开启，由 onContentSizeChange 贴底）
         if (list[0]?.msgNumber) setMsgNumber(list[0].msgNumber);
         setMessages(list.slice().reverse());
+        // 阈值取新旧服务端页大小的较小值 10：新服务端（pageSize=20）下仅在边界多发起一次空翻页，
+        // 旧服务端（固定10条，未升级时）也不会因 10<PAGE_SIZE 误判没有历史而导致无法上滑加载
         setHasMore(list.length >= 10);
         setInitialLoaded(true);
         // 兜底：分批渲染/图片尺寸全部落定后再贴一次底，保证进入会话必见最新一条
@@ -467,6 +505,14 @@ export default function MessageChat() {
     });
     return items;
   }, [messages]);
+
+  /** 我方最后一条留言 id：已读/未读状态只显示在这条消息下方 */
+  const lastSelfMsgId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (Number(messages[i].userId) === Number(myId)) return messages[i].id;
+    }
+    return null;
+  }, [messages, myId]);
 
   // ===== 发送留言 =====
   const doSend = useCallback(
@@ -689,12 +735,15 @@ export default function MessageChat() {
                 </Text>
               </View>
             )}
-            {isSelf && msg.beMsgStatus === 1 ? <Text style={styles.readFlag}>已读</Text> : null}
+            {/* 已读/未读：只显示在我方最后一条消息下方 */}
+            {isSelf && msg.id === lastSelfMsgId ? (
+              <Text style={styles.readFlag}>{msg.beMsgStatus === 1 ? '已读' : '未读'}</Text>
+            ) : null}
           </View>
         </View>
       );
     },
-    [myId, myAvatar, peer.avatar, peer.name, peer.cpName, peerUserId, navigation, cardAspects],
+    [myId, myAvatar, peer.avatar, peer.name, peer.cpName, peerUserId, navigation, cardAspects, lastSelfMsgId],
   );
 
   return (
@@ -756,7 +805,21 @@ export default function MessageChat() {
         {/* 留言列表：顶部锚定；加载历史保持当前位置；随键盘按溢出量上顶 */}
         <Animated.View
           onLayout={e => {
-            layoutHeight.current.maxContentHieght = e.nativeEvent.layout.height;
+            const h = e.nativeEvent.layout.height;
+            layoutHeight.current.maxContentHieght = h;
+            // 记录实测高度：键盘弹起后若 adjustResize 生效，容器会被缩小（判定 resize 是否生效的依据）
+            lastListHRef.current = h;
+            if (layoutHeight.current.keyboard === 0) baseListHRef.current = h;
+            // resize 的 onLayout 晚于 120ms 判定到达时（低端机偶发），兜底取消手动位移避免双顶
+            const kb = layoutHeight.current.keyboard;
+            if (Platform.OS === 'android' && kb > 0 && shiftRef.current > 0) {
+              const shrunk = (baseListHRef.current || h) - h;
+              if (shrunk > kb / 2) {
+                shiftRef.current = 0;
+                animateRun(0);
+                forceRender(n => n + 1);
+              }
+            }
             if (Platform.OS === 'android' && stickToBottomRef.current) {
               requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: false }));
             }
@@ -799,6 +862,11 @@ export default function MessageChat() {
               requestAnimationFrame(() => {
                 if (stickToBottomRef.current) listRef.current?.scrollToEnd({ animated: false });
                 initialScrollDoneRef.current = true;
+                // 内容不足一屏时没有滚动范围，「到顶加载历史」永远触发不了（表现为无法上滑）：
+                // 主动补拉历史，直到内容撑满一屏或没有更多（onLoadMore 内部有 hasMore/加载中去重守卫；
+                // 若整页都是重复 id 被过滤、内容高度不变，本回调不再触发，链路自然终止不会死循环）
+                const viewportH = lastListHRef.current || baseListHRef.current;
+                if (viewportH > 0 && h < viewportH) onLoadMore();
               });
             }}
           />
@@ -812,8 +880,8 @@ export default function MessageChat() {
           )}
         </Animated.View>
         {/* 提示行：高度计入键盘上顶公式（用 padding 而非 margin 以便 onLayout 可测）。
-            预检不可发送（超条数/被拉黑）时替换为灰色限制提示条 */}
-        {sendBlocked ? (
+            预检不可发送（超条数/被拉黑）时显示灰色限制提示条 */}
+        {sendBlocked && (
           <View
             style={styles.gateBar}
             onLayout={e => {
@@ -822,15 +890,6 @@ export default function MessageChat() {
           >
             <Text style={styles.gateBarText}>{sendGate?.limitTip || '当前无法发送消息'}</Text>
           </View>
-        ) : (
-          <Text
-            style={styles.quickHint}
-            onLayout={e => {
-              layoutHeight.current.hint = e.nativeEvent.layout.height;
-            }}
-          >
-            发送名片，让对方更快认识你
-          </Text>
         )}
         {/* 输入区：与键盘 1:1 上移；区内 touch 不触发收键盘 */}
         <Animated.View
@@ -868,9 +927,10 @@ export default function MessageChat() {
               onChangeText={updateInput}
               placeholder={sendBlocked ? '当前无法发送消息' : '请输入留言...'}
               placeholderTextColor="#9AA3B3"
-              maxLength={500}
               multiline
               editable={!sendBlocked}
+              // 不可发送时连点击也禁用：editable=false 在 iOS 多行下仍可能响应触摸弹键盘
+              pointerEvents={sendBlocked ? 'none' : 'auto'}
             />
             <TouchableOpacity
               activeOpacity={0.85}
@@ -1144,12 +1204,6 @@ const styles = StyleSheet.create({
     fontSize: setSpText(11),
     color: '#A2AAB7',
     textAlign: 'center',
-  },
-  quickHint: {
-    textAlign: 'center',
-    fontSize: setSpText(11),
-    color: '#A2AAB7',
-    paddingVertical: scaleSizeH(12),
   },
   // 输入区
   compose: {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -11,7 +11,6 @@ import { API } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import {
-  ChevronRight,
   DIVIDER,
   MsgAvatar,
   PRIMARY,
@@ -40,6 +39,8 @@ const KIND_COMMENT_LIKE = 2;
  * 39.点赞与收藏（互动消息详情）
  * 数据：GET /v1/interaction/like/list（kind=1 赞动态 / kind=2 赞评论，时间倒序分页）。
  * 关注项已拆出到 FollowList（/interaction/follow/list），本页不再接收 kind=3。
+ * 红点规则（对齐 figma 38 批注 2 / CommentReplyList）：进入时按 isRead 在头像右上展示红点，不在进入时整组已读；
+ * 退出页面时整组已读 POST /message/interaction/read {group:'like'}——再次进入仅对上次退出后新增的消息显示红点。
  */
 export default function LikeFollowList() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -48,15 +49,12 @@ export default function LikeFollowList() {
   const [loaded, setLoaded] = useState(false);
   const [pageNum, setPageNum] = useState(1);
   const [pages, setPages] = useState(1);
-  /** 整组已读是否已完成：已完成后到的分页数据本地同步清红点 */
-  const readDoneRef = useRef(false);
 
   const fetchList = useCallback(async (pn: number, append: boolean) => {
     try {
       const res = await API.interaction.likeList({ pageNum: pn, pageSize: 20 });
       const records = res.data?.list ?? [];
-      const normalized = readDoneRef.current ? records.map(it => ({ ...it, isRead: 1 })) : records;
-      setList(prev => (append ? [...prev, ...normalized] : normalized));
+      setList(prev => (append ? [...prev, ...records] : records));
       setPageNum(res.data?.pageNum ?? pn);
       setPages(res.data?.pages ?? 1);
     } catch {
@@ -66,36 +64,59 @@ export default function LikeFollowList() {
     }
   }, []);
 
+  /** 整组已读：后端把本组通知置已读 + 同步底部 tab 红点（退出页面时调用） */
+  const markGroupRead = useCallback(async () => {
+    try {
+      await API.message.interactionRead({ group: 'like' });
+      useMessageUnreadStore.getState().fetchUnread();
+    } catch {
+      // 静默
+    }
+  }, []);
+
   useEffect(() => {
     fetchList(1, false);
-    // 进入页面即把「点赞与收藏」组通知置已读（清红点），并同步清掉列表项红点
-    API.message
-      .interactionRead({ group: 'like' })
-      .then(() => {
-        readDoneRef.current = true;
-        useMessageUnreadStore.getState().fetchUnread();
-        setList(prev => prev.map(it => (it.isRead === 0 ? { ...it, isRead: 1 } : it)));
-      })
-      .catch(() => {});
-  }, [fetchList]);
+    return () => {
+      markGroupRead();
+    };
+  }, [fetchList, markGroupRead]);
 
   const renderItem = useCallback(
     ({ item, index }: { item: any; index: number }) => {
       const kind = item.kind ?? KIND_BBS_LIKE;
       const name = item.userInfoVo?.nickname || item.userInfoVo?.username || '访客';
+      /** 点赞人用户ID（头像/昵称点击跳对方主页） */
+      const targetUserId = item.userInfoVo?.userId ?? item.userId;
       const onPress = () => {
         if (item.bbsId != null) {
+          // 点击该条即视为本次已读，本地清掉头像红点（对齐 CommentReplyList「本次浏览」）
+          setList(prev =>
+            prev.map(it => (String(it.id) === String(item.id) && it.isRead === 0 ? { ...it, isRead: 1 } : it)),
+          );
           navigation.navigate('bbsDetail', { id: String(item.bbsId) });
         }
+      };
+      const goUserHome = () => {
+        if (targetUserId) navigation.navigate('userHome', { userId: targetUserId });
       };
       return (
         <View>
           <TouchableOpacity activeOpacity={0.75} style={styles.itemRow} onPress={onPress}>
-            <MsgAvatar uri={item.userInfoVo?.avatar} name={name} showDot={item.isRead === 0} />
+            {/* 头像/昵称跳对方主页（嵌套 Touchable 覆盖整行动态详情跳转） */}
+            <TouchableOpacity activeOpacity={0.7} onPress={goUserHome} disabled={!targetUserId}>
+              <MsgAvatar uri={item.userInfoVo?.avatar} name={name} showDot={item.isRead === 0} />
+            </TouchableOpacity>
             <View style={styles.itemBody}>
-              <Text style={styles.name} numberOfLines={1}>
-                {name}
-              </Text>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                style={styles.nameTouch}
+                onPress={goUserHome}
+                disabled={!targetUserId}
+              >
+                <Text style={styles.name} numberOfLines={1}>
+                  {name}
+                </Text>
+              </TouchableOpacity>
               <Text style={styles.content} numberOfLines={2}>
                 {kind === KIND_COMMENT_LIKE ? (
                   '赞了你的评论'
@@ -117,7 +138,6 @@ export default function LikeFollowList() {
                 <ThumbPlaceholderIcon />
               </View>
             )}
-            <ChevronRight />
           </TouchableOpacity>
           {index < list.length - 1 ? <View style={styles.divider} /> : null}
         </View>
@@ -172,6 +192,11 @@ const styles = StyleSheet.create({
   },
   itemBody: {
     flex: 1,
+  },
+  /** 昵称热区收窄到文字本身，避免挡住整行动态详情跳转 */
+  nameTouch: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
   },
   name: {
     fontSize: setSpText(15),

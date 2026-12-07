@@ -81,11 +81,10 @@ export default function CompanySearch() {
           <TextInput
             style={styles.input}
             value={keyword}
-            onChangeText={setKeyword}
+            onChangeText={v => setKeyword(v.slice(0, 20))}
             placeholder="输入企业名称查询"
             placeholderTextColor="#999999"
             returnKeyType="search"
-            maxLength={20}
             onSubmitEditing={doSearch}
           />
         </View>

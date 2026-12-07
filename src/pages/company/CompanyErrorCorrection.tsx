@@ -32,13 +32,13 @@ export default function CompanyErrorCorrection() {
   const [imgBusy, setImgBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  // 图片与纠错内容都填写后才可提交（未填时按钮置灰不可点）
+  const canSubmit = !!content.trim() && images.length > 0;
+
   const onSubmit = useCallback(async () => {
+    if (!canSubmit) return;
     if (imgBusy) {
       Toast.show({ type: 'error', text1: '图片上传中或存在上传失败，请稍候' });
-      return;
-    }
-    if (!content.trim() && images.length === 0) {
-      Toast.show({ type: 'error', text1: '没有任何纠错内容！' });
       return;
     }
     if (content.length > 500) {
@@ -65,7 +65,7 @@ export default function CompanyErrorCorrection() {
     } finally {
       setSubmitting(false);
     }
-  }, [collectId, content, images, imgBusy, phone, navigation]);
+  }, [collectId, content, images, imgBusy, phone, navigation, canSubmit]);
 
   return (
     <SafeView backgroundColor="#F6F7FB">
@@ -98,7 +98,6 @@ export default function CompanyErrorCorrection() {
             placeholder="请输入纠错的内容..."
             placeholderTextColor={GRAY}
             multiline
-            maxLength={500}
             textAlignVertical="top"
           />
           <Text style={styles.counter}>
@@ -122,9 +121,9 @@ export default function CompanyErrorCorrection() {
 
         <TouchableOpacity
           activeOpacity={0.8}
-          style={[styles.submitBtn, (submitting || imgBusy) && styles.submitBtnDisabled]}
+          style={[styles.submitBtn, (!canSubmit || submitting || imgBusy) && styles.submitBtnDisabled]}
           onPress={onSubmit}
-          disabled={submitting}
+          disabled={!canSubmit || submitting}
         >
           {submitting ? (
             <ActivityIndicator size="small" color="#FFFFFF" />

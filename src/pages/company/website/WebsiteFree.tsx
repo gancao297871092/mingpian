@@ -76,6 +76,8 @@ interface PageScrollCtx {
   activeIndexSV: SharedValue<number>;
   scrollY: SharedValue<number>;
   onScrollJS: (key: string, y: number) => void;
+  /** 内容尺寸变化（用于计算该页可滚动上限，切换 tab 时夹紧目标偏移） */
+  onContentSize: (key: string, height: number) => void;
 }
 
 /** 单个 tab 页的滚动监听：仅当前页驱动头部共享值；各页偏移记到 JS 镜像（切 tab 用） */
@@ -112,6 +114,7 @@ function HtmlScrollPage({
       style={{ width }}
       contentContainerStyle={{ paddingTop: padTop, paddingBottom: scaleSizeH(20), minHeight }}
       onScroll={handler}
+      onContentSizeChange={(_w, h) => ctx.onContentSize(ctx.tabKey, h)}
       scrollEventThrottle={16}
       showsVerticalScrollIndicator={false}
     >
@@ -235,11 +238,57 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
   const pageYsRef = useRef<Record<string, number>>({});
   /** 各 tab 内层滚动容器引用（切 tab 补滚到吸顶点用） */
   const pageRefs = useRef<Record<string, any>>({});
-  const registerRef = useCallback((key: string, ref: any) => {
-    if (ref) pageRefs.current[key] = ref;
+  /** 各 tab 可滚动上限（contentSize − 视口高），用于夹紧切 tab 的目标偏移 */
+  const pageMaxYRef = useRef<Record<string, number>>({});
+  /** 目标页尚未挂载时缓存的目标偏移（FlatList 懒挂载，切到远处 tab 时还拿不到 ref） */
+  const pendingYRef = useRef<Record<string, number>>({});
+  const viewportHRef = useRef(0);
+  viewportHRef.current = contentH;
+
+  /** 把目标页待应用的偏移补滚一次（内容尺寸未知时先按原值滚，等测量完成再校正） */
+  const applyPendingY = useCallback((key: string) => {
+    const pending = pendingYRef.current[key];
+    const ref = pageRefs.current[key];
+    if (pending == null || !ref) return;
+    const maxY = pageMaxYRef.current[key];
+    ref.scrollTo?.({ y: maxY == null ? pending : Math.min(pending, maxY), animated: false });
+    if (maxY != null && maxY + 0.5 >= pending) delete pendingYRef.current[key];
   }, []);
+
+  const registerRef = useCallback(
+    (key: string, ref: any) => {
+      if (!ref) return;
+      pageRefs.current[key] = ref;
+      if (pendingYRef.current[key] != null) {
+        // 挂载当帧内容还没测量，先滚一次并保留待应用值，等 onContentSize 再校正
+        applyPendingY(key);
+        requestAnimationFrame(() => applyPendingY(key));
+      }
+    },
+    [applyPendingY],
+  );
+
   const onScrollJS = useCallback((key: string, y: number) => {
     pageYsRef.current[key] = y;
+  }, []);
+
+  const onPageContentSize = useCallback(
+    (key: string, h: number) => {
+      pageMaxYRef.current[key] = Math.max(h - (viewportHRef.current || 0), 0);
+      applyPendingY(key);
+    },
+    [applyPendingY],
+  );
+
+  /** 滚到目标偏移：ref 不存在（目标页未挂载）时先缓存，挂载后补滚 */
+  const scrollPageTo = useCallback((key: string, y: number) => {
+    const ref = pageRefs.current[key];
+    if (!ref) {
+      pendingYRef.current[key] = y;
+      return;
+    }
+    const maxY = pageMaxYRef.current[key];
+    ref.scrollTo?.({ y: maxY == null ? y : Math.min(y, maxY), animated: false });
   }, []);
 
   /** 头部卡片与内容白卡间距（figma 10 官网：20）；吸顶偏移需包含该间距，否则吸顶后 tab 栏与名称栏之间透出内容 */
@@ -313,14 +362,14 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
       const y = resolveTargetY(saved, oldY);
       if (Math.abs(y - saved) > 0.5) {
         pageYsRef.current[key] = y;
-        pageRefs.current[key]?.scrollTo?.({ y, animated: false });
+        scrollPageTo(key, y);
       }
       activeIndexSV.value = index;
       activeIndexRef.current = index;
       scrollY.value = Math.abs(y - oldY) > 0.5 ? withTiming(y, { duration: 180 }) : y;
       setActiveTab(id);
     },
-    [resolveTargetY, activeIndexSV, scrollY],
+    [resolveTargetY, activeIndexSV, scrollY, scrollPageTo],
   );
 
   /** 横滑一开始就预先把目标页调整到共享位置，避免新页滑入时露出头部留白再跳上去 */
@@ -342,11 +391,11 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
       const y = resolveTargetY(saved, curY);
       if (Math.abs(y - saved) > 0.5) {
         pageYsRef.current[tKey] = y;
-        pageRefs.current[tKey]?.scrollTo?.({ y, animated: false });
+        scrollPageTo(tKey, y);
       }
     });
     return () => scrollX.removeListener(id);
-  }, [scrollX, windowWidth, tabs, resolveTargetY]);
+  }, [scrollX, windowWidth, tabs, resolveTargetY, scrollPageTo]);
 
   /** 头部拖动手势：纵向拖动转发给当前 tab 页滚动（带动头部收起）；横向拖动吞掉，避免穿透到底层 pager 误切 tab */
   const dragStartY = useRef(0);
@@ -364,10 +413,27 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
     }),
   ).current;
 
+  /** tab 栏手势：只接管纵向拖动（转发页面滚动）；横向留给 tab 栏自身横滑，
+   *  否则 headerPan 把横向拖动吞掉，末尾 tab 滑不出来 */
+  const tabsPan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 5 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderGrant: () => {
+        dragStartY.current = pageYsRef.current[String(activeTabRef.current)] || 0;
+      },
+      onPanResponderMove: (_e, g) => {
+        const key = String(activeTabRef.current);
+        pageRefs.current[key]?.scrollTo?.({ y: Math.max(dragStartY.current - g.dy, 0), animated: false });
+      },
+    }),
+  ).current;
+
   /** 点 tab：pager 滚动到目标页 + 切换（momentumEnd 里按 activeTabRef 去重） */
   const onTabPress = useCallback(
     (tab: WebsiteTab, index: number) => {
-      swiperRef.current?.scrollToOffset({ offset: index * windowWidth, animated: true });
+      // 跨多个 tab 时不做多页动画：几十页的滚动动画既慢又容易停在两个页面之间
+      const far = Math.abs(index - activeIndexRef.current) > 1;
+      swiperRef.current?.scrollToOffset({ offset: index * windowWidth, animated: !far });
       switchTab(tab.id, index);
     },
     [switchTab, windowWidth],
@@ -391,6 +457,7 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
         activeIndexSV,
         scrollY,
         onScrollJS,
+        onContentSize: onPageContentSize,
       };
       if (tab.id === -1) {
         return (
@@ -492,7 +559,7 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
         </HtmlScrollPage>
       );
     },
-    [activeIndexSV, scrollY, onScrollJS, windowWidth, padTop, pageMinHeight, registerRef, cpId, data, introHtml, introExpanded, introLines, medias, onPreviewImage],
+    [activeIndexSV, scrollY, onScrollJS, onPageContentSize, windowWidth, padTop, pageMinHeight, registerRef, cpId, data, introHtml, introExpanded, introLines, medias, onPreviewImage],
   );
 
   return (
@@ -577,7 +644,7 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
           <Reanimated.View
             style={[styles.tabsWrap, { marginTop: cardGap }, tabsWrapStyle]}
             onLayout={(e) => setTabBarH(e.nativeEvent.layout.height)}
-            {...headerPan.panHandlers}
+            {...tabsPan.panHandlers}
           >
             <WebsiteTabs
               tabs={tabs}
@@ -603,7 +670,7 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
         <WebsiteShare cpId={cpId} title={data?.name} coverUrl={data?.avatar} />
       </View>
 
-      <ContactSheet ref={contactRef} contacts={contacts} onClose={() => contactRef.current?.dismiss()} />
+      <ContactSheet ref={contactRef} contacts={contacts} />
 
       <Modal transparent visible={!!preview} onRequestClose={() => setPreview(null)}>
         {!!preview && (

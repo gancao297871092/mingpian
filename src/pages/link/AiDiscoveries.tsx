@@ -219,8 +219,7 @@ export default function AiDiscoveries() {
                 placeholder="搜索方向标题、依据…"
                 placeholderTextColor="#AFB1BB"
                 value={keyword}
-                onChangeText={setKeyword}
-                maxLength={30}
+                onChangeText={v => setKeyword(v.slice(0, 30))}
                 autoFocus
                 returnKeyType="search"
                 selectionColor={PRIMARY}

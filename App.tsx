@@ -105,9 +105,14 @@ function Root() {
     return () => clearTimeout(timer);
   }, []);
 
+  // 默认状态栏样式只在主题变化时命令式设置一次：声明式 <StatusBar> 会在 App 每次重渲染时
+  // 覆盖各页面（我的/方向详情等）命令式设置的白色图标（Android 上表现为白底渐变上黑图标）
+  useEffect(() => {
+    StatusBar.setBarStyle(theme.dark ? 'light-content' : 'dark-content');
+  }, [theme.dark]);
+
   return (
     <QueryClientProvider client={queryClient}>
-      <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
       <RootNavigator />
       <AppAlertHost />
       <BindPhoneSheetHost />

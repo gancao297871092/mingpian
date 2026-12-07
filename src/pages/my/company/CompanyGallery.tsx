@@ -13,7 +13,7 @@ const BROWN = '#4C3416';
 const GREEN = '#36BE69';
 
 interface CompanyGalleryProps {
-  /** 企业主页详情（/company/main），用于核验条与主体信息 */
+  /** 企业主页详情（/company/main），用于导航定位 */
   main: any;
   /** 可信档案图片分组（/company/gallery，由主页提前请求，切 tab 不再等待） */
   groups: any[];
@@ -22,15 +22,18 @@ interface CompanyGalleryProps {
   onHeight: (h: number) => void;
 }
 
-/** 核验条盾牌图标（figma 企业主页2 1722:5113） */
-function ShieldIcon() {
+/** 核验条对勾图标：棕色粗对勾（figma 企业主页2 1722:5113） */
+function CheckMarkIcon() {
   return (
     <Svg width={scaleSizeW(15)} height={scaleSizeW(15)} viewBox="0 0 15 15" fill="none">
       <Path
-        d="M7.5 0L0 2.8v4.2c0 4.6 3.2 8.9 7.5 10 4.3-1.1 7.5-5.4 7.5-10V2.8L7.5 0z"
+        d="M6.11847 12.8478C5.9024 12.8478 5.68512 12.7733 5.50836 12.6215L0.740536 8.52334C0.348446 8.18618 0.303769 7.59487 0.640683 7.20278C0.977841 6.81069 1.56915 6.76601 1.96124 7.10293L6.72906 11.2011C7.12115 11.5382 7.16583 12.1295 6.82891 12.5216C6.64386 12.7372 6.38189 12.8478 6.11847 12.8478Z"
         fill={BROWN}
       />
-      <Path d="M4.2 7.3l2.2 2.2 4.2-4.2" stroke="#FFE4C1" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
+      <Path
+        d="M6.47167 12.8478C6.2639 12.8478 6.05492 12.779 5.88133 12.6378C5.48021 12.3114 5.41942 11.7216 5.74584 11.3205L12.9221 2.49795C13.2485 2.09658 13.8384 2.03603 14.2395 2.36245C14.6406 2.68887 14.7014 3.27871 14.375 3.67983L7.19872 12.5023C7.01366 12.7296 6.74364 12.8478 6.47167 12.8478Z"
+        fill={BROWN}
+      />
     </Svg>
   );
 }
@@ -40,8 +43,11 @@ function VerifiedBadge() {
   return (
     <View style={styles.verifiedBadge}>
       <View style={styles.verifiedCircle}>
-        <Svg width={scaleSizeW(6)} height={scaleSizeW(5)} viewBox="0 0 6 5" fill="none">
-          <Path d="M1 2.4l1.4 1.4L5 0.6" stroke="#FFFFFF" strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" />
+        <Svg width={scaleSizeW(7)} height={scaleSizeW(5)} viewBox="0 0 7 5" fill="none">
+          <Path
+            d="M2.48805 4.50047L0.387115 2.6038L0.85606 2.18019L2.48805 3.65228L6.14442 0.34962L6.61339 0.774213L2.48805 4.50047Z"
+            fill="#FFFFFF"
+          />
         </Svg>
       </View>
       <Text style={styles.verifiedText}>已核验</Text>
@@ -61,23 +67,45 @@ function MapPinIcon() {
   );
 }
 
-/** 可信档案 tab（figma 企业主页2）：核验条 + 主体信息工商表 + 横滑图组（公司实拍/资质证书等） */
+/** 主体信息工商字段（顺序即展示顺序，与后端 ext_json 一致） */
+const ENTITY_ROWS = [
+  { key: 'licenseType', label: '证照类型' },
+  { key: 'status', label: '登记状态' },
+  { key: 'name', label: '企业名称' },
+  { key: 'creditCode', label: '信用代码' },
+  { key: 'legalPerson', label: '法定代表人' },
+  { key: 'foundedAt', label: '成立日期' },
+  { key: 'address', label: '经营地址' },
+] as const;
+
+/** 实地核查日期 yyyy-MM-dd → 设计稿格式 yyyy年M月d日 */
+function formatVerifyTime(date: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
+  if (!m) return date;
+  return `${m[1]}年${Number(m[2])}月${Number(m[3])}日`;
+}
+
+/**
+ * 可信档案 tab（figma 企业主页2）：核验条（field_verify）+ 主体信息工商表（entity）+ 横滑图组（公司实拍/资质证书等 custom）
+ * 固定模块从 /company/gallery 的 moduleType + extJson 渲染，不再猜 /company/main 里不存在的字段
+ */
 export default function CompanyGallery({ main, groups, groupsLoaded, onHeight }: CompanyGalleryProps) {
-  const verifyTime = main?.verifyTime || main?.checkTime || main?.authTime || '';
-  const verified = !!main?.creditCode || main?.verifyStatus === 1;
-  const bizRows = [
-    { label: '证照类型', value: main?.creditCode ? '营业执照' : '' },
-    { label: '登记状态', value: main?.regStatus || '' },
-    { label: '企业名称', value: main?.name || '' },
-    { label: '信用代码', value: main?.creditCode || '' },
-    { label: '法定代表人', value: main?.legalPerson || '' },
-    { label: '成立日期', value: main?.establishDate || main?.foundDate || main?.regDate || '' },
-    { label: '经营地址', value: main?.businessAddress || main?.address || '' },
-  ].filter((r) => !!r.value);
+  const fieldVerify = groups.find(g => g?.moduleType === 'field_verify');
+  const entity = groups.find(g => g?.moduleType === 'entity');
+  const imageGroups = groups.filter(g => g?.moduleType !== 'field_verify' && g?.moduleType !== 'entity');
+
+  // 实地核查完成（有日期）才显示核验条；未实地核查不显示该标识
+  const verifyDate = String(fieldVerify?.extJson?.date ?? '').trim();
+  const showVerifyBar = !!verifyDate;
+
+  const entityExt = entity?.extJson || {};
+  const bizRows = ENTITY_ROWS
+    .map(r => ({ label: r.label, value: String(entityExt[r.key] ?? '').trim() }))
+    .filter(r => !!r.value);
 
   return (
     <View style={styles.container} onLayout={(e) => onHeight(e.nativeEvent.layout.height)}>
-      {verified && (
+      {showVerifyBar && (
         <LinearGradient
           colors={['#FEF4E9', '#FFE4C1']}
           start={{ x: 0, y: 0 }}
@@ -85,10 +113,10 @@ export default function CompanyGallery({ main, groups, groupsLoaded, onHeight }:
           style={styles.verifyBar}
         >
           <View style={styles.verifyLeft}>
-            <ShieldIcon />
+            <CheckMarkIcon />
             <Text style={styles.verifyTitle}>企核·实地核查</Text>
           </View>
-          {!!verifyTime && <Text style={styles.verifyTime}>核验时间：{verifyTime}</Text>}
+          <Text style={styles.verifyTime}>核验时间：{formatVerifyTime(verifyDate)}</Text>
         </LinearGradient>
       )}
 
@@ -96,28 +124,36 @@ export default function CompanyGallery({ main, groups, groupsLoaded, onHeight }:
         <View style={styles.bizSection}>
           <View style={styles.sectionHead}>
             <Text style={styles.sectionTitle}>主体信息</Text>
-            {verified && <VerifiedBadge />}
+            {entity?.verifyStatus === 1 && <VerifiedBadge />}
           </View>
           {bizRows.map((r) => (
             <View key={r.label} style={styles.bizRow}>
               <Text style={styles.bizLabel}>{r.label}</Text>
-              <Text style={styles.bizValue}>{r.value}</Text>
+              {r.label === '经营地址' ? (
+                <Text
+                  style={[styles.bizValue, styles.bizValueLink]}
+                  suppressHighlighting
+                  onPress={() => openNavigation(main)}
+                >
+                  {r.value}
+                </Text>
+              ) : (
+                <Text style={styles.bizValue}>{r.value}</Text>
+              )}
             </View>
           ))}
-          {!!(main?.businessAddress || main?.address) && (
-            <TouchableOpacity
-              activeOpacity={0.7}
-              style={styles.mapLink}
-              onPress={() => openNavigation(main)}
-            >
-              <MapPinIcon />
-              <Text style={styles.mapLinkText}>查看地图</Text>
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={styles.mapLink}
+            onPress={() => openNavigation(main)}
+          >
+            <MapPinIcon />
+            <Text style={styles.mapLinkText}>查看地图</Text>
+          </TouchableOpacity>
         </View>
       )}
 
-      {groups.map((g, gi) => (
+      {imageGroups.map((g, gi) => (
         <View key={g.groupId ?? gi} style={styles.group}>
           <View style={styles.sectionHead}>
             <Text style={styles.sectionTitle}>{g.title || ''}</Text>
@@ -225,6 +261,9 @@ const styles = StyleSheet.create({
     fontSize: setSpText(14),
     lineHeight: setSpText(24),
     color: '#000000',
+  },
+  bizValueLink: {
+    color: PRIMARY,
   },
   mapLink: {
     flexDirection: 'row',

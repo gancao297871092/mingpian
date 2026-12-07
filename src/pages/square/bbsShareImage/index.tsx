@@ -33,6 +33,9 @@ const WX_SCENE_TIMELINE = 1;
 
 function stripHtml(html: string): string {
   return html
+    // 段落/换行标签先转为 \n，再剥离其余标签，避免纯文本展示时换行丢失
+    .replace(/<\/p>\s*<p[^>]*>/gi, '\n\n')
+    .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]*>/g, '')
     .replace(/&nbsp;/g, ' ')
     .replace(/\n{3,}/g, '\n\n')

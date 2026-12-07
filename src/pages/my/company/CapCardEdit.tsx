@@ -83,6 +83,8 @@ export default function CapCardEdit({ navigation, route }: Props) {
     navigation.navigate('publishLongText', {
       title: '编辑能力卡内容',
       initialHtml: content || undefined,
+      // 能力卡内容不支持话题（产品要求），保留插图等其他工具
+      hideTopic: true,
     });
   };
 
@@ -135,7 +137,6 @@ export default function CapCardEdit({ navigation, route }: Props) {
               onChangeText={(t) => setName(t.slice(0, NAME_MAX))}
               placeholder="例如：包装材料供应与协同交付"
               placeholderTextColor={GRAY}
-              maxLength={NAME_MAX}
             />
           </View>
 

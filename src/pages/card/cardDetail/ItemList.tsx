@@ -24,6 +24,11 @@ export default function ItemList({ project }: ItemListProps) {
   const { width: screenWidth } = useWindowDimensions();
   // 屏幕宽 - 列表 padding 16*2 - 卡片 padding 14*2
   const contentWidth = screenWidth - scaleSizeW(60);
+  /** 图片网格：3 列等宽方块。单元格边长按实测内容宽计算（原固定 107 在部分屏宽下缩放取整溢出，
+   *  wrap 退化成 2 列、右侧空档），保证每行恰好铺满 */
+  const IMG_COLS = 3;
+  const IMG_GAP = scaleSizeW(11);
+  const imgCell = Math.floor((contentWidth - IMG_GAP * (IMG_COLS - 1)) / IMG_COLS);
 
   if (!items.length) {
     return <EmptyState variant="content" title="暂无内容" />;
@@ -63,9 +68,15 @@ export default function ItemList({ project }: ItemListProps) {
                   </View>
                 )}
                 {images.length > 0 && (
-                  <View style={styles.imgGrid}>
+                  <View style={[styles.imgGrid, { gap: IMG_GAP }]}>
                     {images.map((url: string, ix: number) => (
-                      <AppImage key={ix} source={{ uri: url }} style={styles.img} contentFit="cover" transition={150} />
+                      <AppImage
+                        key={ix}
+                        source={{ uri: url }}
+                        style={[styles.img, { width: imgCell, height: imgCell }]}
+                        contentFit="cover"
+                        transition={150}
+                      />
                     ))}
                   </View>
                 )}
@@ -138,13 +149,10 @@ const styles = StyleSheet.create({
   imgGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: scaleSizeW(11),
     marginTop: scaleSizeW(12),
     marginBottom: scaleSizeW(14),
   },
   img: {
-    width: scaleSizeW(107),
-    height: scaleSizeW(107),
     borderRadius: scaleSizeW(10),
     backgroundColor: '#F5F5F5',
   },

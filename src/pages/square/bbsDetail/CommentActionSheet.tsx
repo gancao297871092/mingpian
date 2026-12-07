@@ -11,14 +11,16 @@ import {
   LockIcon,
   PinIcon,
   ReportIcon,
+  WechatIcon,
 } from './sheetIcons';
 
 const RED = '#EF4444';
 
-export type CommentAction = 'pin' | 'copy' | 'report' | 'delete' | 'edit' | 'permission';
+export type CommentAction = 'pin' | 'copy' | 'forward' | 'report' | 'delete' | 'edit' | 'permission';
 
 export interface CommentActionSheetProps {
-  variant?: 'user' | 'author' | 'manage';
+  /** author=动态作者（置顶/复制/转发/举报/删除）；owner=评论作者本人（复制/转发/举报/删除）；user=其他人（复制/转发/举报） */
+  variant?: 'user' | 'owner' | 'author' | 'manage';
   isTop?: boolean;
   /** 二级回复不展示置顶/取消置顶 */
   canPin?: boolean;
@@ -51,13 +53,22 @@ const CommentActionSheet = forwardRef<BottomSheetModal, CommentActionSheetProps>
         ? [
             { key: 'pin', label: pinLabel, icon: <PinIcon /> },
             { key: 'copy', label: '复制', icon: <CopyIcon /> },
+            { key: 'forward', label: '转发', icon: <WechatIcon size={20} color="#07C160" /> },
             { key: 'report', label: '举报', icon: <ReportIcon />, chevron: true },
             { key: 'delete', label: '删除', icon: <DeleteIcon />, danger: true },
           ]
-        : [
-            { key: 'copy', label: '复制', icon: <CopyIcon /> },
-            { key: 'report', label: '举报', icon: <ReportIcon />, chevron: true },
-          ];
+        : variant === 'owner'
+          ? [
+              { key: 'copy', label: '复制', icon: <CopyIcon /> },
+              { key: 'forward', label: '转发', icon: <WechatIcon size={20} color="#07C160" /> },
+              { key: 'report', label: '举报', icon: <ReportIcon />, chevron: true },
+              { key: 'delete', label: '删除', icon: <DeleteIcon />, danger: true },
+            ]
+          : [
+              { key: 'copy', label: '复制', icon: <CopyIcon /> },
+              { key: 'forward', label: '转发', icon: <WechatIcon size={20} color="#07C160" /> },
+              { key: 'report', label: '举报', icon: <ReportIcon />, chevron: true },
+            ];
   const rows = canPin ? allRows : allRows.filter(row => row.key !== 'pin');
 
   return (

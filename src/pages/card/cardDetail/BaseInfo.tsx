@@ -39,8 +39,9 @@ export default function BaseInfo({ userCard, userInfo }: BaseInfoProps) {
             activeOpacity={0.8}
             onPress={() => navigation.navigate('companyWebsite', { id: userInfo.cpId, userId: wqUser?.id })}
           >
-            {wqUser?.avatar ? (
-              <AppImage source={{ uri: wqUser.avatar }} style={styles.companyLogo} contentFit="cover" transition={150} />
+            {/* 所在公司取企业头像 cpAvatar（wq_company.avatar），不是用户头像 */}
+            {userInfo?.cpAvatar ? (
+              <AppImage source={{ uri: userInfo.cpAvatar }} style={styles.companyLogo} contentFit="cover" transition={150} />
             ) : (
               <View style={[styles.companyLogo, styles.companyLogoEmpty]} />
             )}

@@ -59,7 +59,6 @@ function TabItem({
   descriptors,
   state,
   navigation,
-  showBadge,
   badgeCount = 0,
 }: {
   route: BottomTabBarProps['state']['routes'][number];
@@ -67,9 +66,7 @@ function TabItem({
   descriptors: BottomTabBarProps['descriptors'];
   state: BottomTabBarProps['state'];
   navigation: BottomTabBarProps['navigation'];
-  /** 消息 tab 未读红点。 */
-  showBadge?: boolean;
-  /** 我的 tab 待处理总数；消息 tab 沿用红点。 */
+  /** 消息 tab 未读数 / 我的 tab 待处理总数，同款数字角标 */
   badgeCount?: number;
 }) {
   const { options } = descriptors[route.key];
@@ -112,7 +109,7 @@ function TabItem({
         <View style={styles.badgeNumber}>
           <Text style={styles.badgeNumberText}>{badgeCount > 99 ? '99+' : badgeCount}</Text>
         </View>
-      ) : showBadge ? <View style={styles.badgeDot} /> : null}
+      ) : null}
       {typeof label === 'string' ? (
         <Text style={[styles.tabLabel, { color: isFocused ? ACTIVE_COLOR : INACTIVE_COLOR }]}>
           {label}
@@ -125,11 +122,11 @@ function TabItem({
 export default function LiquidGlassTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const token = useUserStore(s => s.token);
   const unreadCount = useMessageUnreadStore(s => s.unreadCount);
-  /** 我的 tab 红点：企业管理待处理数 + 业务员工作台待触达，任一 >0 显示 */
+  /** 我的 tab 角标：企业管理待处理数 + 业务员工作台待触达，任一 >0 显示 */
   const companyPendingCount = useCompanyStore(selectCompanyPendingCount);
   const workbenchTodo = useCompanyStore(s => s.workbenchTodo);
 
-  /** 未读红点：挂载/登录态变化时拉取，30s 轮询 + 回前台刷新 */
+  /** 消息未读角标：挂载/登录态变化时拉取，30s 轮询 + 回前台刷新 */
   useEffect(() => {
     const fetchUnread = useMessageUnreadStore.getState().fetchUnread;
     fetchUnread();
@@ -196,7 +193,7 @@ export default function LiquidGlassTabBar({ state, descriptors, navigation }: Bo
               resizeMode="contain"
             />
           </TouchableOpacity>
-          {/* 消息/我的 */}
+          {/* 消息/我的：消息为未读数，我的为待处理总数，同款数字角标 */}
           {state.routes.slice(2).map((route, i) => (
             <TabItem
               key={route.key}
@@ -205,8 +202,7 @@ export default function LiquidGlassTabBar({ state, descriptors, navigation }: Bo
               descriptors={descriptors}
               state={state}
               navigation={navigation}
-              showBadge={route.name === 'message' && unreadCount > 0}
-              badgeCount={route.name === 'my' ? companyPendingCount + workbenchTodo : 0}
+              badgeCount={route.name === 'my' ? companyPendingCount + workbenchTodo : unreadCount}
             />
           ))}
         </View>
@@ -237,7 +233,8 @@ const styles = StyleSheet.create({
         shadowOpacity: 1,
       },
       android: {
-        elevation: 4,
+        // Android 降级为半透明 View，elevation 阴影会渗色成脏灰块，去掉平台阴影
+        elevation: 0,
       },
     }),
   },
@@ -274,15 +271,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: setSpText(10),
     fontWeight: '600',
-  },
-  badgeDot: {
-    position: 'absolute',
-    top: scaleSizeH(-1),
-    right: scaleSizeW(-4),
-    width: scaleSizeW(8),
-    height: scaleSizeW(8),
-    borderRadius: scaleSizeW(4),
-    backgroundColor: '#EF4444',
   },
   tabLabel: {
     fontSize: setSpText(10),

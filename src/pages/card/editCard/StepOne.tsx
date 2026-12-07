@@ -1,22 +1,25 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   Image,
-  Modal,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  TextInput
 } from 'react-native';
-import { AppTextInput as TextInput } from '@/components/AppTextInput';
+import { type BottomSheetModal } from '@gorhom/bottom-sheet';
+// import { AppTextInput as TextInput } from '@/components/AppTextInput';
+import AppBottomSheet from '@/components/AppBottomSheet';
 import Toast from 'react-native-toast-message';
 import { API } from '@/api';
 import { useUserStore } from '@/store/user';
-import { scaleSizeW, setSpText } from '@/utils/screenUtils';
+import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { formatRegionText } from '@/utils/region';
 import AreaPicker from '@/components/AreaPicker';
 import { ChevronRightIcon } from '@/pages/square/bbsDetail/sheetIcons';
 import type { StepHandle } from './types';
+
+const BLUE = '#2962D4';
 
 interface StepOneProps {
   cardId: number | null;
@@ -71,17 +74,27 @@ const StepOne = forwardRef<StepHandle, StepOneProps>(function StepOneForm({ card
     ...data,
   });
   const userCompanyId = useUserStore(s => s.userInfo?.cpId ?? s.userInfo?.wqUser?.cpId);
-  const [positionModalVisible, setPositionModalVisible] = useState(false);
+  const positionSheetRef = useRef<BottomSheetModal>(null);
   const [areaPickerVisible, setAreaPickerVisible] = useState(false);
   const [positionOptions, setPositionOptions] = useState<any[]>(data.positionList || []);
   const [selectedPositions, setSelectedPositions] = useState<number[]>([]);
+  /** 职位弹层内的草稿勾选：打开时从已选拷贝，「保存」才写回（返回/下滑/点遮罩 = 放弃） */
+  const [draftPositions, setDraftPositions] = useState<number[]>([]);
   const dataSynced = useRef(false);
+  // 输入框非受控（受控 value 回写会摧毁 iOS 拼音组合态，RN #52552）。
+  // 注意：defaultValue 也是 TextInput 的文本同步源（TextInput.js 会把它当作 text 下发），
+  // 如果每次输入都更新 defaultValue，原生会重设文本+光标，同样打断拼音组合态。
+  // 所以这里单独维护一份「初始值快照」：只在 data 回填时更新，配合 formVersion 重挂载生效。
+  const [initialForm, setInitialForm] = useState<Record<string, any>>({ ...data });
+  const [formVersion, setFormVersion] = useState(0);
 
   useEffect(() => {
     if (dataSynced.current) return;
     if (data && Object.keys(data).length > 0) {
       dataSynced.current = true;
       setForm((prev) => ({ ...prev, ...data }));
+      setInitialForm((prev) => ({ ...prev, ...data }));
+      setFormVersion(v => v + 1);
     }
   }, [data]);
 
@@ -107,10 +120,16 @@ const StepOne = forwardRef<StepHandle, StepOneProps>(function StepOneForm({ card
         .join(',')
     : '';
 
-  const togglePosition = (id: number) => {
-    setSelectedPositions((prev) =>
+  const toggleDraftPosition = (id: number) => {
+    setDraftPositions((prev) =>
       prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]
     );
+  };
+
+  /** 保存：草稿勾选写回已选并关闭弹层 */
+  const confirmPositions = () => {
+    setSelectedPositions(draftPositions);
+    positionSheetRef.current?.dismiss();
   };
 
   /** 可选职位与勾选状态由名片接口返回；列表为空不代表用户未加入企业。 */
@@ -124,7 +143,8 @@ const StepOne = forwardRef<StepHandle, StepOneProps>(function StepOneForm({ card
       Toast.show({ type: 'info', text1: hasCompany ? '暂无可选职位，请联系企业管理员' : '加入企业后才能选择职位' });
       return;
     }
-    setPositionModalVisible(true);
+    setDraftPositions(selectedPositions);
+    positionSheetRef.current?.present();
   };
 
   const onSubmit = async () => {
@@ -222,15 +242,17 @@ const StepOne = forwardRef<StepHandle, StepOneProps>(function StepOneForm({ card
             {required && <Text style={styles.requiredMark}>*</Text>}
           </Text>
           <TextInput
+            // key 带 formVersion：data 回填后重挂载，defaultValue 才能生效（仅初始挂载读取）
+            key={`${key}-${formVersion}`}
             style={styles.formInput}
             placeholder="请输入"
             onFocus={onInputFocus}
             placeholderTextColor="#999999"
-            value={form[key] || ''}
-            onChangeText={(text) => updateField(key, text)}
+            // 非受控：defaultValue 取初始值快照（不能取 form，否则每次输入都会重设文本打断拼音）
+            defaultValue={initialForm[key] || ''}
+            onChangeText={(text) => updateField(key, maxLength ? text.slice(0, maxLength) : text)}
             keyboardType={keyboardType}
             editable={!disabled}
-            maxLength={maxLength}
             textAlign="right"
           />
         </View>
@@ -299,13 +321,14 @@ const StepOne = forwardRef<StepHandle, StepOneProps>(function StepOneForm({ card
             )}
           </View>
           <TextInput
+            key={`profile-${formVersion}`}
             style={[styles.formInput, styles.signInput]}
             placeholder="请输入"
             onFocus={onInputFocus}
             placeholderTextColor="#999999"
-            value={form.profile || ''}
-            onChangeText={(text) => updateField('profile', text)}
-            maxLength={100}
+            // 非受控：同上，defaultValue 用初始值快照，避免每次输入重设文本打断拼音
+            defaultValue={initialForm.profile || ''}
+            onChangeText={(text) => updateField('profile', text.slice(0, 100))}
             multiline
             textAlign="right"
           />
@@ -314,41 +337,43 @@ const StepOne = forwardRef<StepHandle, StepOneProps>(function StepOneForm({ card
 
       <View style={{ height: scaleSizeW(40) }} />
 
-      {/* 职位选择 Modal */}
-      <Modal
-        visible={positionModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setPositionModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>选择职位</Text>
-            <ScrollView style={styles.modalScroll}>
-              {positionOptions.map((item) => (
-                <TouchableOpacity
-                  key={item.id}
-                  style={styles.positionItem}
-                  onPress={() => togglePosition(item.id)}
-                >
-                  <Text style={styles.positionName}>{item.name}</Text>
-                  <View style={[styles.checkbox, selectedPositions.includes(item.id) && styles.checkboxActive]}>
-                    {selectedPositions.includes(item.id) && (
-                      <Image source={require('@/assets/ming/gou_blue.png')} style={styles.checkIcon} />
-                    )}
-                  </View>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
+      {/* 职位选择（原型：头部返回 + 居中标题 + 右侧保存；勾选为草稿，保存才生效；固定 2/3 屏高，列表内部滚动、头部吸顶） */}
+      <AppBottomSheet ref={positionSheetRef} scrollable heightRatio={2 / 3} stickyHeaderIndices={[0]}>
+        <View style={styles.sheetHeaderBg}>
+          <View style={styles.sheetHeader}>
             <TouchableOpacity
-              style={styles.modalBtn}
-              onPress={() => setPositionModalVisible(false)}
+              style={[styles.sheetHeaderSide, styles.sheetHeaderLeft]}
+              hitSlop={8}
+              onPress={() => positionSheetRef.current?.dismiss()}
             >
-              <Text style={styles.modalBtnText}>确定</Text>
+              <Image source={require('@/assets/publish/back.png')} style={styles.sheetBackIcon} />
+            </TouchableOpacity>
+            <Text style={styles.sheetTitle}>选择职位</Text>
+            <TouchableOpacity style={[styles.sheetHeaderSide, styles.sheetHeaderRight]} hitSlop={8} onPress={confirmPositions}>
+              <Text style={styles.sheetSaveText}>保存</Text>
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+        <View style={styles.sheetList}>
+          {positionOptions.map((item, i) => (
+            <View key={item.id}>
+              {i > 0 && <View style={styles.sheetDivider} />}
+              <TouchableOpacity
+                activeOpacity={0.7}
+                style={styles.sheetRow}
+                onPress={() => toggleDraftPosition(item.id)}
+              >
+                <Text style={styles.sheetRowText}>{item.name}</Text>
+                {draftPositions.includes(item.id) ? (
+                  <Image source={require('@/assets/publish/check.png')} style={styles.sheetCheck} />
+                ) : (
+                  <View style={styles.sheetUncheck} />
+                )}
+              </TouchableOpacity>
+            </View>
+          ))}
+        </View>
+      </AppBottomSheet>
 
       {/* 省市区选择 */}
       <AreaPicker
@@ -445,68 +470,73 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     color: '#999999',
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
+  /** 吸顶头部容器：与弹层底色一致，列表从其下方滚过时不透出 */
+  sheetHeaderBg: {
+    backgroundColor: '#F6F7FB',
+    paddingBottom: scaleSizeH(14),
   },
-  modalContent: {
-    backgroundColor: '#ffffff',
-    borderTopLeftRadius: scaleSizeW(16),
-    borderTopRightRadius: scaleSizeW(16),
-    padding: scaleSizeW(20),
-    maxHeight: '70%',
+  /** 职位弹层头部（对齐原型：左返回、居中标题、右保存；结构同发布页转载来源弹层） */
+  sheetHeader: {
+    height: scaleSizeH(40),
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  modalTitle: {
-    fontWeight: 'bold',
-    fontSize: scaleSizeW(18),
+  sheetHeaderSide: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+  },
+  sheetHeaderLeft: {
+    left: 0,
+  },
+  sheetHeaderRight: {
+    right: 0,
+  },
+  sheetBackIcon: {
+    width: scaleSizeW(24),
+    height: scaleSizeW(24),
+  },
+  sheetTitle: {
+    fontSize: scaleSizeW(17),
+    fontWeight: '600',
     color: '#000000',
-    marginBottom: scaleSizeW(16),
-    textAlign: 'center',
   },
-  modalScroll: {
-    maxHeight: scaleSizeW(300),
+  sheetSaveText: {
+    fontSize: scaleSizeW(15),
+    fontWeight: '600',
+    color: BLUE,
   },
-  positionItem: {
+  sheetList: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: scaleSizeW(10),
+  },
+  sheetRow: {
+    height: scaleSizeH(55),
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: scaleSizeW(14),
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#eeeeee',
+    justifyContent: 'space-between',
+    paddingHorizontal: scaleSizeW(14),
   },
-  positionName: {
-    fontSize: scaleSizeW(15),
+  sheetRowText: {
+    fontSize: setSpText(14),
+    fontWeight: '400',
     color: '#000000',
   },
-  checkbox: {
-    width: scaleSizeW(22),
-    height: scaleSizeW(22),
-    borderRadius: scaleSizeW(11),
+  sheetCheck: {
+    width: scaleSizeW(20),
+    height: scaleSizeW(20),
+  },
+  sheetUncheck: {
+    width: scaleSizeW(20),
+    height: scaleSizeW(20),
+    borderRadius: scaleSizeW(10),
     borderWidth: 1,
-    borderColor: '#eeeeee',
-    justifyContent: 'center',
-    alignItems: 'center',
+    borderColor: '#EEEEEE',
   },
-  checkboxActive: {
-    backgroundColor: '#000000',
-    borderColor: '#000000',
-  },
-  checkIcon: {
-    width: scaleSizeW(14),
-    height: scaleSizeW(14),
-  },
-  modalBtn: {
-    height: scaleSizeW(42),
-    backgroundColor: '#000000',
-    borderRadius: scaleSizeW(21),
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: scaleSizeW(16),
-  },
-  modalBtnText: {
-    fontSize: scaleSizeW(15),
-    fontWeight: 'bold',
-    color: '#ffffff',
+  sheetDivider: {
+    height: 1,
+    backgroundColor: '#EDECEC',
+    marginHorizontal: scaleSizeW(14),
   },
 });

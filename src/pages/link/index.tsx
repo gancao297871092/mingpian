@@ -118,7 +118,7 @@ export default function LinkPage() {
           <View style={styles.heroBadge}>
             <Text style={styles.heroBadgeText}>发合作信号</Text>
           </View>
-          <AppImage source={require('@/assets/link/hero-mascot.png')} style={styles.heroMascot} contentFit="cover" />
+          <AppImage source={require('@/assets/link/link-hero-mascot.png')} style={styles.heroMascot} contentFit="cover" />
         </View>
 
         {/* 我的信号 / 合作中心 */}
@@ -206,7 +206,7 @@ export default function LinkPage() {
         <View style={styles.discoverCard}>
           <View style={styles.discoverHeader}>
             <Text style={styles.sectionTitle}>合作发现</Text>
-            <Text style={styles.discoverSub}>发现方向 · 查找企业</Text>
+            <Text style={styles.discoverSub}>发现产业关系</Text>
           </View>
           <View style={styles.discoverRow}>
             <TouchableOpacity
@@ -276,17 +276,16 @@ const styles = StyleSheet.create({
   },
   heroMascot: {
     position: 'absolute',
-    left: -scaleSizeW(16),
-    top: -scaleSizeH(26),
-    width: scaleSizeW(101),
-    height: scaleSizeW(101),
-    transform: [{ scaleX: -1 }],
+    left: -scaleSizeW(5),
+    top: -scaleSizeH(17),
+    width: scaleSizeW(75),
+    height: scaleSizeW(75),
   },
   heroBadge: {
     position: 'absolute',
-    left: scaleSizeW(37),
+    left: scaleSizeW(46),
     top: scaleSizeH(15),
-    width: scaleSizeW(98),
+    width: scaleSizeW(84),
     flexDirection: 'row',
     justifyContent: 'flex-end',
     backgroundColor: GREEN,

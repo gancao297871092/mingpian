@@ -1,12 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AppImage from '@/components/AppImage';
+import Toast from 'react-native-toast-message';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import SafeView from '@/components/SafeView';
 import EmptyState from '@/components/EmptyState';
+import CommentInputSheet from '@/pages/square/bbsDetail/CommentInputSheet';
 import { useMessageUnreadStore } from '@/store/message';
 import { API } from '@/api';
+import { ensureInteractVerified } from '@/utils/interactGuard';
 import { useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
@@ -36,15 +40,18 @@ export default function CommentReplyList() {
   const [pages, setPages] = useState(1);
   /** 本地点赞状态覆盖（commentId → {liked, count}） */
   const [likeOverride, setLikeOverride] = useState<Record<string, { liked: boolean; count: number }>>({});
-  /** 整组已读是否已完成：已完成后到的分页数据本地同步清红点 */
-  const readDoneRef = useRef(false);
+  /** 行内回复弹层：目标评论（与动态详情页 CommentInputSheet 同款交互） */
+  const replySheetRef = useRef<BottomSheetModal>(null);
+  const [replyTarget, setReplyTarget] = useState<{ name: string; bbsId: number; parentId: number; replyToUserId: number } | null>(null);
+  const openingReplyRef = useRef(false);
+  /** 下拉刷新中 */
+  const [refreshing, setRefreshing] = useState(false);
 
   const fetchList = useCallback(async (pn: number, append: boolean) => {
     try {
       const res = await API.interaction.commentList({ pageNum: pn, pageSize: 20 });
       const records = res.data?.list ?? [];
-      const normalized = readDoneRef.current ? records.map(it => ({ ...it, isRead: 1 })) : records;
-      setList(prev => (append ? [...prev, ...normalized] : normalized));
+      setList(prev => (append ? [...prev, ...records] : records));
       setPageNum(res.data?.pageNum ?? pn);
       setPages(res.data?.pages ?? 1);
     } catch {
@@ -54,18 +61,32 @@ export default function CommentReplyList() {
     }
   }, []);
 
+  /** 整组已读：后端把本组通知置已读 + 同步底部 tab 红点（退出页面/下拉刷新时调用） */
+  const markGroupRead = useCallback(async () => {
+    try {
+      await API.message.interactionRead({ group: 'comment' });
+      useMessageUnreadStore.getState().fetchUnread();
+    } catch {
+      // 静默
+    }
+  }, []);
+
+  // 红点规则（figma 38 批注 2）：进入时按 isRead 展示小红点，不在进入时整组已读；
+  // 退出页面（返回消息首页卸载）时整组已读——再次进入仅对上次退出后新增的消息显示红点
   useEffect(() => {
     fetchList(1, false);
-    // 进入页面即把「评论与回复」组通知置已读（后端改造项 3.3，未上线静默），并同步清掉列表项红点
-    API.message
-      .interactionRead({ group: 'comment' })
-      .then(() => {
-        readDoneRef.current = true;
-        useMessageUnreadStore.getState().fetchUnread();
-        setList(prev => prev.map(it => (it.isRead === 0 ? { ...it, isRead: 1 } : it)));
-      })
-      .catch(() => {});
-  }, [fetchList]);
+    return () => {
+      markGroupRead();
+    };
+  }, [fetchList, markGroupRead]);
+
+  /** 下拉刷新：先整组已读（清除刷新前所有消息的小红点），再拉最新；拉到的新消息显示红点 */
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await markGroupRead();
+    await fetchList(1, false);
+    setRefreshing(false);
+  }, [fetchList, markGroupRead]);
 
   /** 点赞/取消点赞该条评论（figma 38 行内「点赞」） */
   const onToggleLike = useCallback(async (item: any) => {
@@ -84,12 +105,56 @@ export default function CommentReplyList() {
     }
   }, [likeOverride]);
 
+  /** 点击消息：本地清除该条小红点并跳转动态详情（figma 38 批注 2「本次浏览」） */
   const goBbs = useCallback(
-    (bbsId: number | string | undefined) => {
-      if (bbsId == null) return;
-      navigation.navigate('bbsDetail', { id: String(bbsId) });
+    (item: any) => {
+      if (item.bbsId == null) return;
+      setList(prev => prev.map(it => (String(it.id) === String(item.id) && it.isRead === 0 ? { ...it, isRead: 1 } : it)));
+      navigation.navigate('bbsDetail', { id: String(item.bbsId) });
     },
     [navigation],
+  );
+
+  /** 行内回复：弹出输入框（与动态详情页同款 CommentInputSheet） */
+  const openReply = useCallback(async (item: any, name: string) => {
+    if (item.bbsId == null || openingReplyRef.current) return;
+    openingReplyRef.current = true;
+    try {
+      // 与动态详情页一致：先过合规守卫（未实名/未绑手机走绑定流程），取消则不打开
+      if (!(await ensureInteractVerified())) return;
+      setReplyTarget({
+        name,
+        bbsId: Number(item.bbsId),
+        // 该消息本身是二级回复时挂到它所属一级评论下，否则它即一级评论
+        parentId: Number(item.parentId || item.id),
+        replyToUserId: Number(item.userId ?? item.userInfoVo?.userId ?? 0),
+      });
+      replySheetRef.current?.present();
+    } finally {
+      openingReplyRef.current = false;
+    }
+  }, []);
+
+  const onSendReply = useCallback(
+    (text: string) => {
+      const target = replyTarget;
+      if (!target) return;
+      ensureInteractVerified()
+        .then(ok => (ok
+          ? API.bbsComment.add({
+            bbsId: target.bbsId,
+            parentId: target.parentId,
+            replyToUserId: target.replyToUserId,
+            content: text,
+          })
+          : Promise.reject(new Error('bind cancelled'))))
+        .then(res => {
+          if (String(res.code) !== '200') return;
+          Toast.show({ type: 'success', text1: '回复成功' });
+        })
+        .catch(() => { });
+    },
+    [replyTarget],
   );
 
   const renderItem = useCallback(
@@ -99,10 +164,12 @@ export default function CommentReplyList() {
       const isReply = !!item.parentId &&
         ((item.replyToUserId != null && Number(item.replyToUserId) === Number(myId)) ||
           (item.parentUserId != null && Number(item.parentUserId) === Number(myId)));
-      const likeState = likeOverride[String(item.id)] ?? { liked: false, count: item.likeCount ?? 0 };
+      // 兜底读接口返回的已点赞状态（isLike/userIsZan 两种字段名都兼容），本地有覆盖时以覆盖为准
+      const likeState = likeOverride[String(item.id)] ??
+        { liked: !!(item.isLike ?? item.userIsZan), count: item.likeCount ?? 0 };
       return (
         <View>
-          <TouchableOpacity activeOpacity={0.75} style={styles.itemRow} onPress={() => goBbs(item.bbsId)}>
+          <TouchableOpacity activeOpacity={0.75} style={styles.itemRow} onPress={() => goBbs(item)}>
             <MsgAvatar uri={item.userInfoVo?.avatar} name={name} showDot={item.isRead === 0} />
             <View style={styles.itemBody}>
               <Text style={styles.name} numberOfLines={1}>
@@ -117,7 +184,7 @@ export default function CommentReplyList() {
                 <TouchableOpacity
                   activeOpacity={0.7}
                   style={styles.actionBtn}
-                  onPress={() => goBbs(item.bbsId)}
+                  onPress={() => openReply(item, name)}
                 >
                   <AppImage source={require('@/assets/message/icon_reply.png')} style={styles.actionIcon} />
                   <Text style={styles.actionText}>回复</Text>
@@ -153,7 +220,7 @@ export default function CommentReplyList() {
         </View>
       );
     },
-    [myId, likeOverride, list.length, goBbs, onToggleLike],
+    [myId, likeOverride, list.length, goBbs, openReply, onToggleLike],
   );
 
   return (
@@ -164,6 +231,7 @@ export default function CommentReplyList() {
         renderItem={renderItem}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.listContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         onEndReachedThreshold={0.3}
         onEndReached={() => {
           if (loaded && pageNum < pages) fetchList(pageNum + 1, true);
@@ -175,6 +243,12 @@ export default function CommentReplyList() {
             <ActivityIndicator style={styles.loading} color={PRIMARY} />
           )
         }
+      />
+      {/* 行内回复输入弹层（与动态详情页同款） */}
+      <CommentInputSheet
+        ref={replySheetRef}
+        placeholder={replyTarget ? `回复 @${replyTarget.name}` : '留下你的看法'}
+        onSend={onSendReply}
       />
     </SafeView>
   );

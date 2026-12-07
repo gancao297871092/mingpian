@@ -18,6 +18,10 @@ export default function LikesDialog({ visible, nickname, likeCount, bbsCount, fa
       <View style={styles.mask}>
         <View style={styles.dialog}>
           <Image source={require('@/assets/my/workbench/ip9.png')} style={styles.mascot} resizeMode="contain" />
+          <Image source={require('@/assets/my/workbench/deco-heart-l.png')} style={styles.decoHeartL} resizeMode="contain" />
+          <Image source={require('@/assets/my/workbench/deco-heart-r.png')} style={styles.decoHeartR} resizeMode="contain" />
+          <Image source={require('@/assets/my/workbench/deco-star-l.png')} style={styles.decoStarL} resizeMode="contain" />
+          <Image source={require('@/assets/my/workbench/deco-star-r.png')} style={styles.decoStarR} resizeMode="contain" />
           <View style={styles.panel}>
             <Text style={styles.title}>“{nickname}”共获得 {likeCount} 个赞</Text>
             <Text style={styles.subtitle}>
@@ -48,9 +52,37 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   mascot: {
-    width: scaleSizeW(150),
-    height: scaleSizeW(150),
-    marginTop: scaleSizeH(26),
+    width: scaleSizeW(166),
+    height: scaleSizeW(166),
+    marginTop: scaleSizeH(16),
+  },
+  decoHeartL: {
+    position: 'absolute',
+    left: scaleSizeW(42),
+    top: scaleSizeH(28),
+    width: scaleSizeW(29),
+    height: scaleSizeW(29),
+  },
+  decoHeartR: {
+    position: 'absolute',
+    left: scaleSizeW(219),
+    top: scaleSizeH(89),
+    width: scaleSizeW(29),
+    height: scaleSizeW(29),
+  },
+  decoStarL: {
+    position: 'absolute',
+    left: scaleSizeW(42),
+    top: scaleSizeH(81),
+    width: scaleSizeW(35),
+    height: scaleSizeW(35),
+  },
+  decoStarR: {
+    position: 'absolute',
+    left: scaleSizeW(232),
+    top: scaleSizeH(19),
+    width: scaleSizeW(28),
+    height: scaleSizeW(28),
   },
   panel: {
     alignSelf: 'stretch',

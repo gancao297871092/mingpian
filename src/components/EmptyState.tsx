@@ -9,6 +9,11 @@ const variantImages: Record<string, ImageSourcePropType> = {
   comment: require('@/assets/empty-state/empty-comment.png'),
   permission: require('@/assets/empty-state/empty-permission.png'),
   unavailable: require('@/assets/empty-state/empty-unavailable.png'),
+  network: require('@/assets/empty-state/empty-network.png'),
+  maintenance: require('@/assets/empty-state/empty-maintenance.png'),
+  review: require('@/assets/empty-state/empty-review.png'),
+  message: require('@/assets/empty-state/empty-message.png'),
+  restricted: require('@/assets/empty-state/comment-restricted.png'),
 };
 
 const variantTitles: Record<string, string> = {
@@ -17,10 +22,16 @@ const variantTitles: Record<string, string> = {
   comment: '暂无评论',
   permission: '暂无权限',
   unavailable: '当前内容无法查看',
+  network: '网络错误',
+  maintenance: '系统维护中',
+  review: '审核中',
+  message: '暂无消息',
+  restricted: '作者仅允许粉丝评论',
 };
 
 export interface EmptyStateProps {
-  variant?: 'content' | 'search' | 'comment' | 'permission' | 'unavailable' | 'custom';
+  variant?: 'content' | 'search' | 'comment' | 'permission' | 'unavailable'
+    | 'network' | 'maintenance' | 'review' | 'message' | 'restricted' | 'custom';
   image?: ImageSourcePropType;
   imageOpacity?: number;
   imageStyle?: ImageStyle;
@@ -51,10 +62,10 @@ export default function EmptyState({
     <View style={[styles.container, style]}>
       <Image source={source} style={[styles.image, { opacity: imageOpacity }, imageStyle]} resizeMode="contain" />
       {displayTitle ? (
-        <Text style={[styles.title, { color: theme.text }]}>{displayTitle}</Text>
+        <Text style={styles.title}>{displayTitle}</Text>
       ) : null}
       {description ? (
-        <Text style={[styles.description, { color: theme.subText }]}>{description}</Text>
+        <Text style={styles.description}>{description}</Text>
       ) : null}
       {actionText && onAction ? (
         <TouchableOpacity activeOpacity={0.8} onPress={onAction} style={[styles.actionButton, { backgroundColor: theme.primary }]}>
@@ -73,19 +84,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: scaleSizeW(32),
   },
   image: {
-    width: scaleSizeW(160),
-    height: scaleSizeW(160),
-    marginBottom: scaleSizeH(12),
+    width: scaleSizeW(112),
+    height: scaleSizeW(112),
+    marginBottom: scaleSizeH(10),
   },
   title: {
-    fontSize: setSpText(15),
-    fontWeight: '500',
-    lineHeight: setSpText(22),
+    fontSize: setSpText(14),
+    lineHeight: setSpText(20),
+    color: '#C1C1C1',
     marginBottom: scaleSizeH(4),
   },
   description: {
     fontSize: setSpText(13),
     lineHeight: setSpText(20),
+    color: '#C1C1C1',
     textAlign: 'center',
     marginBottom: scaleSizeH(16),
   },

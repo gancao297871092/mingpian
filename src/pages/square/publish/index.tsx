@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useHeaderHeight } from '@react-navigation/elements';
 import {
   ActivityIndicator,
@@ -27,13 +27,14 @@ import LongHtmlView from '@/components/LongHtmlView';
 import ImagePicker from 'react-native-image-crop-picker';
 import { API } from '@/api';
 import { ensureInteractVerified } from '@/utils/interactGuard';
-import { extractMediaSrcs, isLongFormBbs } from '@/utils/bbsContent';
+import { extractMediaSrcs, isLongFormBbs, normalizeNewlines } from '@/utils/bbsContent';
 import SafeView from '@/components/SafeView';
 import { KAV_BEHAVIOR } from '@/utils/keyboard';
 import AppBottomSheet from '@/components/AppBottomSheet';
 import ImageUploader from '@/components/ImageUploader';
 import VideoUploader from '@/components/VideoUploader';
 import { storageUtils } from '@/utils/storage';
+import { useUserStore } from '@/store/user';
 import { getEditorResult } from '@/utils/editorBridge';
 import { scaleSizeH, scaleSizeW } from '@/utils/screenUtils';
 import { getFeedCoverHeight } from '@/utils/feedLayout';
@@ -59,7 +60,6 @@ const BODY_LIMIT = 1000;
 const EDIT_BOTTOM_GAP = scaleSizeH(26);
 const LONG_BODY_LIMIT = 10000;
 const GUIDE_SHOWN_KEY = 'publishGuideShown';
-const SYNC_ON_KEY = 'publishSyncOn';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -239,7 +239,8 @@ export default function Publish() {
         const d: any = res.data ?? {};
         const bbs = d.bbs ?? {};
         setTitle(bbs.title || '');
-        setBody(bbs.content || '');
+        // 纯文本正文回显：存储里的 <br>（含后端包裹的 \n）还原为输入框换行
+        setBody(normalizeNewlines(bbs.content || ''));
         const toUrl = (o: any) => (typeof o === 'string' ? o : (o?.mdUrl ?? o?.url ?? ''));
         const imageList: string[] = (d.imageList ?? []).map(toUrl).filter(Boolean);
         const videoList: string[] = (d.videoList ?? []).map(toUrl).filter(Boolean);
@@ -257,7 +258,7 @@ export default function Publish() {
           setActiveTab('video');
           // 视频动态读到的是 videoTitle/videoBody，需单独回显（顶部 setTitle/setBody 只作用于短图文 tab）
           setVideoTitle(bbs.title || '');
-          setVideoBody(bbs.content || '');
+          setVideoBody(normalizeNewlines(bbs.content || ''));
           setVideoUrl(videoList[0] || null);
           setVideoCover(coverUrl);
         }
@@ -296,10 +297,19 @@ export default function Publish() {
   const [reprintSource, setReprintSource] = useState('');
   const [reprintDraft, setReprintDraft] = useState('');
   const [commentWho, setCommentWho] = useState<CommentKey>('everyone');
-  const [syncOn, setSyncOnState] = useState(() => storageUtils.getString(SYNC_ON_KEY) === '1');
+  const { userInfo, setUserInfo } = useUserStore();
+  /**
+   * 同步开关初值 = 服务端默认值 aiConnectDefault（与「隐私与权限 > AI产业连接」同一开关）。
+   * 发布页的单条调整只影响本次发布，不持久化（设置页文案：不会改默认值）；
+   * 引导弹窗的「默认开启/保持关闭」才是保存默认值（chooseSyncDefault 会同步服务端）。
+   * 服务端无值（首次使用）默认关并弹引导询问。
+   */
+  const [syncOn, setSyncOnState] = useState(() => {
+    const server = useUserStore.getState().userInfo?.wqUser?.aiConnectDefault;
+    return server === undefined ? false : Number(server) === 1;
+  });
   const setSyncOn = (enabled: boolean) => {
     setSyncOnState(enabled);
-    storageUtils.set(SYNC_ON_KEY, enabled ? '1' : '0');
   };
   const [aiHelpVisible, setAiHelpVisible] = useState(false);
 
@@ -314,16 +324,10 @@ export default function Publish() {
   const headerHeight = useHeaderHeight();
   const [syncHole, setSyncHole] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   /**
-   * 展开编辑输入区高度：实测 ScrollView 视口（键盘弹出后由 adjustResize/KAV 触发 onLayout 更新）
-   * 减去实测的「字数行+工具栏」高度与底部留白，逐机型精准填满剩余空间，不遮挡也不留白。
+   * 展开编辑输入区高度：纯 flex 自适应（bodyEditingContent flex:1 + 输入框 flex:1），
+   * KAV/resize 缩出多少视口就填多少，不做人工测量换算——实测 onLayout 链在部分机型
+   * （iPhone 17 真机 iOS 26）会拿到过期值，导致键盘上方留出一大块空白。
    */
-  const [editViewportH, setEditViewportH] = useState(0);
-  const [editChromeH, setEditChromeH] = useState(scaleSizeH(76));
-  const editingInputHeight = Math.max(
-    scaleSizeH(120),
-    (editViewportH || scaleSizeH(300)) - editChromeH - EDIT_BOTTOM_GAP,
-  );
-  const editingInputHeightStyle = useMemo(() => ({ height: editingInputHeight }), [editingInputHeight]);
 
   /**
    * 镂空区 = 同步行窗口坐标 + 坐标系偏移 - 遮罩窗口原点。
@@ -379,6 +383,23 @@ export default function Publish() {
     storageUtils.set(GUIDE_SHOWN_KEY, '1');
     setSyncOn(enabled);
     setEntryDialog(enabled ? 'onConfirm' : 'offConfirm');
+    // 同步服务端默认值（与「隐私与权限 > AI产业连接」同一开关）：乐观更新，失败回滚
+    if (userInfo?.wqUser) {
+      const prev = userInfo.wqUser.aiConnectDefault;
+      const next = enabled ? 1 : 0;
+      setUserInfo({ ...userInfo, wqUser: { ...userInfo.wqUser, aiConnectDefault: next } });
+      API.user
+        .baseUpdate({ aiConnectDefault: next })
+        .then(res => {
+          if (res.code !== '200') throw new Error(res.msg || 'error');
+        })
+        .catch(() => {
+          const cur = useUserStore.getState().userInfo;
+          if (cur?.wqUser) {
+            setUserInfo({ ...cur, wqUser: { ...cur.wqUser, aiConnectDefault: prev } });
+          }
+        });
+    }
   };
 
   const enableSyncOnce = () => {
@@ -450,6 +471,10 @@ export default function Publish() {
 
   const setActiveBody = activeTab === 'video' ? setVideoBody : setBody;
   const bodyInputRef = useRef<TextInput>(null);
+  /** 正文最近一次光标位置（onSelectionChange 维护；null=从未聚焦过，按文末插入） */
+  const bodySelectionRef = useRef<{ start: number; end: number } | null>(null);
+  /** 受控 selection：插入话题后把光标落到 # 之后，原生应用一次即释放（避免锁死用户移动光标） */
+  const [bodySelection, setBodySelection] = useState<{ start: number; end: number } | undefined>(undefined);
   const publishActionRef = useRef<() => void>(() => {});
 
   const openLongEditor = (insertOnMount?: string) => {
@@ -485,16 +510,29 @@ export default function Publish() {
   };
 
   const insertActiveBody = (insert: string) => {
-    setActiveBody(prev => (
-      prev.length >= BODY_LIMIT ? prev : prev + insert.slice(0, BODY_LIMIT - prev.length)
-    ));
+    // 在光标处插入（点话题按钮时焦点在按钮上，正文已 blur，光标取自 onSelectionChange 缓存）；
+    // 有选区时替换选区内容
+    const sel = bodySelectionRef.current;
+    const cur = activeTab === 'video' ? videoBody : body;
+    const start = sel ? Math.min(Math.min(sel.start, sel.end), cur.length) : cur.length;
+    const end = sel ? Math.min(Math.max(sel.start, sel.end), cur.length) : cur.length;
+    setActiveBody(prev => {
+      const s = sel ? Math.min(start, prev.length) : prev.length;
+      const e = sel ? Math.min(end, prev.length) : prev.length;
+      const room = BODY_LIMIT - (prev.length - (e - s));
+      if (room <= 0) return prev;
+      return prev.slice(0, s) + insert.slice(0, room) + prev.slice(e);
+    });
+    // 光标移到插入内容之后（未聚焦过则落在文末）
+    setBodySelection({ start: Math.min(start + insert.length, BODY_LIMIT), end: Math.min(start + insert.length, BODY_LIMIT) });
   };
 
   const enterBodyEditing = (insert?: string) => {
     if (insert) insertActiveBody(insert);
-    bodyInputRef.current?.focus();
     animateLayout();
     setBodyEditing(true);
+    // 展开后输入框随容器切换会重挂载，等落位后再聚焦弹键盘（过早聚焦会被重挂载顶掉）
+    setTimeout(() => bodyInputRef.current?.focus(), 300);
   };
 
   const exitBodyEditing = () => {
@@ -816,34 +854,36 @@ export default function Publish() {
     </View>
   );
 
+  /** 正文工具栏（话题 + 展开/收起）：非编辑态跟在输入框下方，编辑态固定在键盘上方 */
+  const renderBodyToolbar = () => (
+    <View style={styles.bodyToolbar}>
+      <TouchableOpacity
+        style={styles.toolBtn}
+        activeOpacity={0.8}
+        onPress={() => {
+          insertActiveBody('#');
+          bodyInputRef.current?.focus();
+        }}
+      >
+        <Text style={styles.toolBtnStrong}>#</Text>
+        <Text style={styles.toolBtnText}>话题</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={styles.expandBtn}
+        activeOpacity={0.8}
+        onPress={() => bodyEditing ? exitBodyEditing() : enterBodyEditing()}
+      >
+        <ExpandIcon collapse={bodyEditing} />
+      </TouchableOpacity>
+    </View>
+  );
+
   const renderTextFields = (
     value: string,
     onChange: (v: string) => void,
     bodyValue: string,
     onBodyChange: (v: string) => void,
   ) => {
-    const toolbar = (
-      <View style={styles.bodyToolbar}>
-        <TouchableOpacity
-          style={styles.toolBtn}
-          activeOpacity={0.8}
-          onPress={() => {
-            insertActiveBody('#');
-            bodyInputRef.current?.focus();
-          }}
-        >
-          <Text style={styles.toolBtnStrong}>#</Text>
-          <Text style={styles.toolBtnText}>话题</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.expandBtn}
-          activeOpacity={0.8}
-          onPress={() => bodyEditing ? exitBodyEditing() : enterBodyEditing()}
-        >
-          <ExpandIcon collapse={bodyEditing} />
-        </TouchableOpacity>
-      </View>
-    );
     return (
       <>
         {!bodyEditing ?
@@ -858,8 +898,7 @@ export default function Publish() {
                 placeholder="添加标题"
                 placeholderTextColor={TEXT_SUB}
                 value={value}
-                onChangeText={onChange}
-                maxLength={TITLE_LIMIT}
+                onChangeText={v => onChange(v.slice(0, TITLE_LIMIT))}
                 multiline={false}
                 numberOfLines={1}
               />
@@ -872,31 +911,29 @@ export default function Publish() {
           : null}
         <TextInput
           ref={bodyInputRef}
-          style={[bodyEditing ? styles.bodyEditingInput : styles.bodyInput, bodyEditing && editingInputHeightStyle]}
+          style={bodyEditing ? styles.bodyEditingInput : styles.bodyInput}
           placeholder="添加正文..."
           placeholderTextColor={TEXT_SUB}
           multiline
+          // iOS 不需要「完成」辅助栏：多行输入本身有换行键，展开态点「收起」即可退出
+          hideDoneAccessory
           scrollEnabled
-          maxLength={BODY_LIMIT}
           value={bodyValue}
+          selection={bodySelection}
+          onSelectionChange={e => {
+            // 话题按钮按光标插入用：缓存最新光标位置
+            bodySelectionRef.current = e.nativeEvent.selection;
+            // 受控 selection 已被原生应用/被用户改变后释放，避免光标被锁死
+            if (bodySelection) setBodySelection(undefined);
+          }}
           onChangeText={v => {
-            // 话题输入拦截：超长截断 + 提示（2 秒节流）
-            const r = clampTopics(v);
+            // 话题输入拦截：超长截断 + 提示（2 秒节流）；JS 限长替代原生 maxLength（避免拼音组合被提前截断）
+            const r = clampTopics(v.slice(0, BODY_LIMIT));
             if (r.clamped) tipTopicOverLimit();
             onBodyChange(r.text);
           }}
         />
-        {bodyEditing ? (
-          // 实测底部占位（字数行+工具栏），用于精准计算输入区高度
-          <View onLayout={e => setEditChromeH(e.nativeEvent.layout.height)}>
-            <Text style={[styles.editCounter, [...bodyValue].length > BODY_LIMIT && styles.titleCountOver]}>
-              {[...bodyValue].length}/{BODY_LIMIT}
-            </Text>
-            {toolbar}
-          </View>
-        ) : (
-          toolbar
-        )}
+        {!bodyEditing && renderBodyToolbar()}
       </>
     );
   };
@@ -943,8 +980,7 @@ export default function Publish() {
               placeholder="添加标题"
               placeholderTextColor={TEXT_SUB}
               value={longTitle}
-              onChangeText={setLongTitle}
-              maxLength={TITLE_LIMIT}
+              onChangeText={v => setLongTitle(v.slice(0, TITLE_LIMIT))}
               multiline={false}
               numberOfLines={1}
             />
@@ -1177,6 +1213,9 @@ export default function Publish() {
           <Image source={ICONS.back} style={styles.icon25} />
         </TouchableOpacity>
         <Text style={styles.reprintTitle}>转载来源</Text>
+        <TouchableOpacity style={styles.reprintDone} hitSlop={8} onPress={confirmReprint}>
+          <Text style={styles.reprintDoneText}>完成</Text>
+        </TouchableOpacity>
       </View>
       <View style={styles.reprintInfo}>
         <Image source={ICONS.tip} style={styles.icon16} />
@@ -1329,16 +1368,25 @@ export default function Publish() {
         behavior={KAV_BEHAVIOR}
         keyboardVerticalOffset={headerHeight}
       >
+        {bodyEditing ? (
+          // 展开编辑态用纯 View 容器：iOS 上多行 TextInput 放进外层 ScrollView 后滚动不可靠
+          //（实测展开态正文无法上下滑动），纯 flex 容器下输入框内部滚动正常
+          <View
+            style={[
+              styles.container,
+              styles.bodyEditingContent,
+              { paddingBottom: EDIT_BOTTOM_GAP },
+            ]}
+          >
+            {activeTab === 'video'
+              ? renderTextFields(videoTitle, setVideoTitle, videoBody, setVideoBody)
+              : renderTextFields(title, setTitle, body, setBody)}
+          </View>
+        ) : (
         <ScrollView
           style={styles.container}
-          contentContainerStyle={bodyEditing ? [
-            styles.bodyEditingContent,
-            { paddingBottom: EDIT_BOTTOM_GAP },
-          ] : undefined}
-          scrollEnabled={!bodyEditing}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          onLayout={e => setEditViewportH(e.nativeEvent.layout.height)}
         >
           {!bodyEditing && (
             <Animated.View
@@ -1466,6 +1514,16 @@ export default function Publish() {
             </Animated.View>
           )}
         </ScrollView>
+        )}
+        {bodyEditing && (
+          // 展开编辑：字数 + 工具栏固定在键盘上方（原来跟在 ScrollView 内容末尾，键盘弹出后会被挤出可视区）
+          <View style={styles.editFooter}>
+            <Text style={[styles.editCounter, [...(activeTab === 'video' ? videoBody : body)].length > BODY_LIMIT && styles.titleCountOver]}>
+              {[...(activeTab === 'video' ? videoBody : body)].length}/{BODY_LIMIT}
+            </Text>
+            {renderBodyToolbar()}
+          </View>
+        )}
       </KeyboardAvoidingView>
 
       {renderEntryDialog()}
@@ -1565,9 +1623,10 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   bodyEditingInput: {
-    // 不复用 bodyInput 的 min/max 高度；高度由 editingInputHeightStyle 按实测视口/底部区域给定，超出后内部滚动。
+    // 不复用 bodyInput 的 min/max 高度；flex:1 自动填满视口剩余空间（底部字数行/工具栏之后），超出后内部滚动。
     ...BODY_TEXT_STYLE,
-    flexShrink: 0,
+    flex: 1,
+    minHeight: scaleSizeH(120),
   },
   bodyToolbar: {
     flexShrink: 0,
@@ -1608,6 +1667,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: scaleSizeW(16),
     paddingVertical: scaleSizeH(8),
+    backgroundColor: '#FFFFFF',
+  },
+  /** 展开编辑态固定底栏（字数 + 话题工具栏），贴在键盘上沿 */
+  editFooter: {
+    flexShrink: 0,
+    paddingHorizontal: scaleSizeW(16),
+    paddingBottom: scaleSizeH(6),
     backgroundColor: '#FFFFFF',
   },
   editCounter: {
@@ -1937,6 +2003,18 @@ const styles = StyleSheet.create({
     fontSize: scaleSizeW(17),
     fontWeight: '600',
     color: TEXT_MAIN,
+  },
+  reprintDone: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+  },
+  reprintDoneText: {
+    fontSize: scaleSizeW(15),
+    fontWeight: '600',
+    color: PRIMARY,
   },
   reprintInfo: {
     flexDirection: 'row',

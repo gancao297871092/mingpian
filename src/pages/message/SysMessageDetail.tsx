@@ -35,12 +35,25 @@ export default function SysMessageDetail() {
   /** 业务跳转：businessType 映射（未知类型不显示按钮） */
   const bizTarget = useCallback((): { label: string; onPress: () => void } | null => {
     if (!msg?.businessId || !msg.businessType) return null;
+    // 审核未通过：业务实体未入库/不可见（企业审核驳回无企业页可看，推送路由同样不跳详情），不显示跳转按钮
+    const msgCode = String(msg.msgCode ?? '').trim();
+    if (msgCode === 'COMPANY_CHECK_REJECT') return null;
+    // 企业员工审核（加入企业/职位变更/审批结果）：相关企业就是用户自己的企业，没必要再跳企业主页
+    if (msgCode === 'MSG_CODE_COMPANY_USER_CHECK') return null;
     const type = String(msg.businessType).toUpperCase();
     const id = msg.businessId;
     if (type.includes('BBS')) {
-      return { label: '查看相关动态', onPress: () => navigation.navigate('bbsDetail', { id: String(id) }) };
+      // 企业动态审核消息（BBS_CHECK_*）：未通过/待审核动态普通详情不可见，
+      // 与「动态审核」列表进入动态审核详情一致，走 audit 审核模式
+      const audit = msgCode.startsWith('BBS_CHECK');
+      return { label: '查看相关动态', onPress: () => navigation.navigate('bbsDetail', { id: String(id), audit }) };
     }
     if (type.includes('COMPANY')) {
+      // 企业纠错消息：businessId 是采集企业 id（bs_company_info_collect）→ 未录入企业页
+      // （与搜索企业列表同口径：未录入来源跳 unjoinedCompanyInfo）
+      if (type === 'COMPANY_ERROR') {
+        return { label: '查看相关企业', onPress: () => navigation.navigate('unjoinedCompanyInfo', { id, source: 'collect' }) };
+      }
       return { label: '查看相关企业', onPress: () => navigation.navigate('companyPage', { id }) };
     }
     if (type.includes('CARD')) {

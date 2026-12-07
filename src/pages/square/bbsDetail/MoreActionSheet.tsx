@@ -8,6 +8,8 @@ import { FlagIcon, LinkIcon, ShareImgIcon, WechatIcon } from './sheetIcons';
 export type MoreAction = 'wechat' | 'link' | 'shareImage' | 'report';
 
 export interface MoreActionSheetProps {
+  /** 自己的动态不显示举报入口 */
+  hideReport?: boolean;
   onAction?: (action: MoreAction) => void;
   onClose?: () => void;
 }
@@ -20,13 +22,14 @@ const ITEMS: { key: MoreAction; label: string; green?: boolean; icon: React.Reac
 ];
 
 const MoreActionSheet = forwardRef<BottomSheetModal, MoreActionSheetProps>(function Sheet(
-  { onAction, onClose },
+  { hideReport = false, onAction, onClose },
   ref,
 ) {
+  const items = hideReport ? ITEMS.filter(item => item.key !== 'report') : ITEMS;
   return (
     <AppBottomSheet ref={ref} onClose={onClose}>
       <View style={styles.row}>
-        {ITEMS.map(item => (
+        {items.map(item => (
           <TouchableOpacity
             key={item.key}
             activeOpacity={0.7}
@@ -47,8 +50,7 @@ export default MoreActionSheet;
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: scaleSizeW(10),
+    justifyContent: 'space-around',
     marginTop: scaleSizeH(4),
   },
   item: {

@@ -173,7 +173,7 @@ const styles = StyleSheet.create({
     left: 12,
     right: 12,
     zIndex: 9999,
-    elevation: 12,
+    // elevation 移到 card：无背景容器上 Android 阴影按矩形轮廓渲染，圆角卡片四角会露出直角阴影
   },
   card: {
     flexDirection: 'row',
@@ -184,6 +184,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.16,
     shadowRadius: 16,
+    elevation: 12,
   },
   icon: {
     width: 38,

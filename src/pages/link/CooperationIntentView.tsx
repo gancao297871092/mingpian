@@ -37,7 +37,9 @@ interface IntentViewData {
   /** 意向书状态：0有效 -1已撤回（撤回后不展示底部条） */
   status: number;
   intentId?: number;
-  /** 对方用户ID（接收方视角=发起人 senderUserId，「继续沟通」跳留言会话用） */
+  /** 视角：sender 发送方 / receiver 接收方（底部操作条仅接收方可见） */
+  role?: 'sender' | 'receiver';
+  /** 对方用户ID（接收方视角=发起人 senderUserId；发送方视角=实际回应人 lead.targetUserId，「继续沟通」跳留言会话用） */
   peerUserId?: number;
 }
 
@@ -159,7 +161,10 @@ export default function CooperationIntentView() {
           response: intent.response ?? 0,
           status: intent.status ?? 0,
           intentId: intent.id,
-          peerUserId: intent.senderUserId,
+          role: detail.role,
+          // 接收方聊发起人；发送方聊实际回应人（后端在对方「愿意沟通」时回填 lead.targetUserId）
+          peerUserId:
+            detail.role === 'receiver' ? intent.senderUserId : detail.lead?.targetUserId ?? undefined,
         });
       } catch {
         // 拦截器已提示错误
@@ -353,7 +358,7 @@ export default function CooperationIntentView() {
       </Animated.ScrollView>
 
       {/* 底部操作条（接收方视角）：待回应=双按钮；已同意且有效=仅「继续沟通」（跳留言会话，不调回应接口）；其余（已拒绝/已撤回/发送方）=不展示 */}
-      {(data.canResponse || (data.response === 1 && data.status === 0)) && (
+      {data.role === 'receiver' && (data.canResponse || (data.response === 1 && data.status === 0)) && (
         <View style={[styles.bottomBar, { paddingBottom: insets.bottom + scaleSizeH(10) }]}>
           {data.canResponse ? (
             <>
@@ -416,10 +421,9 @@ export default function CooperationIntentView() {
           <TextInput
             style={styles.declineInput}
             value={declineOther}
-            onChangeText={setDeclineOther}
+            onChangeText={v => setDeclineOther(v.slice(0, 100))}
             placeholder="补充说明"
             placeholderTextColor="#9AA3B2"
-            maxLength={100}
             multiline
           />
         )}

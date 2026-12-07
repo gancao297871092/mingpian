@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
-  Linking,
+  PermissionsAndroid,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
@@ -20,6 +22,10 @@ import Toast from 'react-native-toast-message';
 import SafeView from '@/components/SafeView';
 import EmptyState from '@/components/EmptyState';
 import { useMessageUnreadStore } from '@/store/message';
+import { useUserStore } from '@/store/user';
+import { isPushNotificationEnabled } from '@/native/JPush';
+import { openNotificationSettings } from '@/utils/permission';
+import { storageUtils } from '@/utils/storage';
 import { API } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText, SCREEN_WIDTH } from '@/utils/screenUtils';
 import type { MainTabParamList, RootStackParamList } from '@/route/map';
@@ -62,6 +68,10 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'system', label: '系统' },
 ];
 
+/** 推送引导横幅关闭冷却：点关闭后 14 天内不再出现（figma 批注 2） */
+const PUSH_BANNER_DISMISS_KEY = 'message.pushBannerDismissAt';
+const PUSH_BANNER_COOLDOWN = 14 * 24 * 60 * 60 * 1000;
+
 /** 系统消息来源图标（按 senderName/msgCode 映射颜色，figma 31：联诚助手蓝/企业认证中心绿/账号安全中心橙） */
 function sysIconOf(item: API.message.SysMessage): { bg: string; icon: number } {
   const key = `${item.senderName ?? ''}${item.msgCode ?? ''}`;
@@ -75,6 +85,7 @@ export default function MessagePage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
+  const myId = useUserStore(s => s.userInfo?.wqUser?.id);
 
   // 支持推送点击跳转指定初始子 tab（如互动通知 → interaction），后续参数变化也响应
   const route = useRoute<RouteProp<MainTabParamList, 'message'>>();
@@ -87,6 +98,61 @@ export default function MessagePage() {
   const [scrolled, setScrolled] = useState(false);
   /** 推送通知横幅（可关闭，关闭后白色容器上移，figma 31 为关闭态） */
   const [bannerVisible, setBannerVisible] = useState(false);
+
+  /**
+   * 横幅显示条件（figma 批注 2）：每次进入消息 tab 时检查，
+   * 同时满足「app 系统通知关闭」且「关闭冷却已过」才显示；系统通知已开启则隐藏
+   */
+  const checkPushBanner = useCallback(async () => {
+    const enabled = await isPushNotificationEnabled();
+    if (enabled) {
+      setBannerVisible(false);
+      return;
+    }
+    const dismissAt = storageUtils.getNumber(PUSH_BANNER_DISMISS_KEY) ?? 0;
+    setBannerVisible(Date.now() - dismissAt >= PUSH_BANNER_COOLDOWN);
+  }, []);
+
+  useEffect(() => {
+    if (isFocused) checkPushBanner();
+  }, [isFocused, checkPushBanner]);
+
+  // 从系统通知设置页返回 App 时重检（开启后横幅立即消失）
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active' && isFocused) checkPushBanner();
+    });
+    return () => sub.remove();
+  }, [isFocused, checkPushBanner]);
+
+  /** 点关闭：立刻隐藏，14 天后冷却结束才再出现 */
+  const onCloseBanner = useCallback(() => {
+    setBannerVisible(false);
+    storageUtils.set(PUSH_BANNER_DISMISS_KEY, Date.now());
+  }, []);
+
+  /**
+   * 点「去开启」（figma 批注 2：跳转 app 系统通知设置页）：
+   * Android 13+ 优先弹系统运行时权限框（还能弹时用户一键允许，允许后横幅立即消失）；
+   * 已拒绝/其他平台则跳系统通知设置页，返回 App 后由 AppState 监听重检权限
+   */
+  const onEnablePush = useCallback(async () => {
+    if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+      try {
+        const granted = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+        if (!granted) {
+          const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+          if (result === PermissionsAndroid.RESULTS.GRANTED) {
+            setBannerVisible(false);
+            return;
+          }
+        }
+      } catch {
+        // 降级走系统设置页
+      }
+    }
+    openNotificationSettings();
+  }, []);
 
   const [privateList, setPrivateList] = useState<any[]>([]);
   const [privateLoaded, setPrivateLoaded] = useState(false);
@@ -201,9 +267,16 @@ export default function MessagePage() {
   // ===== 私信 tab（figma 29）=====
   const renderPrivateItem = useCallback(
     ({ item }: { item: any }) => {
-      const name = item.cpName || item.sendUserNickname || item.sendUsername || '未知用户';
-      // 名片消息预览：新口径 msgType=2（content=名片ID）+ 历史 <custom-card> 海报格式，都归一为 [名片]
-      const lastContent = item.msgType === 2 || (item.content || '').includes('<custom-card>') ? '[名片]' : item.content || '';
+      // 私信列表展示用户昵称（优先昵称/姓名/用户名），不再优先企业名
+      const name = item.sendUserNickname || item.sendUserRealName || item.sendUsername || '未知用户';
+      // 名片消息预览：新口径 msgType=2 + 历史 <custom-card> 海报格式，都归一为 [名片]；
+      // 会话列表接口不返回 msgType 时兜底识别 content 形态 `cardId&海报url`（如 458&https://…/cards/…）
+      const content = item.content || '';
+      const isCardMsg =
+        item.msgType === 2 || content.includes('<custom-card>') || /^\d+&https?:\/\//.test(content);
+      const lastContent = isCardMsg ? '[名片]' : content;
+      // 消息摘要前缀（figma 批注 5）：最后一条是我发的且对方已读 → 摘要前加「已读 · 」
+      const peerRead = Number(item.userId) === Number(myId) && item.beMsgStatus === 1;
       return (
         <TouchableOpacity
           activeOpacity={0.7}
@@ -224,7 +297,7 @@ export default function MessagePage() {
               {name}
             </Text>
             <Text style={styles.rowDesc} numberOfLines={1}>
-              {lastContent}
+              {peerRead ? `已读 · ${lastContent}` : lastContent}
             </Text>
           </View>
           <View style={styles.rowRight}>
@@ -234,7 +307,7 @@ export default function MessagePage() {
         </TouchableOpacity>
       );
     },
-    [navigation],
+    [navigation, myId],
   );
 
   // ===== 互动 tab（figma 30）=====
@@ -262,7 +335,7 @@ export default function MessagePage() {
       },
       {
         key: 'follow',
-        title: '关注',
+        title: '新增关注',
         desc: summary?.followLastContent || '查看新增关注',
         time: summary?.followLastTime,
         unread: summary?.followUnread ?? 0,
@@ -365,12 +438,12 @@ export default function MessagePage() {
           <Text style={styles.bannerText} numberOfLines={1}>
             开启推送通知，重要消息不错过
           </Text>
-          <TouchableOpacity activeOpacity={0.85} style={styles.bannerBtn} onPress={() => Linking.openSettings()}>
+          <TouchableOpacity activeOpacity={0.85} style={styles.bannerBtn} onPress={onEnablePush}>
             <Text style={styles.bannerBtnText}>去开启</Text>
           </TouchableOpacity>
           <TouchableOpacity
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            onPress={() => setBannerVisible(false)}
+            onPress={onCloseBanner}
           >
             <AppImage source={require('@/assets/message/icon_close_blue.png')} style={styles.bannerClose} />
           </TouchableOpacity>
@@ -517,13 +590,15 @@ const styles = StyleSheet.create({
     paddingRight: scaleSizeW(10),
     backgroundColor: '#E0EAFF',
     borderRadius: scaleSizeW(24),
+    // 安卓不会因为父级 borderRadius 裁剪子视图，吉祥物左侧会盖住圆角，需裁剪出胶囊形
+    overflow: 'hidden',
   },
   bannerMascot: {
     position: 'absolute',
-    left: scaleSizeW(2),
-    top: scaleSizeH(6),
+    left: 0,
+    top: scaleSizeH(12),
     width: scaleSizeW(62),
-    height: scaleSizeH(36),
+    height: scaleSizeW(36),
   },
   bannerText: {
     flex: 1,

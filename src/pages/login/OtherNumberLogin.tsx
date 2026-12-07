@@ -118,6 +118,11 @@ export default function OtherNumberLogin({ navigation }: Props) {
       AppAlert.alert('提示', '请输入验证码');
       return;
     }
+    // 尚未点「获取验证码」（无服务端下发的 authCode）时不应直接调登录接口
+    if (!authCode) {
+      AppAlert.alert('提示', '请先获取验证码');
+      return;
+    }
     setLoading(true);
     try {
       const res = await API.auth.login({ phone, authCode, code });

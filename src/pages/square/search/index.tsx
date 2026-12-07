@@ -14,7 +14,8 @@ import {
 import { FlashList } from '@shopify/flash-list';
 import AppImage from '@/components/AppImage';
 import LinearGradient from 'react-native-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Svg, { Path } from 'react-native-svg';
 import SafeView from '@/components/SafeView';
@@ -236,6 +237,7 @@ function UserSeparator() {
 
 export default function SearchPage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const route = useRoute<RouteProp<RootStackParamList, 'search'>>();
   const token = useUserStore(s => s.token);
   const [keyword, setKeyword] = useState('');
   // 是否已执行搜索：搜索前筛选置灰、展示历史/热门；搜索后展示结果区与筛选下拉
@@ -336,6 +338,15 @@ export default function SearchPage() {
     },
     [history, persistHistory, searched, runSearch],
   );
+
+  // 外部带关键词进入（如动态详情点话题）：进页面直接按该关键词搜索一次
+  const didInitSearchRef = useRef(false);
+  useEffect(() => {
+    if (didInitSearchRef.current) return;
+    didInitSearchRef.current = true;
+    const kw = route.params?.initialKeyword;
+    if (kw) doSearch(kw);
+  }, [doSearch, route.params]);
 
   const onLoadMore = useCallback(() => {
     if (!loading && loaded && pageInfo.page < pageInfo.pages) runSearch(pageInfo.page + 1);
@@ -827,7 +838,8 @@ const styles = StyleSheet.create({
   },
   searchBar: {
     flex: 1,
-    height: scaleSizeH(44),
+    // 不写死高度：系统字体放大时（如 iPhone 12 开了大字体）搜索框随文字撑高，避免文字贴边/裁切
+    minHeight: scaleSizeH(44),
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#F5F5F5',
@@ -1155,7 +1167,8 @@ const styles = StyleSheet.create({
   },
   followBtn: {
     minWidth: scaleSizeW(64),
-    height: scaleSizeH(28),
+    // 不写死高度：系统字体放大时按钮随文字撑高
+    minHeight: scaleSizeH(28),
     borderRadius: scaleSizeW(90),
     borderWidth: 1,
     borderColor: BLUE,
@@ -1168,7 +1181,7 @@ const styles = StyleSheet.create({
   },
   followBtnText: {
     fontSize: setSpText(12),
-    lineHeight: setSpText(12),
+    // 不写死 lineHeight：等于字号的行高在系统字体放大时会裁切文字
     color: BLUE,
   },
   followBtnTextDone: {

@@ -12,7 +12,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import AppImage from '@/components/AppImage';
-import Toast from 'react-native-toast-message';
 import Svg, { Path } from 'react-native-svg';
 import Reanimated, {
   Extrapolation,
@@ -27,6 +26,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
 import { API } from '@/api';
+import { storageUtils } from '@/utils/storage';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import type { TabHandle } from '../tabs/common';
@@ -65,6 +65,7 @@ export default function CompanyPage() {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const cpId = route.params.id;
+  const routeUserId = route.params.userId;
 
   const [data, setData] = useState<any>(null);
   const [groups, setGroups] = useState<any[]>([]);
@@ -413,7 +414,16 @@ export default function CompanyPage() {
   const browseCount = data?.countBrowse ?? data?.viewCount ?? 0;
   const intro = (data?.desTxt || (data?.des || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()) ?? '';
 
-  const todo = () => Toast.show({ type: 'info', text1: '功能开发中' });
+  /** 发私信目标：优先路由参数 userId（来源列表已知企业联系人），否则取企业详情接口返回的企业主账号 */
+  const targetUserId = Number(routeUserId ?? data?.userId) || 0;
+  const onSendMessage = () => {
+    if (!storageUtils.getString('token')) {
+      navigation.navigate('login');
+      return;
+    }
+    if (!targetUserId) return;
+    navigation.navigate('messageDetail', { userId: targetUserId });
+  };
 
   const [bannerPage, setBannerPage] = useState(0);
 
@@ -553,7 +563,7 @@ export default function CompanyPage() {
                     >
                       <Text style={styles.siteBtnText}>企业官网</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity activeOpacity={0.8} style={styles.chatBtn} onPress={todo}>
+                    <TouchableOpacity activeOpacity={0.8} style={styles.chatBtn} onPress={onSendMessage}>
                       <ChatBubbleIcon size={18} color="#000000" />
                       <Text style={styles.chatBtnText}>发私信</Text>
                     </TouchableOpacity>
@@ -901,7 +911,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.12,
     shadowRadius: 20,
     shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
+    // Android 半透明圆按钮上 elevation 阴影会透出并渲染成八角形，去掉平台阴影（shadow* 仅 iOS 生效）
+    elevation: 0,
   },
   backCircleOnSticky: {
     backgroundColor: 'transparent',
