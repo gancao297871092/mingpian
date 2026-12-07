@@ -33,6 +33,9 @@ export interface WebsiteTab {
   content?: any;
 }
 
+/** 「最新动态」tab 开关：当前下线隐藏（相关代码保留未删），需要还原时改为 true，免费版/升级版官网同时生效 */
+export const SHOW_DYNAMICS_TAB: boolean = false;
+
 /** 企业官网详情（/company/main，对齐小程序 freeView/feeView getDetails） */
 export function useCompanyMain(cpId: number | string) {
   const [data, setData] = useState<any>(null);

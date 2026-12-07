@@ -165,6 +165,7 @@ export default function CompanyGallery({ main, groups, groupsLoaded, onHeight }:
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.groupImages}
+              nestedScrollEnabled
             >
               {(g.images || []).map((img: any, ii: number) => (
                 <View key={img.imageId ?? ii}>
@@ -183,7 +184,10 @@ export default function CompanyGallery({ main, groups, groupsLoaded, onHeight }:
           )}
         </View>
       ))}
-      {groupsLoaded && !groups.length && <EmptyState variant="content" title="暂无档案" />}
+      {/* 缺省图：核验条/主体信息/图片组全无可展示内容时才显示（数组里有固定模块不代表没内容） */}
+      {groupsLoaded && !showVerifyBar && bizRows.length === 0 && imageGroups.length === 0 && (
+        <EmptyState variant="content" title="暂无档案" />
+      )}
     </View>
   );
 }

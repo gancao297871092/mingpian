@@ -4,6 +4,7 @@ import {
   Animated,
   Linking,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -464,7 +465,7 @@ export default function UnjoinedCompanyInfo() {
     });
   }, []);
 
-  /** 到这里去：调起系统地图（坐标来自企业详情 lat/lng） */
+  /** 到这里去：调起系统地图（坐标来自企业详情 lat/lng）；括号标注名不做 URL 编码（高德不解码会显示原始编码串） */
   const onNavigate = useCallback(() => {
     const lat = Number(detail?.raw?.lat ?? detail?.raw?.latitude);
     const lng = Number(detail?.raw?.lng ?? detail?.raw?.longitude);
@@ -476,7 +477,12 @@ export default function UnjoinedCompanyInfo() {
       Toast.show({ type: 'error', text1: '暂无该企业坐标信息' });
       return;
     }
-    Linking.openURL(`geo:${lat},${lng}?q=${lat},${lng}(${encodeURIComponent(detail.companyName || '企业')})`).catch(() => {
+    const label = detail.companyName || '企业';
+    const url =
+      Platform.OS === 'ios'
+        ? `maps://?q=${encodeURIComponent(label)}&ll=${lat},${lng}`
+        : `geo:${lat},${lng}?q=${lat},${lng}(${label})`;
+    Linking.openURL(url).catch(() => {
       Toast.show({ type: 'error', text1: '无法打开地图' });
     });
   }, [detail]);

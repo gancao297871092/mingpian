@@ -156,18 +156,21 @@ function LocationIcon() {
   return <SearchLocationIcon size={14} />;
 }
 
-/** 企核·实地核查（authTypeList 含 LOCATION，渐变金底，对齐设计稿） */
+/** 企核·实地核查（authTypeList 含 LOCATION，渐变金底，对齐设计稿）；渐变做绝对填充背景，布局走普通 View（LinearGradient 直接布局子元素会少算宽度，末字被裁） */
 function LocationAuthChip() {
   return (
-    <LinearGradient
-      colors={['#FEF4E9', '#FFE4C1']}
-      start={{ x: 0, y: 0.5 }}
-      end={{ x: 1, y: 0.5 }}
-      style={styles.locationChip}
-    >
+    <View style={styles.locationChip}>
+      <LinearGradient
+        colors={['#FEF4E9', '#FFE4C1']}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={styles.locationChipBg}
+      />
       <LocationAuthIcon size={10} />
-      <Text style={styles.locationChipText}>企核·实地核查</Text>
-    </LinearGradient>
+      <Text style={styles.locationChipText} numberOfLines={1}>
+        企核·实地核查
+      </Text>
+    </View>
   );
 }
 
@@ -1181,8 +1184,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: scaleSizeW(3),
     borderRadius: scaleSizeW(5),
+    overflow: 'hidden',
     paddingHorizontal: scaleSizeW(5),
     paddingVertical: scaleSizeH(2),
+  },
+  locationChipBg: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: scaleSizeW(5),
   },
   locationChipText: {
     fontSize: setSpText(10),

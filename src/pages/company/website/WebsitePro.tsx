@@ -45,6 +45,7 @@ import {
   NavPill,
   openNavigation,
   SectionLabel,
+  SHOW_DYNAMICS_TAB,
   stripHtml,
   useCompanyMain,
   websiteCard,
@@ -215,7 +216,8 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
     return [
       ...flattenTree(data.treeVOList),
       ...(data.moduleList || []).map((o: any) => ({ id: o.id, name: o.mdName, content: o.content })),
-      { id: -1, name: '最新动态' },
+      // 「最新动态」tab 已隐藏（common.tsx 中 SHOW_DYNAMICS_TAB 置 true 即还原）
+      ...(SHOW_DYNAMICS_TAB ? [{ id: -1, name: '最新动态' }] : []),
     ];
   }, [data]);
 
