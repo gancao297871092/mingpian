@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +13,7 @@ import Toast from 'react-native-toast-message';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import SafeView from '@/components/SafeView';
+import { KAV_BEHAVIOR } from '@/utils/keyboard';
 import ImageUploader from '@/components/ImageUploader';
 import { API } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
@@ -69,7 +71,8 @@ export default function CompanyErrorCorrection() {
 
   return (
     <SafeView backgroundColor="#F6F7FB">
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView style={styles.flex} behavior={KAV_BEHAVIOR}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {/* 上传图片（公用 ImageUploader，OSS 直传，4 列九宫格，对齐小程序 UploadImages） */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>上传图片</Text>
@@ -131,12 +134,16 @@ export default function CompanyErrorCorrection() {
             <Text style={styles.submitText}>提交</Text>
           )}
         </TouchableOpacity>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeView>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   content: {
     padding: scaleSizeW(16),
     paddingBottom: scaleSizeH(60),

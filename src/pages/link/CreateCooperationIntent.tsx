@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -12,6 +13,7 @@ import { AppTextInput as TextInput } from '@/components/AppTextInput';
 import AppImage from '@/components/AppImage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
+import { KAV_BEHAVIOR } from '@/utils/keyboard';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { ChevronRightIcon, FeedDocIcon, FeedRemoveIcon, VerifiedBadgeIcon } from './icons';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -279,11 +281,12 @@ export default function CreateCooperationIntent() {
 
   return (
     <SafeView backgroundColor="#F6F7FB">
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.content}
-      >
+      <KeyboardAvoidingView style={styles.flex} behavior={KAV_BEHAVIOR}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+        >
         {/* 合作说明 */}
         <Text style={styles.label}>合作说明</Text>
         <View style={styles.descCard}>
@@ -434,6 +437,7 @@ export default function CreateCooperationIntent() {
           <Text style={styles.submitBtnText}>{existingIntent ? '保存合作意向书' : '创建合作意向书'}</Text>
         </TouchableOpacity>
       </View>
+      </KeyboardAvoidingView>
       {/* 选择名片/能力卡弹层 */}
       <PickerSheet
         kind="card"
@@ -470,6 +474,9 @@ export default function CreateCooperationIntent() {
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   content: {
     paddingHorizontal: scaleSizeW(16),
     paddingTop: scaleSizeH(30),

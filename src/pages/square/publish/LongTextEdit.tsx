@@ -21,6 +21,7 @@ import ImagePicker from 'react-native-image-crop-picker';
 import SafeView from '@/components/SafeView';
 import { NEED_MANUAL_KEYBOARD } from '@/utils/keyboard';
 import { setEditorResult } from '@/utils/editorBridge';
+import { htmlToPlainLen, htmlToPlainText } from '@/utils/htmlText';
 import { TOPIC_LIMIT, hasOverlongTopic, tipTopicOverLimit } from './topicLimit';
 import { uploadToOss } from '@/utils/ossUpload';
 import { scaleSizeH, scaleSizeW } from '@/utils/screenUtils';
@@ -102,18 +103,6 @@ const SIZE_STOPS: { label: string; value: string | false }[] = [
 ];
 
 const TEXT_COLORS = ['#000000', '#6B7280', '#EF4444', '#F2722C', '#2962D4', '#36BE69', '#7C3AED', '#92400E'];
-
-function htmlToPlainLength(html: string): number {
-  return [...html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()].length;
-}
-
-/** 富文本 → 纯文本（段落/换行转为 \n，话题在边界处断开，与 Quill getText 口径一致） */
-function htmlToPlainText(html: string): string {
-  return html
-    .replace(/<\/p>|<br[^>]*>/g, '\n')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/g, ' ');
-}
 
 function ImageIcon({ color = TEXT_MAIN }: { color?: string }) {
   return (
@@ -304,7 +293,7 @@ function HeaderDone({ onPress }: { onPress: () => void }) {
 export default function LongTextEdit({ route, navigation }: Props) {
   const { initialHtml, insertOnMount, simple, hideTopic, title = '编辑正文' } = route.params || {};
   const quillRef = useRef<QuillEditor>(null!);
-  const [plainLen, setPlainLen] = useState(() => htmlToPlainLength(initialHtml || ''));
+  const [plainLen, setPlainLen] = useState(() => htmlToPlainLen(initialHtml || ''));
   const [panelOpen, setPanelOpen] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [fmt, setFmt] = useState<FormatState>(DEFAULT_FORMAT);
@@ -678,7 +667,7 @@ export default function LongTextEdit({ route, navigation }: Props) {
             initialHtml={initialHtml || '<p><br></p>'}
             onHtmlChange={(data) => {
               const html = data.html || '';
-              setPlainLen(htmlToPlainLength(html));
+              setPlainLen(htmlToPlainLen(html));
               // 话题超长提示：WebView 侧已实时截断，这里捕获截断前瞬时带上的超长话题
               if (hasOverlongTopic(htmlToPlainText(html))) tipTopicOverLimit();
               refreshHistory();

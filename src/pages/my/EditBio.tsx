@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { KeyboardAvoidingView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { AppTextInput as TextInput } from '@/components/AppTextInput';
 import Toast from 'react-native-toast-message';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import SafeView from '@/components/SafeView';
+import { KAV_BEHAVIOR } from '@/utils/keyboard';
 import { API } from '@/api';
 import { useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
@@ -51,26 +52,31 @@ export default function EditBio() {
 
   return (
     <SafeView backgroundColor="#F6F7FB">
-      <View style={styles.inputCard}>
-        <TextInput
-          style={styles.input}
-          value={value}
-          onChangeText={v => setValue(v.slice(0, MAX_LEN))}
-          multiline
-          autoFocus
-          textAlignVertical="top"
-          placeholder="点击填写兴趣爱好、生活方式等个人简介"
-          placeholderTextColor="#999999"
-        />
-        <Text style={styles.counter}>
-          {value.length}/{MAX_LEN}
-        </Text>
-      </View>
+      <KeyboardAvoidingView style={styles.flex} behavior={KAV_BEHAVIOR}>
+        <View style={styles.inputCard}>
+          <TextInput
+            style={styles.input}
+            value={value}
+            onChangeText={v => setValue(v.slice(0, MAX_LEN))}
+            multiline
+            autoFocus
+            textAlignVertical="top"
+            placeholder="点击填写兴趣爱好、生活方式等个人简介"
+            placeholderTextColor="#999999"
+          />
+          <Text style={styles.counter}>
+            {value.length}/{MAX_LEN}
+          </Text>
+        </View>
+      </KeyboardAvoidingView>
     </SafeView>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   inputCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: scaleSizeW(10),

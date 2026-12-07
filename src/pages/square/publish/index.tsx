@@ -28,6 +28,7 @@ import ImagePicker from 'react-native-image-crop-picker';
 import { API } from '@/api';
 import { ensureInteractVerified } from '@/utils/interactGuard';
 import { extractMediaSrcs, isLongFormBbs, normalizeNewlines } from '@/utils/bbsContent';
+import { htmlToPlainText } from '@/utils/htmlText';
 import SafeView from '@/components/SafeView';
 import { KAV_BEHAVIOR } from '@/utils/keyboard';
 import AppBottomSheet from '@/components/AppBottomSheet';
@@ -74,8 +75,13 @@ function animateLayout() {
   });
 }
 
+/**
+ * 富文本 → 纯文本（trim 后）。
+ * 与后端字数校验口径一致：段落/换行边界各计 1 字符（插图片会把正文拆成多段，
+ * 只剥标签会少算导致后端判超），实体解码。统计与编辑器计数器共用同一转换。
+ */
 function htmlToPlain(html: string): string {
-  return html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+  return htmlToPlainText(html).trim();
 }
 
 /** HTML 是否有实际内容（含图片/视频等媒体，不仅看纯文本） */
@@ -674,13 +680,20 @@ export default function Publish() {
   };
 
   const confirmReprint = () => {
-    // 批注 #10：选了转载必填转载来源
+    Keyboard.dismiss();
+    // 批注 #10：选了转载必填转载来源（校验只在「完成/键盘提交」触发，返回不做校验）
     if (!reprintDraft.trim()) {
       Toast.show({ type: 'info', text1: '请输入转载来源' });
       return;
     }
     setReprintSource(reprintDraft.trim());
     setDeclareOption('reprint');
+    reprintRef.current?.dismiss();
+  };
+
+  /** 转载来源「返回」= 取消：收起键盘直接关闭，不校验也不应用输入（草稿下次打开时重置为已保存来源） */
+  const cancelReprint = () => {
+    Keyboard.dismiss();
     reprintRef.current?.dismiss();
   };
 
@@ -1204,12 +1217,13 @@ export default function Publish() {
     <AppBottomSheet
       ref={reprintRef}
       onClose={() => {
-        // 确认/返回/下滑关闭都回到声明弹窗
+        // 完成/返回/下滑/点背景，任意路径关闭都收起键盘，并回到声明弹窗
+        Keyboard.dismiss();
         declareRef.current?.present();
       }}
     >
       <View style={styles.reprintHeader}>
-        <TouchableOpacity style={styles.reprintBack} hitSlop={8} onPress={confirmReprint}>
+        <TouchableOpacity style={styles.reprintBack} hitSlop={8} onPress={cancelReprint}>
           <Image source={ICONS.back} style={styles.icon25} />
         </TouchableOpacity>
         <Text style={styles.reprintTitle}>转载来源</Text>

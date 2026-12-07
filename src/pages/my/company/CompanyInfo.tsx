@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { AppTextInput as TextInput } from '@/components/AppTextInput';
 import { AppAlert } from '@/components/AppAlert';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -8,10 +8,12 @@ import AppImage from '@/components/AppImage';
 import ImagePicker from 'react-native-image-crop-picker';
 import Toast from 'react-native-toast-message';
 import SafeView from '@/components/SafeView';
+import { KAV_BEHAVIOR } from '@/utils/keyboard';
 import ImageUploader from '@/components/ImageUploader';
 import LongHtmlView from '@/components/LongHtmlView';
 import { API } from '@/api';
 import { getEditorResult } from '@/utils/editorBridge';
+import { htmlToPlainText } from '@/utils/htmlText';
 import { scaleSizeH, scaleSizeW, setSpText, SCREEN_WIDTH } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import { CONTACT_MAX } from '@/data/company';
@@ -50,7 +52,8 @@ async function pickCropUpload(): Promise<string | null> {
 }
 
 function stripHtml(html: string): string {
-  return (html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+  // 与后端字数校验口径一致：段落/换行边界各计 1 字符（与富文本编辑器计数器同口径）
+  return htmlToPlainText(html || '').trim();
 }
 
 /** 企业简介纯文本上限（与富文本编辑器 LONG_BODY_LIMIT 同口径：去标签后按码点计数） */
@@ -566,7 +569,8 @@ export default function CompanyInfo() {
 
   return (
     <SafeView backgroundColor="#F6F7FB">
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView style={styles.flex} behavior={KAV_BEHAVIOR}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.pageTitle}>企业信息维护</Text>
         <Text style={styles.pageSub}>自定义展示企业介绍</Text>
         <View style={styles.tabBar}>
@@ -605,11 +609,15 @@ export default function CompanyInfo() {
           <Text style={styles.footerBtnText}>{tab === '企业信息' ? '保存信息' : '预览主页'}</Text>
         </TouchableOpacity>
       </View>
+      </KeyboardAvoidingView>
     </SafeView>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   content: {
     padding: scaleSizeW(16),
     paddingBottom: scaleSizeH(40),

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
+  KeyboardAvoidingView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -13,6 +14,7 @@ import AgreementSheet from '@/components/AgreementSheet';
 import { useAgreementReturn } from './useAgreementReturn';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { API } from '@/api';
+import { KAV_BEHAVIOR } from '@/utils/keyboard';
 import { CheckIcon } from '@/assets/login/icons';
 import Toast from 'react-native-toast-message';
 import { useTheme } from '@/theme';
@@ -164,8 +166,9 @@ export default function OtherNumberLogin({ navigation }: Props) {
 
   return (
     <>
-      <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
-        <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <KeyboardAvoidingView style={styles.container} behavior={KAV_BEHAVIOR}>
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+          <View style={[styles.container, { backgroundColor: theme.background }]}>
         <View style={styles.header}>
         <Text style={styles.title}>其他号码登录</Text>
         <Text style={styles.subtitle}>未注册的手机号登录成功后将自动注册</Text>
@@ -251,6 +254,7 @@ export default function OtherNumberLogin({ navigation }: Props) {
         </View>
         </View>
         </TouchableWithoutFeedback>
+      </KeyboardAvoidingView>
       <AgreementSheet
         visible={agreeVisible}
         onClose={() => setAgreeVisible(false)}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Image,
   Keyboard,
   Pressable,
@@ -10,6 +11,8 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import AppImage from '@/components/AppImage';
@@ -49,6 +52,11 @@ const USER_PAGE_SIZE = 20;
 const BBS_STRIP_WIDTH = scaleSizeW(194);
 const BBS_STRIP_IMG_H = scaleSizeH(237);
 const BBS_STRIP_CARD_H = scaleSizeH(237 + 98);
+/** 横滑条卡片间距（bbsRow gap；自然末端偏移计算需同步） */
+const BBS_ROW_GAP = scaleSizeW(10);
+/** 横滑条末端「继续划查看全部动态」交互：提示宽 56，拖过自然末端 40 松手即跳动态分类 */
+const BBS_END_HINT_W = scaleSizeW(56);
+const BBS_END_TRIGGER = scaleSizeW(40);
 
 type PanelState = { type: 'region' } | { type: 'tree'; tab: number } | null;
 
@@ -88,7 +96,7 @@ interface UserItem {
   isFollow: boolean;
 }
 
-function ChevronDown({ up }: { up?: boolean }) {
+function ChevronDown({ up, color = '#6C6C6C' }: { up?: boolean; color?: string }) {
   return (
     <Svg
       width={scaleSizeW(10)}
@@ -96,7 +104,7 @@ function ChevronDown({ up }: { up?: boolean }) {
       viewBox="0 0 10 6"
       style={up ? styles.chevronUp : undefined}
     >
-      <Path d="M1 1L5 5L9 1" stroke="#6C6C6C" strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" />
+      <Path d="M1 1L5 5L9 1" stroke={color} strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );
 }
@@ -405,6 +413,76 @@ export default function SearchPage() {
       .catch(() => {});
   }, []);
 
+  /** 切到「动态」分类（继承当前关键词与筛选条件；「查看更多」与横滑末端继续划共用） */
+  const goBbsCategory = useCallback(() => {
+    setTreeValue(prev => ({ ...prev, category: '动态' }));
+  }, []);
+
+  /** 相关动态横滑条：滑到末端后继续划 → 越过阈值松手即交互式跳转到动态分类结果 */
+  const bbsStripRef = useRef<ScrollView>(null);
+  const stripJumpedRef = useRef(false);
+  /** 拖过自然末端的距离（驱动末端提示的透明度/缩放；不走 setState 避免拖动中重渲染） */
+  const stripOver = useRef(new Animated.Value(0)).current;
+  // 跳到动态分类后横滑区卸载；切回综合时重置，允许再次触发
+  useEffect(() => {
+    if (searchType === 'all') stripJumpedRef.current = false;
+  }, [searchType]);
+
+  /** 自然最大偏移：不含末端提示（提示平时藏在屏外，继续划才显露；内容不足一屏时 <=0 不启用触发） */
+  const stripNaturalMax = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentSize, layoutMeasurement } = e.nativeEvent;
+    return contentSize.width - layoutMeasurement.width - (BBS_END_HINT_W + BBS_ROW_GAP);
+  }, []);
+
+  const onStripScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const natural = stripNaturalMax(e);
+      stripOver.setValue(natural > 0 ? Math.max(0, e.nativeEvent.contentOffset.x - natural) : 0);
+    },
+    [stripNaturalMax, stripOver],
+  );
+
+  const onStripDragEnd = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const natural = stripNaturalMax(e);
+      if (natural <= 0) return;
+      const over = e.nativeEvent.contentOffset.x - natural;
+      if (over >= BBS_END_TRIGGER) {
+        if (stripJumpedRef.current) return;
+        stripJumpedRef.current = true;
+        goBbsCategory();
+        return;
+      }
+      // 未达触发阈值：静止松手直接弹回末端；带惯性滑行交给 onMomentumScrollEnd 收口
+      if (over > 0 && Math.abs(e.nativeEvent.velocity?.x ?? 0) < 0.3) {
+        bbsStripRef.current?.scrollTo({ x: natural, animated: true });
+      }
+    },
+    [stripNaturalMax, goBbsCategory],
+  );
+
+  const onStripMomentumEnd = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (stripJumpedRef.current) return;
+      const natural = stripNaturalMax(e);
+      if (natural > 0 && e.nativeEvent.contentOffset.x > natural) {
+        bbsStripRef.current?.scrollTo({ x: natural, animated: true });
+      }
+    },
+    [stripNaturalMax],
+  );
+
+  const stripHintOpacity = stripOver.interpolate({
+    inputRange: [0, BBS_END_TRIGGER],
+    outputRange: [0.2, 1],
+    extrapolate: 'clamp',
+  });
+  const stripHintScale = stripOver.interpolate({
+    inputRange: [0, BBS_END_TRIGGER],
+    outputRange: [0.85, 1],
+    extrapolate: 'clamp',
+  });
+
   const filterTabs: { key: string; label: string; active: boolean; onPress: () => void }[] = [
     {
       key: 'region',
@@ -445,7 +523,7 @@ export default function SearchPage() {
     </TouchableOpacity>
   );
 
-  /** 综合结果：相关动态横滑区（查看更多 → 切到动态分类） */
+  /** 综合结果：相关动态横滑区（查看更多 / 滑到末端继续划 → 切到动态分类） */
   const bbsSection =
     searchType === 'all' && bbsItems.length > 0 ? (
       <View style={styles.bbsSection}>
@@ -454,13 +532,22 @@ export default function SearchPage() {
           <TouchableOpacity
             activeOpacity={0.7}
             style={styles.moreBtn}
-            onPress={() => setTreeValue(prev => ({ ...prev, category: '动态' }))}
+            onPress={goBbsCategory}
           >
             <Text style={styles.moreText}>查看更多</Text>
             <Text style={styles.moreChevron}>›</Text>
           </TouchableOpacity>
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bbsRow}>
+        <ScrollView
+          ref={bbsStripRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.bbsRow}
+          scrollEventThrottle={16}
+          onScroll={onStripScroll}
+          onScrollEndDrag={onStripDragEnd}
+          onMomentumScrollEnd={onStripMomentumEnd}
+        >
           {bbsItems.map(item => (
             <View key={item.id} style={styles.bbsCardWrap}>
               <WaterfallCard
@@ -472,6 +559,22 @@ export default function SearchPage() {
               />
             </View>
           ))}
+          {/* 末端交互提示：继续划随拖动显露，松手超阈值跳动态分类；也可直接点按（内容不足一屏时的兜底入口） */}
+          <Animated.View
+            style={[
+              styles.bbsEndHint,
+              { opacity: stripHintOpacity, transform: [{ scale: stripHintScale }] },
+            ]}
+          >
+            <TouchableOpacity activeOpacity={0.7} style={styles.bbsEndTouch} onPress={goBbsCategory}>
+              <View style={styles.bbsEndCircle}>
+                <View style={styles.chevronRight}>
+                  <ChevronDown color={BLUE} />
+                </View>
+              </View>
+              <Text style={styles.bbsEndText}>查看全部</Text>
+            </TouchableOpacity>
+          </Animated.View>
         </ScrollView>
       </View>
     ) : null;
@@ -1131,10 +1234,41 @@ const styles = StyleSheet.create({
   bbsRow: {
     paddingHorizontal: scaleSizeW(14),
     paddingTop: scaleSizeH(12),
-    gap: scaleSizeW(10),
+    gap: BBS_ROW_GAP,
   },
   bbsCardWrap: {
     width: BBS_STRIP_WIDTH,
+  },
+  /** 横滑条末端「继续划查看全部」提示：与卡片同高垂直居中，平时藏在屏外 */
+  bbsEndHint: {
+    width: BBS_END_HINT_W,
+    height: BBS_STRIP_CARD_H,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bbsEndTouch: {
+    alignItems: 'center',
+    gap: scaleSizeH(8),
+  },
+  bbsEndCircle: {
+    width: scaleSizeW(40),
+    height: scaleSizeW(40),
+    borderRadius: scaleSizeW(20),
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  chevronRight: {
+    transform: [{ rotate: '-90deg' }],
+  },
+  bbsEndText: {
+    fontSize: setSpText(11),
+    color: TEXT_SUB,
   },
   userRow: {
     flexDirection: 'row',

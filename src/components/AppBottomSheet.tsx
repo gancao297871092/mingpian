@@ -1,5 +1,5 @@
 import React, { forwardRef, useCallback, useMemo } from 'react';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import {
   BottomSheetBackdrop,
   BottomSheetModal,
@@ -94,7 +94,15 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
       backgroundStyle={[styles.background, { backgroundColor }]}
       keyboardBehavior={keyboardBehavior}
       keyboardBlurBehavior={keyboardBlurBehavior}
-      android_keyboardInputMode="adjustResize"
+      // Android 15+（API≥35）强制 edge-to-edge，窗口 adjustResize 不再生效，弹层
+      // 会被键盘遮挡；gorhom v5 在 adjustResize 下会关闭自身的 JS 键盘顶起逻辑。
+      // 这里改用 adjustPan 重新启用 JS 顶起（RN Keyboard 事件走 WindowInsets.ime，
+      // 新系统仍正常上报）；老系统维持原生 resize 顶起，行为不变。
+      android_keyboardInputMode={
+        Platform.OS === 'android' && Platform.Version >= 35
+          ? 'adjustPan'
+          : 'adjustResize'
+      }
       onChange={onChange}
       onAnimate={onAnimate}
       animationConfigs={animationConfigs}
