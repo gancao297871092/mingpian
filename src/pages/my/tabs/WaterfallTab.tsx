@@ -221,8 +221,9 @@ export default forwardRef<TabHandle, Props>(function WaterfallTab({ tab, myId, t
       masonry
       numColumns={2}
       ListHeaderComponent={
-        // 「我的-发布」顶部私密动态入口（figma 64：锁图标 + 数量 + 箭头，点击进私密动态页）
-        tab === 'post' && !targetUserId && privateCount != null ? (
+        // 「我的-发布」顶部私密动态入口（figma 64：锁图标 + 数量 + 箭头，点击进私密动态页）；
+        // 数量为 0 时不展示该入口
+        tab === 'post' && !targetUserId && privateCount != null && privateCount > 0 ? (
           <TouchableOpacity
             activeOpacity={0.7}
             style={tabStyles.privateEntry}

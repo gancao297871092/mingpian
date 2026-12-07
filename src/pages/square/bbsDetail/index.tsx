@@ -70,6 +70,10 @@ import { goUserHome } from '@/route/navigationRef';
 
 const BLUE = '#2962D4';
 const LIKE_RED = '#FE2B55';
+
+/** 微信分享卡片缩略图源站：CDN（static.cqwqjl.com）不转发 x-oss-process，必须换 OSS 源站处理才生效 */
+const OSS_ORIGIN = 'https://sdfaaf.oss-cn-hangzhou.aliyuncs.com';
+const toOssOrigin = (u: string) => u.replace(/^https:\/\/static\.cqwqjl\.com/, OSS_ORIGIN);
 /** 未登录 / 无头像时的默认占位头像 */
 const DEFAULT_AVATAR = require('@/assets/ming/default-avatar.png');
 
@@ -968,6 +972,39 @@ export default function BbsDetail() {
   /** 动态 H5 分享链接（company.lccxin.com?id=动态 id，id 取详情数据） */
   const bbsShareUrl = `https://company.lccxin.com/?id=${detail?.id ?? route.params.id}`;
 
+  /**
+   * 微信分享卡片缩略图：native-wechat 下载后原样 setThumbData 未压缩，超过 32KB 微信会丢弃显示默认链接图标。
+   * 动态封面图换 OSS 源站裁 96px jpg；视频动态取视频快照。
+   */
+  const shareThumbUrl = useMemo(() => {
+    if (detail?.images?.[0]) {
+      return `${toOssOrigin(detail.images[0].split('?x-oss-process=')[0])}?x-oss-process=image/resize,w_96/format,jpg/quality,q_70`;
+    }
+    if (detail?.isVideo && detail.videoUrl) {
+      return `${toOssOrigin(detail.videoUrl)}?x-oss-process=video/snapshot,t_0,f_jpg,w_96,h_96,m_fast`;
+    }
+    return undefined;
+  }, [detail?.images, detail?.isVideo, detail?.videoUrl]);
+
+  /** 微信网页分享统一入口：带缩略图；封面下载失败等场景退化为无封面再试一次，保证分享可用 */
+  const doShareWebpage = useCallback(
+    async (base: { title: string; description: string; scene: number; webpageUrl: string }) => {
+      try {
+        await shareWebpage({ ...base, coverUrl: shareThumbUrl });
+        Toast.show({ type: 'success', text1: '已分享' });
+      } catch (e) {
+        try {
+          await shareWebpage(base);
+          Toast.show({ type: 'success', text1: '已分享' });
+        } catch (err) {
+          console.log('[wechatShare] shareWebpage failed:', e, 'fallback:', err);
+          Toast.show({ type: 'error', text1: '分享失败' });
+        }
+      }
+    },
+    [shareThumbUrl],
+  );
+
   const onCommentAction = useCallback(
     (action: CommentAction) => {
       if (actionVariant === 'manage') {
@@ -1028,23 +1065,17 @@ export default function BbsDetail() {
             Toast.show({ type: 'error', text1: '微信不可用' });
             return;
           }
-          const base = {
+          await doShareWebpage({
             title: '评论分享',
             description: selectedComment.content ? selectedComment.content.slice(0, 60) : '查看这条评论',
             scene: 0,
             webpageUrl: bbsShareUrl,
-          };
-          try {
-            await shareWebpage(base);
-            Toast.show({ type: 'success', text1: '已分享' });
-          } catch {
-            Toast.show({ type: 'error', text1: '分享失败' });
-          }
+          });
         })();
       }
       actionSheetRef.current?.dismiss();
     },
-    [actionVariant, isBbsAuthor, detail?.isLifeTop, selectedComment, onToggleTop, onDeleteComment, navigation, route.params.id, requireLogin, bbsShareUrl],
+    [actionVariant, isBbsAuthor, detail?.isLifeTop, selectedComment, onToggleTop, onDeleteComment, navigation, route.params.id, requireLogin, bbsShareUrl, doShareWebpage],
   );
 
   const onActionSheetClose = useCallback(() => {
@@ -1176,36 +1207,14 @@ export default function BbsDetail() {
         Toast.show({ type: 'error', text1: '微信不可用' });
         return;
       }
-      const base = {
+      await doShareWebpage({
         title: detail?.title || '动态分享',
         description: detail?.content ? detail.content.slice(0, 60) : '查看这条动态',
         scene,
         webpageUrl: bbsShareUrl,
-      };
-      // 微信卡片缩略图：native-wechat 下载后原样 setThumbData 未压缩，超过 32KB 微信会丢弃显示默认链接图标。
-      // 实测静态资源 CDN 域名（static.cqwqjl.com）不转发 x-oss-process，必须换成 OSS 源站域名处理才生效。
-      const OSS_ORIGIN = 'https://sdfaaf.oss-cn-hangzhou.aliyuncs.com';
-      const toOssOrigin = (u: string) => u.replace(/^https:\/\/static\.cqwqjl\.com/, OSS_ORIGIN);
-      const coverUrl = detail?.images?.[0]
-        ? `${toOssOrigin(detail.images[0].split('?x-oss-process=')[0])}?x-oss-process=image/resize,w_96/format,jpg/quality,q_70`
-        : detail?.isVideo && detail.videoUrl
-          ? `${toOssOrigin(detail.videoUrl)}?x-oss-process=video/snapshot,t_0,f_jpg,w_96,h_96,m_fast`
-          : undefined;
-      try {
-        await shareWebpage({ ...base, coverUrl });
-        Toast.show({ type: 'success', text1: '已分享' });
-      } catch (e) {
-        // 封面下载失败等场景：退化为无封面再试一次，保证分享可用
-        try {
-          await shareWebpage(base);
-          Toast.show({ type: 'success', text1: '已分享' });
-        } catch (err) {
-          console.log('[wechatShare] shareWebpage failed:', e, 'fallback:', err);
-          Toast.show({ type: 'error', text1: '分享失败' });
-        }
-      }
+      });
     },
-    [bbsShareUrl, detail],
+    [bbsShareUrl, detail, doShareWebpage],
   );
 
   const onMoreAction = useCallback(

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Image, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import AppImage from '@/components/AppImage';
 import { scaleSizeW, setSpText } from '@/utils/screenUtils';
 import EmptyState from '@/components/EmptyState';
@@ -17,6 +17,58 @@ function stripHtml(html?: string): string {
     .trim();
 }
 
+const IMG_GAP = scaleSizeW(10);
+
+/**
+ * 价值亮点图片区：3 列瀑布流，按图片原始宽高比完整显示（不裁剪）。
+ * 原 3 列方块 cover 裁剪会丢掉横/竖图内容；对齐相册预览的原比例排列。
+ */
+function MasonryImages({ urls, contentWidth }: { urls: string[]; contentWidth: number }) {
+  const IMG_COLS = 3;
+  const colWidth = Math.floor((contentWidth - IMG_GAP * (IMG_COLS - 1)) / IMG_COLS);
+  /** 每张图的原始高宽比（异步获取，未拿到前用方形占位） */
+  const [ratios, setRatios] = useState<Record<string, number>>({});
+  const listKey = urls.join('|');
+
+  useEffect(() => {
+    urls.forEach(url => {
+      Image.getSize(
+        url,
+        (w, h) => setRatios(prev => (prev[url] ? prev : { ...prev, [url]: h / w })),
+        () => {},
+      );
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listKey]);
+
+  const renderImg = (url: string, index: number) => {
+    const ratio = ratios[url];
+    const height = ratio ? Math.round(colWidth * ratio) : colWidth;
+    return (
+      <AppImage
+        key={`${url}-${index}`}
+        source={{ uri: url }}
+        style={[styles.img, { width: colWidth, height }]}
+        contentFit="cover"
+        transition={150}
+      />
+    );
+  };
+
+  const cols: Array<Array<{ url: string; index: number }>> = Array.from({ length: IMG_COLS }, () => []);
+  urls.forEach((url, i) => cols[i % IMG_COLS].push({ url, index: i }));
+
+  return (
+    <View style={[styles.imgGrid, { gap: IMG_GAP }]}>
+      {cols.map((col, i) => (
+        <View key={i} style={[styles.imgCol, { gap: IMG_GAP }]}>
+          {col.map(item => renderImg(item.url, item.index))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /** 价值亮点 tab（figma 预览2）：板块卡片，首个默认展开，其余点击展开 */
 export default function ItemList({ project }: ItemListProps) {
   const items: any[] = project?.itemsList || [];
@@ -24,11 +76,6 @@ export default function ItemList({ project }: ItemListProps) {
   const { width: screenWidth } = useWindowDimensions();
   // 屏幕宽 - 列表 padding 16*2 - 卡片 padding 14*2
   const contentWidth = screenWidth - scaleSizeW(60);
-  /** 图片网格：3 列等宽方块。单元格边长按实测内容宽计算（原固定 107 在部分屏宽下缩放取整溢出，
-   *  wrap 退化成 2 列、右侧空档），保证每行恰好铺满 */
-  const IMG_COLS = 3;
-  const IMG_GAP = scaleSizeW(11);
-  const imgCell = Math.floor((contentWidth - IMG_GAP * (IMG_COLS - 1)) / IMG_COLS);
 
   if (!items.length) {
     return <EmptyState variant="content" title="暂无内容" />;
@@ -67,19 +114,7 @@ export default function ItemList({ project }: ItemListProps) {
                     <LongHtmlView html={item.itContent} contentWidth={contentWidth} baseStyle={styles.richBase} />
                   </View>
                 )}
-                {images.length > 0 && (
-                  <View style={[styles.imgGrid, { gap: IMG_GAP }]}>
-                    {images.map((url: string, ix: number) => (
-                      <AppImage
-                        key={ix}
-                        source={{ uri: url }}
-                        style={[styles.img, { width: imgCell, height: imgCell }]}
-                        contentFit="cover"
-                        transition={150}
-                      />
-                    ))}
-                  </View>
-                )}
+                {images.length > 0 && <MasonryImages urls={images} contentWidth={contentWidth} />}
               </>
             )}
           </View>
@@ -148,9 +183,11 @@ const styles = StyleSheet.create({
   },
   imgGrid: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     marginTop: scaleSizeW(12),
     marginBottom: scaleSizeW(14),
+  },
+  imgCol: {
+    flex: 1,
   },
   img: {
     borderRadius: scaleSizeW(10),

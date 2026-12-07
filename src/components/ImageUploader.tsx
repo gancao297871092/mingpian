@@ -355,6 +355,7 @@ export default function ImageUploader({
   useEffect(() => {
     const currentUrls = innerItems.map(i => i.url).filter(Boolean) as string[];
     if (value.length !== currentUrls.length || !value.every((u, i) => u === currentUrls[i])) {
+      console.log('[ImageUploader] rebuild', { value: value.length, current: currentUrls.length, inner: innerItems.length });
       setInnerItems(urlsToUploadImages(value));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -367,20 +368,23 @@ export default function ImageUploader({
     onBusyChange?.(busy);
   };
 
+  /**
+   * innerItems 变化时统一向外 emit。
+   * 不能在 setInnerItems 的 updater 里 emit（updater 内调父组件 setState 属
+   * 「render 期间跨组件 setState」，React 会告警且更新不可靠——父 images 滞后于
+   * innerItems，触发下方 useEffect 误重建，已上传成功的图被丢弃（选9丢N的竞态）。
+   */
+  useEffect(() => {
+    emitUrls(innerItems);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [innerItems]);
+
   const emitItems = (updater: (prev: UploadImage[]) => UploadImage[]) => {
-    setInnerItems(prev => {
-      const next = updater(prev);
-      emitUrls(next);
-      return next;
-    });
+    setInnerItems(prev => updater(prev));
   };
 
   const updateImage = (key: string, patch: Partial<UploadImage>) => {
-    setInnerItems(prev => {
-      const next = prev.map(item => (item.key === key ? { ...item, ...patch } : item));
-      emitUrls(next);
-      return next;
-    });
+    setInnerItems(prev => prev.map(item => (item.key === key ? { ...item, ...patch } : item)));
   };
 
   const uploadImageItem = async (key: string, uri: string, mime?: string) => {
@@ -389,7 +393,8 @@ export default function ImageUploader({
       if (compressed !== uri) updateImage(key, { uri: compressed });
       const url = await uploadFn(compressed, mime);
       updateImage(key, { url, uploading: false });
-    } catch {
+    } catch (e) {
+      console.log('[ImageUploader] 上传失败', key, String(e));
       updateImage(key, { uploading: false, failed: true });
     }
   };
@@ -421,6 +426,7 @@ export default function ImageUploader({
         uri: item.path,
         uploading: true,
       }));
+      console.log('[ImageUploader] pick', { picked: list.length, valid: valid.length, remain, newItems: newItems.length });
       if (!newItems.length) return;
       emitItems(prev => [...prev, ...newItems].slice(0, maxCount));
       newItems.forEach((item, i) => {
@@ -432,6 +438,7 @@ export default function ImageUploader({
   };
 
   const removeImage = (key: string) => {
+    console.log('[ImageUploader] remove', key);
     emitItems(prev => prev.filter(item => item.key !== key));
   };
 
