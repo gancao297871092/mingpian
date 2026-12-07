@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Animated,
-  FlatList,
   Modal,
   PanResponder,
   ScrollView,
@@ -15,6 +14,7 @@ import {
 } from 'react-native';
 import AppImage from '@/components/AppImage';
 import { GestureViewer } from 'react-native-gesture-image-viewer';
+import { PreviewBadge, PreviewSaveButton } from '@/components/preview/ImagePreviewControls';
 import Reanimated, {
   Extrapolation,
   interpolate,
@@ -197,16 +197,6 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
   /** 关于企业正文未截断时的行数（0 = 未测量）；>4 才显示展开/收起 */
   const [aboutLines, setAboutLines] = useState(0);
   const [preview, setPreview] = useState<{ urls: string[]; index: number } | null>(null);
-  /** 预览器起步定位完成后再显示，避免打开瞬间露出第 0 张/复用旧图闪帧 */
-  const [previewShown, setPreviewShown] = useState(false);
-  useEffect(() => {
-    if (!preview) {
-      setPreviewShown(false);
-      return undefined;
-    }
-    const t = setTimeout(() => setPreviewShown(true), 120);
-    return () => clearTimeout(t);
-  }, [preview]);
   const [contentH, setContentH] = useState(0);
   const [headerH, setHeaderH] = useState(0);
   const [tabBarH, setTabBarH] = useState(0);
@@ -557,8 +547,8 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
             onLayout={(e) => setHeaderH(e.nativeEvent.layout.height)}
             {...headerPan.panHandlers}
           >
-            {/* 头像 + 企业名称/认证角标（静态区 pointerEvents none：触摸穿透到底层 pager，可直接拖动滚动） */}
-            <View style={styles.headerRow} pointerEvents="none">
+            {/* 头像 + 企业名称/认证角标：静态元素（普通 View）不 claim responder，纵向拖动仍可穿透；认证徽章为可点 Touchable */}
+            <View style={styles.headerRow}>
               <View style={styles.logoWrap}>
                 {data?.avatar ? (
                   <AppImage
@@ -571,13 +561,20 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
                 ) : (
                   <View style={[styles.logo, styles.logoEmpty]} />
                 )}
-                {/* 认证徽章：贴在头像 62x62 右下角（figma 10 官网：18x18 蓝底徽章） */}
-                <AppImage
-                  source={VERIFIED_BADGE}
+                {/* 认证徽章：贴在头像 62x62 右下角（figma 10 官网：18x18 蓝底徽章）；点击提示认证来源 */}
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  hitSlop={6}
                   style={styles.logoBadgeImg}
-                  contentFit="contain"
-                  pointerEvents="none"
-                />
+                  onPress={() => Toast.show({ type: 'info', text1: '由阿里云企业四要素认证' })}
+                >
+                  <AppImage
+                    source={VERIFIED_BADGE}
+                    style={StyleSheet.absoluteFill}
+                    contentFit="contain"
+                    pointerEvents="none"
+                  />
+                </TouchableOpacity>
               </View>
               <View style={styles.nameCol}>
                 {data ? (
@@ -699,10 +696,11 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
 
       <ContactSheet ref={contactRef} contacts={contacts} />
 
-      <Modal transparent visible={!!preview} onRequestClose={() => setPreview(null)}>
+      {/* 安卓图片查看器：statusBarTranslucent 覆盖状态栏 + 黑色底，避免透出底层页面（对齐 bbsDetail） */}
+      <Modal transparent statusBarTranslucent visible={!!preview} onRequestClose={() => setPreview(null)}>
         {!!preview && (
-          <View style={!previewShown && styles.previewHidden}>
-            {/* FlatList 模式用 initialScrollIndex 直接定位，避免 ScrollView 模式先渲染第 0 张再跳变（闪上一张图） */}
+          <View style={styles.previewBackdrop}>
+            {/* ScrollView 模式：FlatList 在安卓会包 Native 滚动手势抢占触摸流，导致双指缩放失效 */}
             <GestureViewer
               data={preview.urls}
               initialIndex={preview.index}
@@ -716,10 +714,12 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
                   recyclingKey={uri}
                 />
               )}
-              ListComponent={FlatList}
+              ListComponent={ScrollView}
               onDismiss={() => setPreview(null)}
               onSingleTap={() => setPreview(null)}
             />
+            <PreviewBadge />
+            <PreviewSaveButton images={preview.urls} />
           </View>
         )}
       </Modal>
@@ -887,8 +887,9 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  /** 预览器起步定位期间隐藏（配合 previewShown 延迟显示） */
-  previewHidden: {
-    opacity: 0,
+  /** 图片预览器黑底（对齐 bbsDetail previewBackdrop） */
+  previewBackdrop: {
+    flex: 1,
+    backgroundColor: '#000000',
   },
 });

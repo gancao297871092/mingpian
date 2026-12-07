@@ -138,10 +138,15 @@ export const websiteCard = StyleSheet.create({
   },
 });
 
-/** 企核·实地核查 金色渐变角标（figma 2134:6587 / 10 官网：3px 7px、圆角 5、12/19 #4C3416）；渐变做绝对填充背景，布局走普通 View（LinearGradient 直接布局子元素会少算宽度） */
+/** 企核·实地核查 金色渐变角标（figma 2134:6587 / 10 官网：3px 7px、圆角 5、12/19 #4C3416）；渐变做绝对填充背景，布局走普通 View（LinearGradient 直接布局子元素会少算宽度）；点击提示认证来源 */
 export function GoldBadge() {
   return (
-    <View style={styles.goldBadge}>
+    <TouchableOpacity
+      activeOpacity={0.8}
+      hitSlop={6}
+      style={styles.goldBadge}
+      onPress={() => Toast.show({ type: 'info', text1: '由阿里云企业四要素认证' })}
+    >
       <LinearGradient
         colors={['#FEF4E9', '#FFE4C1']}
         start={{ x: 0, y: 0.5 }}
@@ -152,7 +157,7 @@ export function GoldBadge() {
       <Text style={styles.goldBadgeText} numberOfLines={1}>
         企核·实地核查
       </Text>
-    </View>
+    </TouchableOpacity>
   );
 }
 

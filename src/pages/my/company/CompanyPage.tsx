@@ -3,7 +3,6 @@ import {
   Animated,
   PanResponder,
   RefreshControl,
-  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -17,9 +16,12 @@ import Reanimated, {
   Extrapolation,
   interpolate,
   runOnJS,
+  useAnimatedReaction,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
+  withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -35,9 +37,6 @@ import CompanyPostList from './CompanyPostList';
 import CompanyGallery from './CompanyGallery';
 import { openNavigation, GoldBadge } from '@/pages/company/website/common';
 
-const PRIMARY = '#2962D4';
-const GRAY = '#6C6C6C';
-/** 吸顶昵称栏高度（对齐 UserHome） */
 const STICKY_NICK_H = 46;
 
 type TabKey = 'post' | 'gallery';
@@ -46,6 +45,11 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'post', label: '最新动态' },
   { key: 'gallery', label: '可信档案' },
 ];
+
+/** 各页统一的滚动句柄（ScrollView ref 与瀑布流 handle 都适配成 scrollTo({y})） */
+interface PageScrollRef {
+  scrollTo: (opts: { y: number; animated?: boolean }) => void;
+}
 
 /** 地址定位小图标（figma 企业主页 2330:5993） */
 function LocationIcon() {
@@ -59,7 +63,118 @@ function LocationIcon() {
   );
 }
 
-/** 企业主页（figma 2330:5857 / 企业主页2 1205:4838；吸顶交互对齐 UserHome：吸顶昵称栏 + 横向滑切换 tab + 各 tab 滚动位置记忆 + 下拉刷新） */
+/** 单个 tab 页的滚动上下文（对齐官网 WebsiteFree：各页自滚动，当前页驱动共享头部，各页偏移记到 JS 镜像） */
+interface PageScrollCtx {
+  index: number;
+  tabKey: TabKey;
+  activeIndexSV: SharedValue<number>;
+  scrollY: SharedValue<number>;
+  onScrollJS: (key: TabKey, y: number) => void;
+  onContentSize: (key: TabKey, height: number) => void;
+}
+
+function usePageScrollHandler(ctx: PageScrollCtx) {
+  const { index, tabKey, activeIndexSV, scrollY, onScrollJS } = ctx;
+  return useAnimatedScrollHandler({
+    onScroll: (e) => {
+      if (activeIndexSV.value === index) scrollY.value = e.contentOffset.y;
+      runOnJS(onScrollJS)(tabKey, e.contentOffset.y);
+    },
+  });
+}
+
+/** 最新动态 tab 页：瀑布流自滚动（内部分页），滚动监听接入头部联动 */
+function PostScrollPage({
+  ctx,
+  width,
+  padTop,
+  minHeight,
+  registerRef,
+  handleRef,
+  cpId,
+  active,
+  refreshing,
+  onRefresh,
+}: {
+  ctx: PageScrollCtx;
+  width: number;
+  padTop: number;
+  minHeight: number;
+  registerRef: (key: TabKey, ref: PageScrollRef | null) => void;
+  /** 数据句柄（下拉刷新时调 onRefresh） */
+  handleRef: React.MutableRefObject<TabHandle | null>;
+  cpId: number | string;
+  active: boolean;
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
+  const handler = usePageScrollHandler(ctx);
+  return (
+    <View style={{ width }}>
+      <CompanyPostList
+        ref={(h: TabHandle | null) => {
+          handleRef.current = h;
+          registerRef(ctx.tabKey, h ? { scrollTo: (opts) => h.scrollTo?.(opts.y) } : null);
+        }}
+        cpId={cpId}
+        active={active}
+        selfScroll
+        contentPadTop={padTop + scaleSizeH(10)}
+        contentMinHeight={minHeight}
+        onScroll={handler}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      />
+    </View>
+  );
+}
+
+/** 可信档案 tab 页：内层自滚动，paddingTop 让出头部+tab 栏，minHeight 保证短内容也能滚到吸顶点 */
+function GalleryScrollPage({
+  ctx,
+  width,
+  padTop,
+  minHeight,
+  registerRef,
+  main,
+  groups,
+  groupsLoaded,
+  refreshing,
+  onRefresh,
+}: {
+  ctx: PageScrollCtx;
+  width: number;
+  padTop: number;
+  minHeight: number;
+  registerRef: (key: TabKey, ref: PageScrollRef | null) => void;
+  main: any;
+  groups: any[];
+  groupsLoaded: boolean;
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
+  const handler = usePageScrollHandler(ctx);
+  return (
+    <Reanimated.ScrollView
+      ref={(r: any) => registerRef(ctx.tabKey, r)}
+      style={{ width }}
+      contentContainerStyle={{ paddingTop: padTop, paddingBottom: scaleSizeH(20), minHeight }}
+      onScroll={handler}
+      onContentSizeChange={(_w, h) => ctx.onContentSize(ctx.tabKey, h)}
+      scrollEventThrottle={16}
+      showsVerticalScrollIndicator={false}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+    >
+      {/* 白底内容体：flexGrow 撑满 minHeight，空档案缺省图时下方不露灰底 */}
+      <View style={styles.galleryPageBody}>
+        <CompanyGallery main={main} groups={groups} groupsLoaded={groupsLoaded} />
+      </View>
+    </Reanimated.ScrollView>
+  );
+}
+
+/** 企业主页（figma 2330:5857 / 企业主页2 1205:4838；架构对齐企业官网 WebsiteFree：
+ *  各 tab 内容独立滚动并记住位置；头部+tab 栏为悬浮层，随当前 tab 滚动 1:1 平移吸顶；
+ *  切 tab 时若已吸顶，目标页补滚到吸顶点（头部状态共享、不跳变）） */
 export default function CompanyPage() {
   const route = useRoute<RouteProp<RootStackParamList, 'companyPage'>>();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -73,66 +188,56 @@ export default function CompanyPage() {
   const [groupsLoaded, setGroupsLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  // ---- 吸顶/滑动交互状态（对齐 UserHome，动画全程 UI 线程） ----
+  // ---- 吸顶/滑动交互状态（对齐官网 WebsiteFree，动画全程 UI 线程） ----
   const [pageIndex, setPageIndex] = useState(0);
-  const [settledIndex, setSettledIndex] = useState(0);
-  /** 横滑涉及的 tab 对 [起点, 目标]：期间 pager 高度撑到两者最大值，防止恢复滚动被旧高度钳制跳变 */
-  const [swipePair, setSwipePair] = useState<[number, number] | null>(null);
   const [headerH, setHeaderH] = useState(0);
   const [contentH, setContentH] = useState(0);
   const [tabBarH, setTabBarH] = useState(0);
   const [tabLayouts, setTabLayouts] = useState<{ x: number; w: number }[]>([]);
-  const [listHeights, setListHeights] = useState<Record<TabKey, number>>({ post: 0, gallery: 0 });
   const scrollY = useSharedValue(0);
-  const headerHSV = useSharedValue(0);
-  const barDarkSV = useSharedValue(false);
+  const stickyYSV = useSharedValue(0);
+  const activeIndexSV = useSharedValue(0);
   const scrollX = useRef(new Animated.Value(0)).current;
+  /** JS 镜像：文字颜色插值等 JS 侧动画用（scrollX 是 native driver，仅供 transform + listener） */
   const scrollXJS = useRef(new Animated.Value(0)).current;
   const swiperRef = useRef<any>(null);
-  const outerRef = useRef<any>(null);
-  const barDarkRef = useRef(false);
   const [barDark, setBarDark] = useState(false);
+  const barDarkRef = useRef(false);
   const pageIndexRef = useRef(pageIndex);
   pageIndexRef.current = pageIndex;
-  /** 已落定的 tab 索引（横滑开始时作为锚点；pageIndex 过半程即翻转，不适合做预调整锚点） */
-  const settledIndexRef = useRef(settledIndex);
-  settledIndexRef.current = settledIndex;
-  const tabRefs = useRef<Record<TabKey, TabHandle | null>>({ post: null, gallery: null }).current;
-  const scrollOffsetsRef = useRef<Record<TabKey, number>>({ post: 0, gallery: 0 }).current;
-  /** 用户驱动的滚动才计入各 tab 位置记忆（程序化恢复滚动不写记忆，避免切 tab 把中间态/钳制值写进去） */
-  const userScrollingRef = useRef(false);
-  /** 横滑预调整记录（idx=目标 tab，prevY=调整前位置，savedY=目标页被覆盖前的记忆；滑动取消时回退） */
-  const preparedRef = useRef<{ idx: number; prevY: number; savedY: number } | null>(null);
-  /** 待补滚的恢复目标（内容高度落定导致偏移被钳制时，由 effect 再滚一次） */
-  const pendingRestoreRef = useRef<{ tab: TabKey; target: number } | null>(null);
-
-  const activeTab = TAB_KEYS[pageIndex];
-  const settledTab = TAB_KEYS[settledIndex];
+  const activeIndexRef = useRef(0);
+  const pageRefs = useRef<Record<TabKey, PageScrollRef | null>>({ post: null, gallery: null });
+  /** 各 tab 滚动位置记忆（JS 镜像） */
+  const pageYsRef = useRef<Record<TabKey, number>>({ post: 0, gallery: 0 });
+  /** 各 tab 内容尺寸对应的最大滚动偏移（切 tab 补滚时夹紧） */
+  const pageMaxYRef = useRef<Partial<Record<TabKey, number>>>({});
+  const viewportHRef = useRef(0);
+  const postHandleRef = useRef<TabHandle | null>(null);
+  /** 横滑预调整记录：已预调整过的目标 index（-1 表示无） */
+  const preparedRef = useRef(-1);
+  const dragStartY = useRef(0);
 
   const bannerH = scaleSizeW(302);
   /** 吸顶名称栏总高（状态栏占位 + 46 名称行） */
   const nickTotal = insets.top + STICKY_NICK_H;
+  /** 吸顶偏移量：头部滚出到 tab 栏钉在名称栏下方时的滚动距离（对齐官网 stickyY） */
+  const stickyY = Math.max(headerH - nickTotal, 0);
+  /** 内层页顶部留白 = 头部 + tab 栏；minHeight 保证短内容也能滚到吸顶点 */
+  const padTop = headerH + tabBarH;
+  const pageMinHeight = contentH > 0 ? contentH + stickyY : 0;
 
   useEffect(() => {
-    const id = scrollX.addListener(({ value }) => {
-      scrollXJS.setValue(value);
-      const i = Math.round(value / windowWidth);
-      if (i >= 0 && i < TAB_KEYS.length && i !== pageIndexRef.current) {
-        setPageIndex(i);
-      }
-    });
-    return () => scrollX.removeListener(id);
-  }, [scrollX, scrollXJS, windowWidth]);
+    stickyYSV.value = stickyY;
+  }, [stickyY, stickyYSV]);
 
   // 状态栏：封面上白色图标，吸顶后恢复黑色（对齐 UserHome）
   useFocusEffect(
     useCallback(() => {
       barDarkRef.current = false;
-      barDarkSV.value = false;
       setBarDark(false);
       StatusBar.setBarStyle('light-content');
       return () => StatusBar.setBarStyle('dark-content');
-    }, [barDarkSV]),
+    }, []),
   );
 
   const fetchBasicInfo = useCallback(() => {
@@ -163,43 +268,142 @@ export default function CompanyPage() {
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     const tasks: Promise<unknown>[] = [fetchBasicInfo(), fetchGallery()];
-    const handle = tabRefs[TAB_KEYS[pageIndexRef.current]];
-    if (handle) tasks.push(handle.onRefresh());
+    const p = postHandleRef.current?.onRefresh();
+    if (p) tasks.push(p);
     Promise.all(tasks).finally(() => setRefreshing(false));
-  }, [tabRefs, fetchBasicInfo, fetchGallery]);
+  }, [fetchBasicInfo, fetchGallery]);
 
-  /** 记录各 tab 滚动位置（UI 线程每帧回调到 JS，仅写 ref）；只记用户驱动滚动，程序化恢复滚动不写记忆（避免切 tab 把钳制中间值写进去） */
-  const recordOffset = useCallback(
-    (y: number) => {
-      if (!userScrollingRef.current) return;
-      pendingRestoreRef.current = null;
-      scrollOffsetsRef[TAB_KEYS[pageIndexRef.current]] = y;
+  // ---- 各 tab 滚动位置记忆与内容尺寸（对齐官网 onScrollJS/onPageContentSize） ----
+  const onScrollJS = useCallback((key: TabKey, y: number) => {
+    pageYsRef.current[key] = y;
+  }, []);
+  const onContentSize = useCallback((key: TabKey, h: number) => {
+    pageMaxYRef.current[key] = Math.max(h - (viewportHRef.current || 0), 0);
+  }, []);
+  const registerRef = useCallback((key: TabKey, ref: PageScrollRef | null) => {
+    pageRefs.current[key] = ref;
+  }, []);
+
+  /** 切 tab 时目标页补滚（夹紧到内容可滚动上限） */
+  const scrollPageTo = useCallback(
+    (key: TabKey, y: number) => {
+      const ref = pageRefs.current[key];
+      if (!ref) return;
+      const maxY = pageMaxYRef.current[key];
+      ref.scrollTo({ y: maxY == null ? y : Math.min(y, maxY), animated: false });
     },
-    [scrollOffsetsRef],
+    [],
   );
-  /** 吸顶状态切换：状态栏图标 + 返回按钮配色 */
+
+  /**
+   * 目标页应滚到的位置：头部位置完全共享（h = min(当前y, 吸顶点)，当前在顶部时目标页也在顶部），
+   * 各 tab 内容只记忆「吸顶之后多滚的部分」（extra = max(记忆y − 吸顶点, 0)）
+   */
+  const resolveTargetY = useCallback(
+    (savedY: number, curY: number) => {
+      const h = Math.min(Math.max(curY, 0), stickyY);
+      const extra = Math.max(savedY - stickyY, 0);
+      return h + extra;
+    },
+    [stickyY],
+  );
+
+  /** 切 tab：按共享头部语义调整目标页滚动位置；头部随目标位置平滑过渡（瞬时赋值会像「跳到吸顶」） */
+  const switchTab = useCallback(
+    (key: TabKey, index: number) => {
+      const oldY = pageYsRef.current[TAB_KEYS[activeIndexRef.current]] || 0;
+      const saved = pageYsRef.current[key] || 0;
+      const y = resolveTargetY(saved, oldY);
+      if (Math.abs(y - saved) > 0.5) {
+        pageYsRef.current[key] = y;
+        scrollPageTo(key, y);
+      }
+      activeIndexSV.value = index;
+      activeIndexRef.current = index;
+      scrollY.value = Math.abs(y - oldY) > 0.5 ? withTiming(y, { duration: 180 }) : y;
+      setPageIndex(index);
+    },
+    [resolveTargetY, scrollPageTo, activeIndexSV, scrollY],
+  );
+
+  /** 横滑一开始就预先把目标页调整到共享位置，避免新页滑入时露出头部留白再跳上去 */
+  useEffect(() => {
+    const id = scrollX.addListener(({ value }) => {
+      scrollXJS.setValue(value);
+      const cur = activeIndexRef.current;
+      const dx = value - cur * windowWidth;
+      // 文字选中态过半翻转（纯视觉）
+      const i = Math.round(value / windowWidth);
+      if (i >= 0 && i < TAB_KEYS.length && i !== pageIndexRef.current) {
+        setPageIndex(i);
+      }
+      if (Math.abs(dx) < 1) {
+        preparedRef.current = -1;
+        return;
+      }
+      const target = cur + (dx > 0 ? 1 : -1);
+      if (target < 0 || target >= TAB_KEYS.length || preparedRef.current === target) return;
+      preparedRef.current = target;
+      const curY = pageYsRef.current[TAB_KEYS[cur]] || 0;
+      const tKey = TAB_KEYS[target];
+      const saved = pageYsRef.current[tKey] || 0;
+      const y = resolveTargetY(saved, curY);
+      if (Math.abs(y - saved) > 0.5) {
+        pageYsRef.current[tKey] = y;
+        scrollPageTo(tKey, y);
+      }
+    });
+    return () => scrollX.removeListener(id);
+  }, [scrollX, scrollXJS, windowWidth, resolveTargetY, scrollPageTo]);
+
+  /** 横滑结束：落到整页后切换 tab（对齐官网 onSwipeEnd；取消时目标页停留在共享位置，无需回退） */
+  const onSwipeEnd = useCallback(
+    (e: { nativeEvent: { contentOffset: { x: number } } }) => {
+      const i = Math.round(e.nativeEvent.contentOffset.x / windowWidth);
+      const key = TAB_KEYS[i];
+      if (key && i !== activeIndexRef.current) switchTab(key, i);
+    },
+    [switchTab, windowWidth],
+  );
+
+  /** 点 tab：pager 滚动到目标页 + 切换 */
+  const onTabPress = useCallback(
+    (i: number) => {
+      swiperRef.current?.scrollToOffset({ offset: i * windowWidth, animated: true });
+      switchTab(TAB_KEYS[i], i);
+    },
+    [switchTab, windowWidth],
+  );
+
+  /** 吸顶状态切换：状态栏图标 + 返回按钮配色（UI 线程监听当前 tab 的 scrollY） */
   const onStickyChange = useCallback((dark: boolean) => {
     setBarDark(dark);
     StatusBar.setBarStyle(dark ? 'dark-content' : 'light-content');
   }, []);
-
-  const scrollHandler = useAnimatedScrollHandler({
-    onScroll: (e) => {
-      const y = e.contentOffset.y;
-      scrollY.value = y;
-      runOnJS(recordOffset)(y);
-      // 吸顶点 = 头部滚出到 tab 栏钉在名称栏下方（对齐官网 stickyY）
-      const dark = headerHSV.value > 0 && y >= Math.max(headerHSV.value - nickTotal, 0);
-      if (dark !== barDarkSV.value) {
-        barDarkSV.value = dark;
+  useAnimatedReaction(
+    () => stickyYSV.value > 0 && scrollY.value >= stickyYSV.value,
+    (dark) => {
+      if (dark !== barDarkRef.current) {
+        barDarkRef.current = dark;
         runOnJS(onStickyChange)(dark);
       }
     },
-  });
+    [onStickyChange],
+  );
 
-  useEffect(() => {
-    headerHSV.value = headerH;
-  }, [headerH, headerHSV]);
+  /** 头部悬浮层手势：纵向拖动转发给当前 tab 页滚动（带动头部收起）；横向留给 banner 轮播/pager */
+  const headerPan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 5 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderGrant: () => {
+        dragStartY.current = pageYsRef.current[TAB_KEYS[activeIndexRef.current]] || 0;
+      },
+      onPanResponderMove: (_e, g) => {
+        const ref = pageRefs.current[TAB_KEYS[activeIndexRef.current]];
+        ref?.scrollTo({ y: Math.max(dragStartY.current - g.dy, 0), animated: false });
+      },
+    }),
+  ).current;
 
   // banner 下拉回弹拉伸（原生驱动之外用 Reanimated 共享值）
   const bannerStretch = useAnimatedStyle(() => ({
@@ -213,16 +417,13 @@ export default function CompanyPage() {
     ],
   }));
 
-  /**
-   * tab 栏悬浮层（对齐官网 collapseStyle）：随滚动 1:1 平移，到达「状态栏+名称栏」下方停住吸顶。
-   * 列表流内用同高 spacer 占位，悬浮层静止时正好压在 spacer 上。
-   */
-  const tabBarFloatStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: Math.max(headerHSV.value - scrollY.value, nickTotal) }],
+  /** 头部+tab 栏悬浮层：随当前 tab 滚动 1:1 平移，吸顶后 tab 栏钉在名称栏下方（对齐官网 collapseStyle） */
+  const headerFloatStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -Math.min(scrollY.value, Math.max(stickyYSV.value, 0)) }],
   }));
   /** 吸顶名称栏：到达吸顶点瞬间从顶部滑入（1px 阈值，对齐官网 nickStyle） */
   const nickOverlayStyle = useAnimatedStyle(() => {
-    const sy = Math.max(headerHSV.value - nickTotal, 1);
+    const sy = Math.max(stickyYSV.value, 1);
     return {
       transform: [
         {
@@ -233,10 +434,6 @@ export default function CompanyPage() {
   });
 
   const position = Animated.divide(scrollX, windowWidth);
-  const onTabPress = (i: number) => {
-    tabRefs[TAB_KEYS[i]]?.ensureLoaded?.();
-    swiperRef.current?.scrollToOffset({ offset: i * windowWidth, animated: true });
-  };
   const indicatorTranslate =
     tabLayouts.length === TAB_KEYS.length
       ? position.interpolate({
@@ -245,167 +442,6 @@ export default function CompanyPage() {
           extrapolate: 'clamp',
         })
       : 0;
-
-  const onListHeight = useCallback(
-    (tab: TabKey) => (h: number) => {
-      setListHeights((prev) => (prev[tab] === h ? prev : { ...prev, [tab]: h }));
-    },
-    [],
-  );
-
-  /** 内层列表不滚动，需保证内容够长让外层可滚动到吸顶点（吸顶点 = headerH - nickTotal） */
-  const minPagerHeight = Math.max(contentH - nickTotal - tabBarH - scaleSizeH(100), 0);
-  const pagerHeightFor = useCallback(
-    (tab: TabKey) => Math.max(listHeights[tab] || 0, minPagerHeight),
-    [listHeights, minPagerHeight],
-  );
-  /** 横滑/落定恢复期间把 pager 高度撑到相关 tab 的最大值（撑高只向下延伸空白，视觉上无感），避免高度变化钳制滚动偏移造成跳变 */
-  const swipePairMax = swipePair
-    ? Math.max(pagerHeightFor(TAB_KEYS[swipePair[0]]), pagerHeightFor(TAB_KEYS[swipePair[1]]))
-    : 0;
-  const pagerHeight = Math.max(pagerHeightFor(settledTab), swipePairMax);
-
-  /** 吸顶点：tab 栏钉在「状态栏+名称栏」下方时的滚动距离（对齐官网 stickyY） */
-  const stickY = Math.max(headerH - nickTotal, 0);
-  /**
-   * 目标 tab 应滚到的位置（共享头部语义，对齐企业官网 WebsiteFree）：
-   * 头部位置完全共享（h = min(当前y, 吸顶点)），各 tab 只记忆「吸顶之后多滚的部分」（extra = max(记忆y − 吸顶点, 0)）
-   */
-  const resolveTargetY = useCallback(
-    (saved: number, curY: number) => {
-      const h = Math.min(Math.max(curY, 0), stickY);
-      return h + Math.max(saved - stickY, 0);
-    },
-    [stickY],
-  );
-  /** 某 tab 内容高度下外层列表的最大滚动偏移（名称栏/tab 栏均为悬浮层，不占流内高度；流内 = 头部 + spacer + pager + 底部留白） */
-  const maxOffsetFor = useCallback(
-    (tab: TabKey) => {
-      const totalH = headerH + tabBarH + pagerHeightFor(tab) + scaleSizeH(100);
-      return Math.max(totalH - contentH, 0);
-    },
-    [contentH, headerH, tabBarH, pagerHeightFor],
-  );
-  /** 程序化恢复目标 tab 的滚动位置（写记忆 + 动画滚动平滑过渡；高度未落定被钳制时由下方 effect 补滚） */
-  const restoreTo = useCallback(
-    (tab: TabKey, target: number, animated: boolean) => {
-      const t = Math.max(0, target);
-      scrollOffsetsRef[tab] = t;
-      pendingRestoreRef.current = { tab, target: t };
-      outerRef.current?.scrollToOffset({ offset: Math.min(t, maxOffsetFor(tab)), animated });
-    },
-    [scrollOffsetsRef, maxOffsetFor],
-  );
-
-  /** 切 tab 后内容高度落定（或分页加载变高）时，补齐之前被钳制的恢复滚动；用户接管滚动即取消（recordOffset 里清除） */
-  useEffect(() => {
-    const pending = pendingRestoreRef.current;
-    if (!pending || pending.tab !== settledTab) return;
-    const max = maxOffsetFor(settledTab);
-    outerRef.current?.scrollToOffset({ offset: Math.min(pending.target, max), animated: true });
-    if (max >= pending.target - 0.5) pendingRestoreRef.current = null;
-  }, [settledIndex, pagerHeight, settledTab, maxOffsetFor]);
-
-  /** 撑高收回的延迟定时器（落定后等恢复滑动画走完再收回，避免中途钳制） */
-  const shrinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clearShrinkTimer = useCallback(() => {
-    if (shrinkTimerRef.current) {
-      clearTimeout(shrinkTimerRef.current);
-      shrinkTimerRef.current = null;
-    }
-  }, []);
-  const scheduleClearSwipePair = useCallback(
-    (delay: number) => {
-      clearShrinkTimer();
-      shrinkTimerRef.current = setTimeout(() => setSwipePair(null), delay);
-    },
-    [clearShrinkTimer],
-  );
-  useEffect(() => clearShrinkTimer, [clearShrinkTimer]);
-
-  /** 横滑一开始就预先把共享滚动位置平滑调整到目标 tab 的位置，避免新页滑入后落定时高度变化 + 位置恢复叠加「跳两下」 */
-  useEffect(() => {
-    const id = scrollX.addListener(({ value }) => {
-      const settled = settledIndexRef.current;
-      const dx = value - settled * windowWidth;
-      if (Math.abs(dx) <= 30) return;
-      const target = settled + (dx > 0 ? 1 : -1);
-      if (target < 0 || target >= TAB_KEYS.length || preparedRef.current?.idx === target) return;
-      const prevY = scrollOffsetsRef[TAB_KEYS[settled]] || 0;
-      const savedY = scrollOffsetsRef[TAB_KEYS[target]] || 0;
-      preparedRef.current = { idx: target, prevY, savedY };
-      clearShrinkTimer();
-      setSwipePair([settled, target]);
-      restoreTo(TAB_KEYS[target], resolveTargetY(savedY, prevY), true);
-    });
-    return () => scrollX.removeListener(id);
-  }, [scrollX, windowWidth, restoreTo, resolveTargetY, scrollOffsetsRef, clearShrinkTimer]);
-
-  /** 横滑落定：落回原 tab 撤销预调整；落到新 tab 确保数据加载并切换内容高度 */
-  const onSwiperMomentumEnd = useCallback(
-    (e: { nativeEvent: { contentOffset: { x: number } } }) => {
-      const i = Math.round(e.nativeEvent.contentOffset.x / windowWidth);
-      if (i < 0 || i >= TAB_KEYS.length) return;
-      const prepared = preparedRef.current;
-      preparedRef.current = null;
-      if (i === settledIndexRef.current) {
-        // 横滑取消：立即回退到调整前位置、还原目标页记忆并收回撑高
-        if (prepared && prepared.idx !== i) {
-          scrollOffsetsRef[TAB_KEYS[prepared.idx]] = prepared.savedY;
-          pendingRestoreRef.current = null;
-          outerRef.current?.scrollToOffset({ offset: prepared.prevY, animated: false });
-        }
-        clearShrinkTimer();
-        setSwipePair(null);
-        return;
-      }
-      const tab = TAB_KEYS[i];
-      tabRefs[tab]?.ensureLoaded?.();
-      if (!prepared || prepared.idx !== i) {
-        // 未发生预调整（快速翻过等）：落定这一刻再平滑恢复目标位置
-        clearShrinkTimer();
-        setSwipePair([settledIndexRef.current, i]);
-        const prevY = scrollOffsetsRef[TAB_KEYS[settledIndexRef.current]] || 0;
-        restoreTo(tab, resolveTargetY(scrollOffsetsRef[tab] || 0, prevY), true);
-      }
-      setSettledIndex(i);
-      // 延迟收回撑高，等恢复滑动画走完，避免高度收缩钳制偏移
-      scheduleClearSwipePair(300);
-    },
-    [windowWidth, tabRefs, scrollOffsetsRef, restoreTo, resolveTargetY, clearShrinkTimer, scheduleClearSwipePair],
-  );
-
-  /** 外层列表用户滚动标记：拖动开始置位，滚动完全停止后清除（velocity≈0 表示不会接惯性滚动） */
-  const onOuterDragBegin = useCallback(() => {
-    userScrollingRef.current = true;
-  }, []);
-  const onOuterDragEnd = useCallback(
-    (e: { nativeEvent: { velocity?: { y: number } } }) => {
-      if (Math.abs(e.nativeEvent.velocity?.y ?? 0) < 0.1) userScrollingRef.current = false;
-    },
-    [],
-  );
-  const onOuterMomentumEnd = useCallback(() => {
-    userScrollingRef.current = false;
-  }, []);
-
-  /** tab 栏悬浮层手势（对齐官网 headerPan）：纵向拖动转发给外层列表滚动并直接写位置记忆；横向吞掉避免误触 */
-  const tabBarDragY = useRef(0);
-  const tabBarPan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 5 || Math.abs(g.dx) > 10,
-      onPanResponderGrant: () => {
-        tabBarDragY.current = scrollOffsetsRef[TAB_KEYS[pageIndexRef.current]] || 0;
-      },
-      onPanResponderMove: (_e, g) => {
-        if (Math.abs(g.dy) <= Math.abs(g.dx)) return;
-        const tab = TAB_KEYS[pageIndexRef.current];
-        const y = Math.min(Math.max(tabBarDragY.current - g.dy, 0), maxOffsetFor(tab));
-        scrollOffsetsRef[tab] = y;
-        outerRef.current?.scrollToOffset({ offset: y, animated: false });
-      },
-    }),
-  ).current;
 
   // ---- 业务数据派生 ----
   const medias: string[] = (data?.mediaLinkList || [])
@@ -430,185 +466,211 @@ export default function CompanyPage() {
 
   const [bannerPage, setBannerPage] = useState(0);
 
-  const renderTabPage = (tab: TabKey) => (
-    <View style={[styles.pagerPage, { width: windowWidth, height: pagerHeight }]}>
-      {tab === 'post' ? (
-        <CompanyPostList
-          ref={(h) => { tabRefs.post = h; }}
-          cpId={cpId}
-          active={activeTab === 'post'}
-          onHeight={onListHeight('post')}
-        />
-      ) : (
-        <CompanyGallery
+  const renderPage = useCallback(
+    ({ item, index }: { item: TabKey; index: number }) => {
+      const ctx: PageScrollCtx = {
+        index,
+        tabKey: item,
+        activeIndexSV,
+        scrollY,
+        onScrollJS,
+        onContentSize,
+      };
+      if (item === 'post') {
+        return (
+          <PostScrollPage
+            ctx={ctx}
+            width={windowWidth}
+            padTop={padTop}
+            minHeight={pageMinHeight}
+            registerRef={registerRef}
+            handleRef={postHandleRef}
+            cpId={cpId}
+            active={pageIndex === 0}
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+          />
+        );
+      }
+      return (
+        <GalleryScrollPage
+          ctx={ctx}
+          width={windowWidth}
+          padTop={padTop}
+          minHeight={pageMinHeight}
+          registerRef={registerRef}
           main={data}
           groups={groups}
           groupsLoaded={groupsLoaded}
-          onHeight={onListHeight('gallery')}
+          refreshing={refreshing}
+          onRefresh={onRefresh}
         />
-      )}
-    </View>
+      );
+    },
+    [
+      activeIndexSV,
+      scrollY,
+      onScrollJS,
+      onContentSize,
+      windowWidth,
+      padTop,
+      pageMinHeight,
+      registerRef,
+      cpId,
+      pageIndex,
+      refreshing,
+      onRefresh,
+      data,
+      groups,
+      groupsLoaded,
+    ],
   );
 
   return (
     <SafeView backgroundColor="#F6F7FB">
-      <View style={styles.flex1} onLayout={(e) => setContentH(e.nativeEvent.layout.height)}>
-        <Reanimated.FlatList
-          ref={outerRef}
+      <View
+        style={styles.flex1}
+        onLayout={(e) => {
+          viewportHRef.current = e.nativeEvent.layout.height;
+          setContentH(e.nativeEvent.layout.height);
+        }}
+      >
+        {/* tab 内容：左右滑动切换（横向 FlatList pager，对齐官网），各页内层自滚动 */}
+        <Animated.FlatList
+          ref={swiperRef}
           style={styles.flex1}
-          data={[0, 1, 2]}
-          keyExtractor={(i: number) => String(i)}
-          onScroll={scrollHandler}
+          horizontal
+          pagingEnabled
+          bounces={false}
+          overScrollMode="never"
+          showsHorizontalScrollIndicator={false}
+          data={TAB_KEYS}
+          keyExtractor={(t: TabKey) => t}
+          getItemLayout={(_data, i) => ({ length: windowWidth, offset: windowWidth * i, index: i })}
+          onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: true })}
+          onMomentumScrollEnd={onSwipeEnd}
           scrollEventThrottle={16}
-          onScrollBeginDrag={onOuterDragBegin}
-          onScrollEndDrag={onOuterDragEnd}
-          onMomentumScrollEnd={onOuterMomentumEnd}
-          showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-          onEndReached={() => tabRefs[TAB_KEYS[pageIndexRef.current]]?.onEndReached()}
-          onEndReachedThreshold={0.3}
-          ListFooterComponent={<View style={styles.bottomPad} />}
-          renderItem={({ index }: { index: number }) =>
-            index === 0 ? (
-              <View onLayout={(e) => setHeaderH(e.nativeEvent.layout.height)}>
-                {/* 顶部 banner 轮播（mediaLinkList，上方由状态栏背景条衔接）；下拉回弹时向上拉伸 */}
-                <View style={{ height: bannerH }}>
-                  <Reanimated.View style={[StyleSheet.absoluteFill, bannerStretch]}>
-                    {medias.length > 0 ? (
-                      <ScrollView
-                        horizontal
-                        pagingEnabled
-                        showsHorizontalScrollIndicator={false}
-                        onMomentumScrollEnd={(e) =>
-                          setBannerPage(Math.round(e.nativeEvent.contentOffset.x / windowWidth))
-                        }
-                      >
-                        {medias.map((url, ix) => (
-                          <AppImage
-                            key={ix}
-                            source={{ uri: url }}
-                            recyclingKey={url}
-                            style={{ width: windowWidth, height: bannerH }}
-                            contentFit="cover"
-                            transition={150}
-                            cachePolicy="memory-disk"
-                          />
-                        ))}
-                      </ScrollView>
-                    ) : (
-                      <View style={[styles.swiperEmpty, { width: windowWidth, height: bannerH }]} />
-                    )}
-                  </Reanimated.View>
-                  {medias.length > 1 && (
-                    <View style={styles.dots} pointerEvents="none">
-                      {medias.map((_, ix) => (
-                        <View key={ix} style={[styles.dot, ix === bannerPage && styles.dotActive]} />
-                      ))}
-                    </View>
-                  )}
-                </View>
+          renderItem={renderPage}
+        />
 
-                {/* 白色企业信息面板（上叠 banner） */}
-                <View style={styles.panel}>
-                  <View style={styles.logoRow}>
-                    {data?.avatar ? (
+        {/* 头部 + tab 栏悬浮层：随当前 tab 滚动 1:1 平移，吸顶后 tab 栏钉住（对齐官网 headerOverlay） */}
+        <Reanimated.View style={[styles.headerFloat, headerFloatStyle]} pointerEvents="box-none">
+          <View onLayout={(e) => setHeaderH(e.nativeEvent.layout.height)} {...headerPan.panHandlers}>
+            {/* 顶部 banner 轮播（mediaLinkList）；下拉回弹时向上拉伸 */}
+            <View style={{ height: bannerH }}>
+              <Reanimated.View style={[StyleSheet.absoluteFill, bannerStretch]}>
+                {medias.length > 0 ? (
+                  <Animated.ScrollView
+                    horizontal
+                    pagingEnabled
+                    showsHorizontalScrollIndicator={false}
+                    onMomentumScrollEnd={(e) =>
+                      setBannerPage(Math.round(e.nativeEvent.contentOffset.x / windowWidth))
+                    }
+                  >
+                    {medias.map((url, ix) => (
                       <AppImage
-                        source={{ uri: data.avatar }}
-                        recyclingKey={data.avatar}
-                        style={styles.logo}
+                        key={ix}
+                        source={{ uri: url }}
+                        recyclingKey={url}
+                        style={{ width: windowWidth, height: bannerH }}
                         contentFit="cover"
                         transition={150}
+                        cachePolicy="memory-disk"
                       />
-                    ) : (
-                      <View style={[styles.logo, styles.logoEmpty]} />
-                    )}
-                    <View style={styles.nameCol}>
-                      <View style={styles.nameRow}>
-                        <Text style={styles.name} numberOfLines={1}>
-                          {data?.name || ''}
-                        </Text>
-                        <BlueBadgeIcon size={16} />
-                      </View>
-                      {auths.includes('LOCATION') && <GoldBadge />}
-                    </View>
-                  </View>
-                  {!!intro && (
-                    <Text style={styles.intro} numberOfLines={2}>
-                      {intro}
+                    ))}
+                  </Animated.ScrollView>
+                ) : (
+                  <View style={[styles.swiperEmpty, { width: windowWidth, height: bannerH }]} />
+                )}
+              </Reanimated.View>
+              {medias.length > 1 && (
+                <View style={styles.dots} pointerEvents="none">
+                  {medias.map((_, ix) => (
+                    <View key={ix} style={[styles.dot, ix === bannerPage && styles.dotActive]} />
+                  ))}
+                </View>
+              )}
+            </View>
+
+            {/* 白色企业信息面板（上叠 banner） */}
+            <View style={styles.panel}>
+              <View style={styles.logoRow}>
+                {data?.avatar ? (
+                  <AppImage
+                    source={{ uri: data.avatar }}
+                    recyclingKey={data.avatar}
+                    style={styles.logo}
+                    contentFit="cover"
+                    transition={150}
+                  />
+                ) : (
+                  <View style={[styles.logo, styles.logoEmpty]} />
+                )}
+                <View style={styles.nameCol}>
+                  <View style={styles.nameRow}>
+                    <Text style={styles.name} numberOfLines={1}>
+                      {data?.name || ''}
                     </Text>
-                  )}
-                  {tags.length > 0 && (
-                    <View style={styles.tagsRow}>
-                      {tags.map((t) => (
-                        <View key={t} style={styles.tagChip}>
-                          <Text style={styles.tagChipText}>{t}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  )}
-                  <View style={styles.metaRow}>
-                    {!!data?.address && (
-                      <TouchableOpacity
-                        activeOpacity={0.7}
-                        style={styles.metaChip}
-                        onPress={() => openNavigation(data)}
-                      >
-                        <LocationIcon />
-                        <Text style={styles.metaChipText} numberOfLines={1}>
-                          {data.address}
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-                    <View style={styles.metaChip}>
-                      <Text style={styles.metaChipText}>
-                        浏览 <Text style={styles.metaChipNum}>{Number(browseCount).toLocaleString()}</Text>
-                      </Text>
-                    </View>
+                    <BlueBadgeIcon size={16} />
                   </View>
-                  <View style={styles.btnRow}>
-                    <TouchableOpacity
-                      activeOpacity={0.8}
-                      style={styles.siteBtn}
-                      onPress={() => navigation.navigate('companyWebsite', { id: cpId })}
-                    >
-                      <Text style={styles.siteBtnText}>企业官网</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity activeOpacity={0.8} style={styles.chatBtn} onPress={onSendMessage}>
-                      <ChatBubbleIcon size={18} color="#000000" />
-                      <Text style={styles.chatBtnText}>发私信</Text>
-                    </TouchableOpacity>
-                  </View>
+                  {auths.includes('LOCATION') && <GoldBadge />}
                 </View>
               </View>
-            ) : index === 1 ? (
-              // tab 栏悬浮层的流内占位（真实 tab 栏在列表后的悬浮层，悬浮吸顶对齐官网）
-              <View style={{ height: tabBarH }} />
-            ) : (
-              <Animated.FlatList
-                ref={swiperRef}
-                style={{ height: pagerHeight }}
-                horizontal
-                pagingEnabled
-                bounces={false}
-                overScrollMode="never"
-                showsHorizontalScrollIndicator={false}
-                data={TAB_KEYS}
-                keyExtractor={(t: TabKey) => t}
-                getItemLayout={(_data, i) => ({ length: windowWidth, offset: windowWidth * i, index: i })}
-                onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: true })}
-                onMomentumScrollEnd={onSwiperMomentumEnd}
-                scrollEventThrottle={16}
-                renderItem={({ item }: { item: TabKey }) => renderTabPage(item)}
-              />
-            )
-          }
-        />
-        {/* tab 栏悬浮层：随滚动 1:1 平移，吸顶后钉在「状态栏+名称栏」下方（对齐官网 headerOverlay；纵向拖动转发外层列表） */}
-        <Reanimated.View style={[styles.tabBarFloat, tabBarFloatStyle]} pointerEvents="box-none">
+              {!!intro && (
+                <Text style={styles.intro} numberOfLines={2}>
+                  {intro}
+                </Text>
+              )}
+              {tags.length > 0 && (
+                <View style={styles.tagsRow}>
+                  {tags.map((t) => (
+                    <View key={t} style={styles.tagChip}>
+                      <Text style={styles.tagChipText}>{t}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+              <View style={styles.metaRow}>
+                {!!data?.address && (
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    style={styles.metaChip}
+                    onPress={() => openNavigation(data)}
+                  >
+                    <LocationIcon />
+                    <Text style={styles.metaChipText} numberOfLines={1}>
+                      {data.address}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                <View style={styles.metaChip}>
+                  <Text style={styles.metaChipText}>
+                    浏览 <Text style={styles.metaChipNum}>{Number(browseCount).toLocaleString()}</Text>
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.btnRow}>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  style={styles.siteBtn}
+                  onPress={() => navigation.navigate('companyWebsite', { id: cpId })}
+                >
+                  <Text style={styles.siteBtnText}>企业官网</Text>
+                </TouchableOpacity>
+                <TouchableOpacity activeOpacity={0.8} style={styles.chatBtn} onPress={onSendMessage}>
+                  <ChatBubbleIcon size={18} color="#000000" />
+                  <Text style={styles.chatBtnText}>发私信</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+
+          {/* tab 栏：白卡 + 指示器 + 底部分隔线（悬浮层一部分，随头部一起平移） */}
           <Animated.View
             style={styles.tabCard}
             onLayout={(e) => setTabBarH(e.nativeEvent.layout.height)}
-            {...tabBarPan.panHandlers}
+            {...headerPan.panHandlers}
           >
             <View style={styles.tabBar}>
               {TABS.map((t, i) => {
@@ -633,7 +695,9 @@ export default function CompanyPage() {
                     }}
                     onPress={() => onTabPress(i)}
                   >
-                    <Animated.Text style={[styles.tabText, { color: textColor }, pageIndex === i && styles.tabTextActive]}>
+                    <Animated.Text
+                      style={[styles.tabText, { color: textColor }, pageIndex === i && styles.tabTextActive]}
+                    >
                       {t.label}
                     </Animated.Text>
                   </TouchableOpacity>
@@ -646,6 +710,7 @@ export default function CompanyPage() {
             <View style={styles.tabsDivider} />
           </Animated.View>
         </Reanimated.View>
+
         {/* 吸顶名称栏：状态栏占位 + 企业名称，吸顶瞬间从顶部滑入（对齐官网 nickOverlay） */}
         <Reanimated.View style={[styles.nickOverlay, nickOverlayStyle]} pointerEvents="none">
           <View style={{ height: insets.top }} />
@@ -655,6 +720,7 @@ export default function CompanyPage() {
             </Text>
           </View>
         </Reanimated.View>
+
         {/* 悬浮返回按钮（固定不动，名称栏吸顶滑入到其下方；吸顶后白底转黑箭头去底色，对齐官网 BackCircle） */}
         <View pointerEvents="box-none" style={[styles.navOverlay, { paddingTop: insets.top }]}>
           <View style={styles.navOverlayRow} pointerEvents="box-none">
@@ -673,21 +739,12 @@ export default function CompanyPage() {
   );
 }
 
-const headerBtnsMT = scaleSizeH(8);
-
 const styles = StyleSheet.create({
   flex1: {
     flex: 1,
   },
   swiperEmpty: {
     backgroundColor: '#E5E5E5',
-  },
-  topBand: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 1,
   },
   dots: {
     position: 'absolute',
@@ -772,7 +829,7 @@ const styles = StyleSheet.create({
   tagChipText: {
     fontSize: setSpText(12),
     lineHeight: setSpText(19),
-    color: PRIMARY,
+    color: '#2962D4',
   },
   metaRow: {
     flexDirection: 'row',
@@ -792,7 +849,7 @@ const styles = StyleSheet.create({
   metaChipText: {
     fontSize: setSpText(12),
     lineHeight: setSpText(20),
-    color: GRAY,
+    color: '#6C6C6C',
   },
   metaChipNum: {
     color: '#000000',
@@ -806,7 +863,7 @@ const styles = StyleSheet.create({
     width: scaleSizeW(180),
     height: scaleSizeH(40),
     borderRadius: scaleSizeW(5),
-    backgroundColor: PRIMARY,
+    backgroundColor: '#2962D4',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -828,13 +885,47 @@ const styles = StyleSheet.create({
     fontSize: setSpText(14),
     color: '#000000',
   },
-  /** tab 栏悬浮层（对齐官网 headerOverlay） */
-  tabBarFloat: {
+  /** 头部+tab 栏悬浮层（对齐官网 headerOverlay） */
+  headerFloat: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     zIndex: 5,
+  },
+  tabCard: {
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  tabBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSizeW(34),
+    paddingHorizontal: scaleSizeW(16),
+  },
+  tabItem: {
+    paddingVertical: scaleSizeH(12),
+  },
+  tabText: {
+    fontSize: setSpText(15),
+    color: '#6C6C6C',
+  },
+  tabTextActive: {
+    fontWeight: '500',
+    color: '#000000',
+  },
+  tabIndicator: {
+    position: 'absolute',
+    bottom: 1,
+    left: 0,
+    width: scaleSizeW(24),
+    height: 2,
+    borderRadius: 2,
+    backgroundColor: '#2962D4',
+  },
+  tabsDivider: {
+    height: 1,
+    backgroundColor: '#EBEBEB',
   },
   /** 吸顶名称栏悬浮层（对齐官网 nickOverlay）：白底盖住状态栏区域 */
   nickOverlay: {
@@ -858,79 +949,34 @@ const styles = StyleSheet.create({
     color: '#000000',
     textAlign: 'center',
   },
-  tabCard: {
-    backgroundColor: '#FFFFFF',
-    overflow: 'hidden',
-  },
-  tabBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scaleSizeW(34),
-    paddingHorizontal: scaleSizeW(16),
-  },
-  tabItem: {
-    paddingVertical: scaleSizeH(12),
-  },
-  tabText: {
-    fontSize: setSpText(15),
-    color: GRAY,
-  },
-  tabTextActive: {
-    fontWeight: '500',
-  },
-  tabIndicator: {
-    position: 'absolute',
-    bottom: 1,
-    left: 0,
-    width: scaleSizeW(24),
-    height: 2,
-    borderRadius: 2,
-    backgroundColor: PRIMARY,
-  },
-  tabsDivider: {
-    height: 1,
-    backgroundColor: '#EBEBEB',
-  },
-  pagerPage: {
-    backgroundColor: '#F6F7FB',
-  },
-  bottomPad: {
-    width: '100%',
-    height: scaleSizeH(100),
-    backgroundColor: '#F6F7FB',
-  },
   navOverlay: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    paddingHorizontal: scaleSizeW(15),
-    // 高于名称栏悬浮层（zIndex 6），否则吸顶时被白底名称栏盖住（对齐官网 BackCircle zIndex 10）
-    zIndex: 10,
+    zIndex: 7,
   },
   navOverlayRow: {
-    height: scaleSizeH(44),
-    marginTop: headerBtnsMT,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: scaleSizeW(16),
+    paddingTop: scaleSizeH(8),
   },
   backCircle: {
-    width: scaleSizeW(44),
-    height: scaleSizeW(44),
-    borderRadius: scaleSizeW(22),
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    width: scaleSizeW(32),
+    height: scaleSizeW(32),
+    borderRadius: scaleSizeW(16),
+    backgroundColor: 'rgba(255,255,255,0.9)',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOpacity: 0.12,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 4 },
-    // Android 半透明圆按钮上 elevation 阴影会透出并渲染成八角形，去掉平台阴影（shadow* 仅 iOS 生效）
-    elevation: 0,
   },
   backCircleOnSticky: {
     backgroundColor: 'transparent',
-    shadowOpacity: 0,
-    elevation: 0,
+  },
+  /** 可信档案页白底内容体：撑满 minHeight，空档案缺省图下方不露灰底 */
+  galleryPageBody: {
+    flexGrow: 1,
+    backgroundColor: '#FFFFFF',
   },
 });

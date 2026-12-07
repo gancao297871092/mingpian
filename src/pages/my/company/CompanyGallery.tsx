@@ -18,8 +18,8 @@ interface CompanyGalleryProps {
   /** 可信档案图片分组（/company/gallery，由主页提前请求，切 tab 不再等待） */
   groups: any[];
   groupsLoaded: boolean;
-  /** 内容高度变化（外层 FlatList 统一滚动，需要撑开高度） */
-  onHeight: (h: number) => void;
+  /** 内容高度变化（旧外层统一滚动架构用；自滚动模式下不传） */
+  onHeight?: (h: number) => void;
 }
 
 /** 核验条对勾图标：棕色粗对勾（figma 企业主页2 1722:5113） */
@@ -101,7 +101,7 @@ export default function CompanyGallery({ main, groups, groupsLoaded, onHeight }:
 
   // 已实地核查（含 LOCATION）且有核验日期才显示核验条；未实地核查不显示该标识
   const verifyDate = String(fieldVerify?.extJson?.date ?? '').trim();
-  const showVerifyBar = hasLocationAuth 
+  const showVerifyBar = hasLocationAuth && !!verifyDate;
 
   const entityExt = entity?.extJson || {};
   const bizRows = ENTITY_ROWS
@@ -109,7 +109,10 @@ export default function CompanyGallery({ main, groups, groupsLoaded, onHeight }:
     .filter(r => !!r.value);
 
   return (
-    <View style={styles.container} onLayout={(e) => onHeight(e.nativeEvent.layout.height)}>
+    <View
+      style={styles.container}
+      onLayout={onHeight ? (e) => onHeight(e.nativeEvent.layout.height) : undefined}
+    >
       {showVerifyBar && (
         <LinearGradient
           colors={['#FEF4E9', '#FFE4C1']}

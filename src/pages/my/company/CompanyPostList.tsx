@@ -29,6 +29,8 @@ interface CompanyPostListProps {
   contentMinHeight?: number;
   /** 自滚动模式：滚动回调（可传 reanimated worklet handler） */
   onScroll?: any;
+  /** 自滚动模式：下拉刷新控件 */
+  refreshControl?: React.ReactElement;
 }
 
 const PAGE_SIZE = 10;
@@ -90,7 +92,7 @@ function withPlazaCard(list: WaterfallItem[]): FeedItem[] {
 /** 最新动态 tab（figma 企业主页）：企业员工动态 FlashList masonry 双列瀑布流 + 穿插「去广场发现更多」；
  *  外层统一滚动，自身 scrollEnabled=false，高度通过 onHeight 上报（对齐 UserHome 的 WaterfallTab） */
 const CompanyPostList = forwardRef<TabHandle, CompanyPostListProps>(function CompanyPostFeed(
-  { cpId, active, onHeight, selfScroll, contentPadTop, contentMinHeight, onScroll },
+  { cpId, active, onHeight, selfScroll, contentPadTop, contentMinHeight, onScroll, refreshControl },
   ref,
 ) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -222,6 +224,7 @@ const CompanyPostList = forwardRef<TabHandle, CompanyPostListProps>(function Com
       ]}
       ListEmptyComponent={state.loaded ? <View style={styles.emptyWrap}>{squareCard()}</View> : null}
       ListFooterComponent={<ListFooter fetching={state.loading} isLastPage={state.page >= state.pages} listLength={state.list.length} />}
+      refreshControl={refreshControl}
     />
   );
 });
