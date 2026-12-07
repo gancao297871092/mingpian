@@ -33,6 +33,7 @@ import type { TabHandle } from '../tabs/common';
 import { BackArrowIcon, BlueBadgeIcon, ChatBubbleIcon } from '../myIcons';
 import CompanyPostList from './CompanyPostList';
 import CompanyGallery from './CompanyGallery';
+import { openNavigation, GoldBadge } from '@/pages/company/website/common';
 
 const PRIMARY = '#2962D4';
 const GRAY = '#6C6C6C';
@@ -411,6 +412,8 @@ export default function CompanyPage() {
     .map((o: any) => o?.media?.mdUrl || o?.mdUrl)
     .filter(Boolean);
   const tags: string[] = (data?.propertyTags || '').split(',').filter(Boolean);
+  /** 企业认证类型 code 列表（与小程序/官网页同口径，含 LOCATION 时显示「企核·实地核查」金标） */
+  const auths: string[] = (data?.authTypeList || []).map((o: any) => o?.authTypeCode);
   const browseCount = data?.countBrowse ?? data?.viewCount ?? 0;
   const intro = (data?.desTxt || (data?.des || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()) ?? '';
 
@@ -519,11 +522,14 @@ export default function CompanyPage() {
                     ) : (
                       <View style={[styles.logo, styles.logoEmpty]} />
                     )}
-                    <View style={styles.nameRow}>
-                      <Text style={styles.name} numberOfLines={1}>
-                        {data?.name || ''}
-                      </Text>
-                      <BlueBadgeIcon size={16} />
+                    <View style={styles.nameCol}>
+                      <View style={styles.nameRow}>
+                        <Text style={styles.name} numberOfLines={1}>
+                          {data?.name || ''}
+                        </Text>
+                        <BlueBadgeIcon size={16} />
+                      </View>
+                      {auths.includes('LOCATION') && <GoldBadge />}
                     </View>
                   </View>
                   {!!intro && (
@@ -542,12 +548,16 @@ export default function CompanyPage() {
                   )}
                   <View style={styles.metaRow}>
                     {!!data?.address && (
-                      <View style={styles.metaChip}>
+                      <TouchableOpacity
+                        activeOpacity={0.7}
+                        style={styles.metaChip}
+                        onPress={() => openNavigation(data)}
+                      >
                         <LocationIcon />
                         <Text style={styles.metaChipText} numberOfLines={1}>
                           {data.address}
                         </Text>
-                      </View>
+                      </TouchableOpacity>
                     )}
                     <View style={styles.metaChip}>
                       <Text style={styles.metaChipText}>
@@ -722,12 +732,16 @@ const styles = StyleSheet.create({
   logoEmpty: {
     backgroundColor: '#F5F5F5',
   },
-  nameRow: {
+  nameCol: {
     flex: 1,
+    marginLeft: scaleSizeW(10),
+    gap: scaleSizeH(4),
+    alignItems: 'flex-start',
+  },
+  nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: scaleSizeW(6),
-    marginLeft: scaleSizeW(10),
   },
   name: {
     fontSize: setSpText(20),

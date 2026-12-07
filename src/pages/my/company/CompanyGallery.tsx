@@ -94,9 +94,14 @@ export default function CompanyGallery({ main, groups, groupsLoaded, onHeight }:
   const entity = groups.find(g => g?.moduleType === 'entity');
   const imageGroups = groups.filter(g => g?.moduleType !== 'field_verify' && g?.moduleType !== 'entity');
 
-  // 实地核查完成（有日期）才显示核验条；未实地核查不显示该标识
+  // 实地核查的判定口径与小程序/官网页统一：authTypeList 含 LOCATION 才算已实地核查。
+  // 不能只看 fieldVerify.extJson.date——有的企业档案里有日期记录但未通过实地核查。
+  const auths: string[] = (main?.authTypeList || []).map((o: any) => o?.authTypeCode);
+  const hasLocationAuth = auths.includes('LOCATION');
+
+  // 已实地核查（含 LOCATION）且有核验日期才显示核验条；未实地核查不显示该标识
   const verifyDate = String(fieldVerify?.extJson?.date ?? '').trim();
-  const showVerifyBar = !!verifyDate;
+  const showVerifyBar = hasLocationAuth 
 
   const entityExt = entity?.extJson || {};
   const bizRows = ENTITY_ROWS
