@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, InteractionManager, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, InteractionManager, PixelRatio, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import RenderHtml, { type MixedStyleDeclaration } from 'react-native-render-html';
 import Svg, { Path } from 'react-native-svg';
 import Video from 'react-native-video';
+import AppImage from '@/components/AppImage';
 import { scaleSizeH, scaleSizeW } from '@/utils/screenUtils';
 import { parseTopics } from '@/utils/bbsContent';
 
@@ -99,6 +100,67 @@ function RichVideoBox({ poster }: { poster: string }) {
           </Svg>
         </View>
       </View>
+    </TouchableOpacity>
+  );
+}
+
+/**
+ * 富文本图片：安卓 RN Image（Fresco）对网络图全尺寸解码后直接做 GPU 线性缩采样
+ * （无 mipmap），含文字的超长图（如官网模块 1290x11817 整页长图）会明显重影发虚。
+ * 改用 expo-image（安卓 Glide，解码端高质量降采样到视图尺寸）保证清晰度。
+ * 尺寸用 Image.getSize 按原图比例计算（小图保持原始尺寸，大图铺 contentWidth）。
+ */
+function RichHtmlImage({
+  src,
+  contentWidth,
+  onPress,
+}: {
+  src?: string;
+  contentWidth: number;
+  onPress?: () => void;
+}) {
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+
+  useEffect(() => {
+    if (!src) return undefined;
+    let alive = true;
+    Image.getSize(
+      src,
+      (w, h) => {
+        if (alive) setSize({ w, h });
+      },
+      () => {
+        if (alive) setSize({ w: 0, h: 0 });
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [src]);
+
+  const ratio = PixelRatio.get();
+  let width = contentWidth;
+  let height = Math.round(contentWidth * 0.75);
+  if (size && size.w > 0) {
+    const natW = size.w / ratio;
+    const natH = size.h / ratio;
+    width = Math.min(contentWidth, natW);
+    height = Math.round((width * natH) / natW);
+  }
+
+  return (
+    <TouchableOpacity activeOpacity={0.9} disabled={!onPress} onPress={onPress}>
+      {!!src && !!size?.w ? (
+        <AppImage
+          source={{ uri: src }}
+          recyclingKey={src}
+          style={{ width, height }}
+          contentFit="contain"
+          transition={100}
+        />
+      ) : (
+        <View style={{ width, height }} />
+      )}
     </TouchableOpacity>
   );
 }
@@ -201,7 +263,7 @@ function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress,
 
   const renderers = useMemo(
     () => ({
-      img: ({ tnode, InternalRenderer, ...props }: any) => {
+      img: ({ tnode }: any) => {
         const cls = tnode?.attributes?.class || '';
         if (cls.includes('ql-video-preview')) {
           const src = tnode?.attributes?.src;
@@ -210,16 +272,19 @@ function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress,
         }
         const src = tnode?.attributes?.src;
         return (
-          <TouchableOpacity
-            activeOpacity={0.9}
-            onPress={() => {
-              if (!src || !onImagePress) return;
-              const index = imageUrls.indexOf(src);
-              onImagePress(imageUrls, index >= 0 ? index : 0);
-            }}
-          >
-            <InternalRenderer tnode={tnode} {...props} />
-          </TouchableOpacity>
+          <RichHtmlImage
+            src={src}
+            contentWidth={contentWidth}
+            onPress={
+              onImagePress
+                ? () => {
+                    if (!src) return;
+                    const index = imageUrls.indexOf(src);
+                    onImagePress(imageUrls, index >= 0 ? index : 0);
+                  }
+                : undefined
+            }
+          />
         );
       },
       // 话题链接（topic://话题名）：拦截默认外链行为，回调给页面处理（如带话题进搜索）
@@ -239,7 +304,7 @@ function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress,
       em: FakeItalicRenderer,
       i: FakeItalicRenderer,
     }),
-    [imageUrls, onImagePress, onTopicPress],
+    [imageUrls, onImagePress, onTopicPress, contentWidth],
   );
 
   useEffect(() => {
@@ -266,11 +331,6 @@ function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress,
       // 空行 <p><br></p> 渲染成一行高（默认渲染 <Text>\n</Text> 会占两行）；
       // 段落中间/开头的 <br> 不受影响仍正常换行
       enableExperimentalBRCollapsing
-      renderersProps={{
-        img: {
-          initialDimensions: { width: contentWidth, height: Math.round(contentWidth * 0.75) },
-        },
-      }}
     />
   );
 }
