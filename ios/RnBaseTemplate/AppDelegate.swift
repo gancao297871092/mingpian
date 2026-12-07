@@ -24,14 +24,8 @@ class AppDelegate: ExpoAppDelegate {
     reactNativeDelegate = delegate
     reactNativeFactory = factory
 
-    window = UIWindow(frame: UIScreen.main.bounds)
-
-    factory.startReactNative(
-      withModuleName: "RnBaseTemplate",
-      in: window,
-      launchOptions: launchOptions
-    )
-
+    // iOS 27 起 UIKit 强制 Scene 生命周期（TN3187），window 创建与
+    // RN 根视图挂载移至 SceneDelegate.scene(_:willConnectTo:options:)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -69,6 +63,33 @@ class AppDelegate: ExpoAppDelegate {
   ) {
     JPUSHService.registerDeviceToken(deviceToken)
     super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
+  }
+}
+
+// MARK: - Scene 生命周期（iOS 27 强制，TN3187）
+/// window 必须用 windowScene 初始化，RN 根视图挂载移到此处；
+/// AppDelegate.didFinishLaunchingWithOptions 只保留工厂创建与 App 级配置。
+class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+
+  func scene(
+    _ scene: UIScene,
+    willConnectTo session: UISceneSession,
+    options connectionOptions: UIScene.ConnectionOptions
+  ) {
+    guard let windowScene = scene as? UIWindowScene else { return }
+
+    let window = UIWindow(windowScene: windowScene)
+    self.window = window
+
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    // 保留 delegate.window 引用，兼容习惯读 delegate.window 的第三方 SDK
+    appDelegate.window = window
+    appDelegate.reactNativeFactory?.startReactNative(
+      withModuleName: "RnBaseTemplate",
+      in: window,
+      launchOptions: nil
+    )
   }
 }
 
