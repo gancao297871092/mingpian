@@ -675,3 +675,26 @@ export function ChevronRightIcon({ size = 10, color = '#999999' }: IconProps) {
   );
 }
 
+/** 切换账号图标（双人互换，「我的」页昵称旁入口，企业运营号体系 V3.0） */
+export function SwitchAccountIcon({ size = 16, color = '#FFFFFF' }: IconProps) {
+  const s = scaleSizeW(size);
+  return (
+    <Svg width={s} height={s} viewBox="0 0 16 16" fill="none">
+      <Circle cx={5.4} cy={5.2} r={2.6} stroke={color} strokeWidth={1.3} />
+      <Path
+        d="M1.6 12.4c0-2 1.7-3.4 3.8-3.4 1 0 1.9.3 2.6.8"
+        stroke={color}
+        strokeWidth={1.3}
+        strokeLinecap="round"
+      />
+      <Path
+        d="M10.2 12.9l2 2 2-2M12.2 14.9V9.8M14.2 10.7l-2-2-2 2M10.2 8.7v3.4"
+        stroke={color}
+        strokeWidth={1.3}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+

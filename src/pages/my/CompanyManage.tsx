@@ -11,13 +11,13 @@ import AppBottomSheet from '@/components/AppBottomSheet';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import { useCompanyStore } from '@/store/company';
-import { useUserStore } from '@/store/user';
+import { selectIsMasterOperator, selectIsOperator, useUserStore } from '@/store/user';
+import { openSwitchAccount } from '@/components/SwitchAccountSheet';
 import { API } from '@/api';
 import { SettingArrowIcon } from './settings/settingsIcons';
 import {
   ButlerPhoneIcon,
   CompanyAuditIcon,
-  CompanyBbsAuditIcon,
   CompanyButlerIcon,
   CompanyCapIcon,
   CompanyDissolveIcon,
@@ -87,17 +87,35 @@ function ButlerSheet({ sheetRef, butlers }: { sheetRef: React.RefObject<BottomSh
   );
 }
 
-/** 100.企业管理（按角色渲染：超管/管理员、普通成员、未加入企业） */
+/** 100.企业管理（PRD V3.0 五角色渲染：无企业人员 / 普通员工 / 普通运营者 / 超管运营者） */
 export default function CompanyManage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const memberAuditCount = useCompanyStore(s => s.memberAuditCount);
-  const bbsAuditCount = useCompanyStore(s => s.bbsAuditCount);
   const poolCount = useCompanyStore(s => s.poolCount);
   const userInfo = useUserStore(s => s.userInfo);
-  // 真实角色（对齐小程序 moreSets）：isManager=管理端；cpId 且非管理员=普通成员；无 cpId=未加入企业
-  const role: 'admin' | 'member' | 'none' = !userInfo?.cpId ? 'none' : userInfo?.isManager === 1 ? 'admin' : 'member';
-  /** 企业超管（解散企业/移交权限等超管专属操作入口） */
-  const isSuper = userInfo?.isMaster === 1;
+  const isOperator = useUserStore(selectIsOperator);
+  const isMasterOperator = useUserStore(selectIsMasterOperator);
+  const switchList = useUserStore(s => s.switchList);
+  /**
+   * 四态角色（PRD V3.0）：
+   * - masterOperator：超管运营者（运营号 role=2，兜底 userInfo.isMaster=1）
+   * - operator：普通运营者（运营号 role=1）
+   * - staff：普通员工（个人号 + 有 cpId；个人号层面不再有管理员身份）
+   * - none：无企业人员（个人号 + 无 cpId）
+   */
+  const role: 'masterOperator' | 'operator' | 'staff' | 'none' = isMasterOperator
+    ? 'masterOperator'
+    : isOperator
+      ? 'operator'
+      : userInfo?.cpId
+        ? 'staff'
+        : 'none';
+  /**
+   * 个人号创建人引导：旧体系超管（isMaster=1）以个人号身份进来只有员工菜单，
+   * 管理功能在超管运营号上，引导切号（PRD V3.0 去管理员化）
+   */
+  const showMasterGuide = role === 'staff' && userInfo?.isMaster === 1;
+  const masterAccount = switchList.find(a => a.role === 2);
   /** 已完成实名认证（authStatus=1，对齐小程序 moreSets） */
   const realAuthed = userInfo?.wqUser?.authStatus === 1;
   /** 解散状态（0正常 1冷静期 2已解散；/company/dissolve/status，进入页面时拉取） */
@@ -119,7 +137,6 @@ export default function CompanyManage() {
         .then((r) => {
           if (r.code === '200' && r.data) {
             useCompanyStore.getState().setMemberAuditCount(r.data.companyUserAuthCount ?? 0);
-            useCompanyStore.getState().setBbsAuditCount(r.data.bbsCount ?? 0);
             useCompanyStore.getState().setPoolCount(r.data.companyWorkCount ?? 0);
             setJoinAuthPending(!!r.data.userAuth);
           }
@@ -134,6 +151,16 @@ export default function CompanyManage() {
           }
         })
         .catch(() => {});
+      // 个人号创建人：拉可切换列表（引导条展示超管运营号名；正常从「我的」页进来已拉过，这里兜底）
+      const st = useUserStore.getState();
+      if (st.userInfo?.isMaster === 1 && st.currentAccount === 'personal' && st.switchList.length === 0) {
+        API.auth
+          .switchList()
+          .then((r) => {
+            if (r.code === '200') useUserStore.getState().setSwitchList(r.data?.list ?? []);
+          })
+          .catch(() => {});
+      }
     }, []),
   );
 
@@ -163,15 +190,8 @@ export default function CompanyManage() {
     return true;
   };
 
-  /** 退出企业（对齐小程序 exitCp）：超管需先移交，普通成员确认后调 /company/user/liveOut */
+  /** 退出企业（仅个人号普通员工可见此入口；绑运营号的拦截/自动解绑由后端处理，拦截文案直接弹 toast） */
   const onExit = () => {
-    if (userInfo?.isMaster === 1) {
-      AppAlert.alert('提示', '请先移交管理员权限，再退出企业', [
-        { text: '取消', style: 'cancel' },
-        { text: '去移交', onPress: () => navigation.navigate('companyMembers') },
-      ]);
-      return;
-    }
     AppAlert.alert('提示', '确认退出企业吗？', [
       { text: '取消', style: 'cancel' },
       {
@@ -182,13 +202,14 @@ export default function CompanyManage() {
             const res = await API.company.liveOut();
             if (res.code !== '200') return;
             Toast.show({ type: 'success', text1: '已退出企业！' });
-            // 刷新用户信息（cpId/isManager 等失效，角色随之变为未加入企业）
+            // 刷新用户信息（cpId 等失效，角色随之变为无企业人员；名下普通运营号已被后端自动解绑，清掉可切换列表）
+            useUserStore.getState().setSwitchList([]);
             API.user
               .info()
               .then((r) => r.data && useUserStore.getState().setUserInfo(r.data))
               .catch(() => {});
           } catch {
-            Toast.show({ type: 'error', text1: '操作失败' });
+            // 非 200（如绑定超管运营号被拦截）由 request 拦截器统一弹错
           }
         },
       },
@@ -234,13 +255,14 @@ export default function CompanyManage() {
   };
 
   const groups: { title: string; rows: RowItem[] }[] =
-    role === 'admin'
+    role === 'masterOperator'
       ? [
           {
             title: '企业',
             rows: [
               { label: '企业信息', icon: <CompanyInfoIcon />, onPress: () => navigation.navigate('companyInfo') },
               { label: '成员管理', icon: <CompanyMemberIcon />, onPress: () => navigation.navigate('companyMembers') },
+              { label: '运营者管理', icon: <CompanyManagerIcon />, onPress: () => navigation.navigate('companyOperators') },
             ],
           },
           {
@@ -252,7 +274,6 @@ export default function CompanyManage() {
                 badge: memberAuditCount,
                 onPress: () => navigation.navigate('companyMemberAudit'),
               },
-              { label: '动态审核', icon: <CompanyBbsAuditIcon />, badge: bbsAuditCount, onPress: () => navigation.navigate('companyBbsAudit') },
             ],
           },
           {
@@ -274,7 +295,31 @@ export default function CompanyManage() {
             ],
           },
         ]
-      : role === 'member'
+      : role === 'operator'
+        ? [
+            {
+              title: '我的企业',
+              rows: [
+                {
+                  label: '企业合作池',
+                  icon: <CompanyPoolIcon />,
+                  badge: poolCount,
+                  onPress: () => navigation.navigate('myOpportunities', { tab: 'pool' }),
+                },
+                {
+                  label: '职位变更',
+                  icon: <CompanyJobIcon />,
+                  onPress: () =>
+                    navigation.navigate('companyApply', {
+                      cpId: userInfo?.cpId ?? '',
+                      type: '2',
+                      position: userInfo?.position ?? '',
+                    }),
+                },
+              ],
+            },
+          ]
+      : role === 'staff'
         ? [
             {
               title: '我的企业',
@@ -288,12 +333,6 @@ export default function CompanyManage() {
                       type: '2',
                       position: userInfo?.position ?? '',
                     }),
-                },
-                {
-                  label: '企业合作池',
-                  icon: <CompanyPoolIcon />,
-                  badge: poolCount,
-                  onPress: () => navigation.navigate('myOpportunities', { tab: 'pool' }),
                 },
               ],
             },
@@ -364,6 +403,17 @@ export default function CompanyManage() {
   return (
     <SafeView backgroundColor="#F6F7FB">
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+        {/* 个人号创建人引导条：管理功能在超管运营号上 */}
+        {showMasterGuide && (
+          <TouchableOpacity activeOpacity={0.8} style={styles.guideBar} onPress={() => openSwitchAccount()}>
+            <Text style={styles.guideText} numberOfLines={2}>
+              {masterAccount
+                ? `企业管理功能已迁移至超管运营号「${masterAccount.nickname || '超管运营号'}」，切换后即可管理`
+                : '你是企业创建人，切换到超管运营号后即可管理企业'}
+            </Text>
+            <Text style={styles.guideAction}>去切换</Text>
+          </TouchableOpacity>
+        )}
         {groups.map(g => (
           <View key={g.title}>
             <Text style={styles.groupTitle}>{g.title}</Text>
@@ -380,34 +430,29 @@ export default function CompanyManage() {
         {extraRows.length > 0 && (
           <View style={[styles.card, styles.standaloneCard]}>{extraRows.map(renderRow)}</View>
         )}
-        {role !== 'none' && (
-          isSuper && dissolveStatus === 1 ? (
-            <>
-              {/* 解散冷静期（figma 分组11 3454:7621）：退出企业 / 撤销解散 + 强制直接解散 */}
-              <View style={[styles.card, styles.standaloneCard]}>
-                {renderRow({ label: '退出企业', icon: <CompanyExitIcon color={DANGER} />, danger: true, onPress: onExit })}
-              </View>
-              <View style={[styles.card, styles.standaloneCard]}>
-                {renderRow({ label: '撤销解散', icon: <CompanyDissolveIcon />, danger: true, onPress: onRevokeDissolve })}
-                <View style={styles.divider} />
-                {renderRow({ label: '强制直接解散', icon: <CompanyDissolveIcon />, danger: true, onPress: onForceDissolve })}
-              </View>
-            </>
-          ) : isSuper ? (
-            /* 超管常态（figma 分组11 3454:7406）：退出企业 + 解散企业 */
+        {/* 底部危险区：普通员工（个人号）= 退出企业；超管运营者 = 解散企业（运营号是企业资产，无退出企业） */}
+        {role === 'staff' && (
+          <View style={[styles.card, styles.standaloneCard]}>
+            {renderRow({ label: '退出企业', icon: <CompanyExitIcon color={DANGER} />, danger: true, onPress: onExit })}
+          </View>
+        )}
+        {role === 'masterOperator' && (
+          dissolveStatus === 1 ? (
+            /* 解散冷静期（figma 分组11 3454:7621）：撤销解散 + 强制直接解散 */
             <View style={[styles.card, styles.standaloneCard]}>
-              {renderRow({ label: '退出企业', icon: <CompanyExitIcon color={DANGER} />, danger: true, onPress: onExit })}
+              {renderRow({ label: '撤销解散', icon: <CompanyDissolveIcon />, danger: true, onPress: onRevokeDissolve })}
               <View style={styles.divider} />
+              {renderRow({ label: '强制直接解散', icon: <CompanyDissolveIcon />, danger: true, onPress: onForceDissolve })}
+            </View>
+          ) : (
+            /* 超管常态（figma 分组11 3454:7406）：解散企业 */
+            <View style={[styles.card, styles.standaloneCard]}>
               {renderRow({
                 label: '解散企业',
                 icon: <CompanyDissolveIcon />,
                 danger: true,
                 onPress: () => navigation.navigate('enterpriseCancelWarning'),
               })}
-            </View>
-          ) : (
-            <View style={[styles.card, styles.standaloneCard]}>
-              {renderRow({ label: '退出企业', icon: <CompanyExitIcon color={DANGER} />, danger: true, onPress: onExit })}
             </View>
           )
         )}
@@ -421,6 +466,29 @@ const styles = StyleSheet.create({
   content: {
     padding: scaleSizeW(16),
     paddingBottom: scaleSizeH(40),
+  },
+  /** 个人号创建人引导条（切号管理企业） */
+  guideBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSizeW(10),
+    backgroundColor: '#EBF1FF',
+    borderRadius: scaleSizeW(10),
+    paddingHorizontal: scaleSizeW(14),
+    paddingVertical: scaleSizeH(12),
+    marginTop: scaleSizeH(14),
+    marginBottom: scaleSizeH(2),
+  },
+  guideText: {
+    flex: 1,
+    fontSize: setSpText(13),
+    lineHeight: setSpText(18),
+    color: '#2962D4',
+  },
+  guideAction: {
+    fontSize: setSpText(13),
+    fontWeight: '600',
+    color: '#2962D4',
   },
   groupTitle: {
     fontSize: setSpText(12),

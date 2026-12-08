@@ -11,6 +11,7 @@ import { ThemeProvider, useTheme } from '@/theme';
 import RootNavigator from '@/route';
 import { AppAlertHost } from '@/components/AppAlert';
 import { BindPhoneSheetHost } from '@/components/BindPhoneSheet';
+import { SwitchAccountSheetHost } from '@/components/SwitchAccountSheet';
 import { PushBannerHost } from '@/components/PushBanner';
 import { initWechat } from '@/utils/wechat';
 import { initPhoneLogin } from '@/native/PhoneLogin';
@@ -116,6 +117,7 @@ function Root() {
       <RootNavigator />
       <AppAlertHost />
       <BindPhoneSheetHost />
+      <SwitchAccountSheetHost />
       <Toast config={toastConfig} topOffset={80} />
       <PushBannerHost />
       {!consented && splashHidden && (

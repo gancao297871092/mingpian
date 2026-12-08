@@ -24,7 +24,7 @@ export type RootStackParamList = {
   draftBox: undefined;
   /** 私密动态（我的-发布 tab 顶部入口；/my/bbs/list visibility=2） */
   privateBbs: undefined;
-  bbsDetail: { id: string; isFollowed?: boolean; fromMy?: boolean; audit?: boolean };
+  bbsDetail: { id: string; isFollowed?: boolean; fromMy?: boolean };
   bbsShareImage: { id: string };
   search: { initialKeyword?: string } | undefined;
   editProfile: undefined;
@@ -33,7 +33,7 @@ export type RootStackParamList = {
   accountSecurity: undefined;
   accountCancelWarning: undefined;
   /** 注销账号-条件检测（入参为 cancel/check 返回的各 passed 项，0=未通过，仅展示未通过卡） */
-  accountCancelCheck: { punishPassed?: number; superAdminPassed?: number; onlyMemberPassed?: number } | undefined;
+  accountCancelCheck: { punishPassed?: number; superAdminPassed?: number; onlyMemberPassed?: number; operatorPassed?: number } | undefined;
   accountCancelVerify: undefined;
   verifyIdentity: { scene?: 'changePhone' | 'resetPassword' } | undefined;
   changePhoneVerify: { scene?: 'changePhone' | 'resetPassword' } | undefined;
@@ -73,7 +73,22 @@ export type RootStackParamList = {
   companyContactEdit: { id?: number | string; name?: string; position?: string; phone?: string } | undefined;
   companyMembers: undefined;
   companyMemberAudit: undefined;
-  companyBbsAudit: undefined;
+  /** 运营者管理（超管运营者专属；PRD V3.0） */
+  companyOperators: undefined;
+  /** 新建/编辑运营号（figma 4255:7840；传 operatorUserId 为编辑模式，role=2 超管席位绑定行锁定） */
+  companyOperatorCreate:
+    | {
+        operatorUserId?: number;
+        nickname?: string;
+        positions?: string[];
+        role?: number;
+        bindUserId?: number;
+        bindName?: string;
+        bindAvatar?: string;
+      }
+    | undefined;
+  /** 运营号职位编辑（figma 职位编辑 4255:9021；新建模式经 callbackKey 回传，编辑模式直接调 operator/update） */
+  companyOperatorPositions: { operatorUserId?: number; initial?: string[]; callbackKey?: string };
   companyCapCards: undefined;
   companyJoin: undefined;
   /** 对齐小程序 apply.vue：type=1申请职位 2职位变更申请 3编辑职位（2/3 需 position 回显，3 需 userId） */

@@ -101,11 +101,54 @@ export interface UserInfo {
   isCpShow?: number;
 }
 
+/**
+ * 企业运营号（影子号）可切换账号项（/auth/switchList 返回）。
+ * 影子号是 wq_user 真实行（userType=1），无手机号/微信，不能登录，只能由绑定人切号进入。
+ */
+export interface OperatorAccount {
+  /** 影子号 userId，/auth/switchAccount 必传 */
+  targetUserId: number;
+  /** 所属企业 ID */
+  cpId: number;
+  /** 1 普通运营者 / 2 超管运营者 */
+  role: number;
+  roleName?: string;
+  /** 展示名（影子号自有昵称，创建时录入，不跟随绑定人） */
+  nickname?: string;
+  realName?: string;
+  avatar?: string;
+  /** 影子号职位名列表（切号弹窗副标题「企业名·职位」数据源） */
+  positions?: string[];
+  /** 企业名称（用于拼接「@企业名」） */
+  companyName?: string;
+  /** 未读消息总数（留言+系统+互动，与 /message/count 同口径；弹窗行红点/数字） */
+  unreadCount?: number;
+}
+
 interface UserState {
+  /** 当前活跃 token（个人号或运营号；请求层只读它，对身份无感知） */
   token: string | null;
   userInfo: UserInfo | null;
+  /** 个人号 token（切入运营号后暂存于此，切回时恢复；个人号身份时为 null） */
+  personalToken: string | null;
+  /** 运营号 token（个人号身份时为 null） */
+  operatorToken: string | null;
+  /** 当前身份：personal 个人号 / operator 企业运营号 */
+  currentAccount: 'personal' | 'operator';
+  /** 当前运营号快照（切号时从 switchList 带入；个人号身份时为 null） */
+  operatorAccount: OperatorAccount | null;
+  /** 我可切换的运营号列表（/auth/switchList，个人号身份下维护） */
+  switchList: OperatorAccount[];
   setToken: (token: string | null) => void;
   setUserInfo: (info: UserInfo | null) => void;
+  setSwitchList: (list: OperatorAccount[]) => void;
+  /** 切入运营号：保存个人号 token，换上运营号 token（/auth/switchAccount 成功后调用） */
+  switchToOperator: (account: OperatorAccount, operatorToken: string) => void;
+  /** 切回个人号：直接换回本号 token，无需调接口 */
+  switchToPersonal: () => void;
+  /** 登录个人号成功后调用：重置一切切号状态（新账号绑定关系以 switchList 重新拉取为准） */
+  resetIdentity: () => void;
+  /** 退出登录 = 设备整体登出：双 token 与身份状态全清 */
   logout: () => void;
 }
 
@@ -114,6 +157,11 @@ export const useUserStore = create<UserState>()(
     set => ({
       token: null,
       userInfo: null,
+      personalToken: null,
+      operatorToken: null,
+      currentAccount: 'personal',
+      operatorAccount: null,
+      switchList: [],
       setToken: token => {
         if (token) {
           storageUtils.set('token', token);
@@ -130,10 +178,58 @@ export const useUserStore = create<UserState>()(
         }
         set({ userInfo });
       },
+      setSwitchList: switchList => set({ switchList }),
+      switchToOperator: (account, operatorToken) => {
+        set(state => {
+          // 从个人号切入时暂存个人号 token；运营号之间互切（理论上 1 对 1 不会发生）不覆盖
+          const personalToken = state.currentAccount === 'personal' ? state.token : state.personalToken;
+          if (operatorToken) {
+            storageUtils.set('token', operatorToken);
+          }
+          return {
+            personalToken,
+            operatorToken,
+            operatorAccount: account,
+            currentAccount: 'operator' as const,
+            token: operatorToken,
+          };
+        });
+      },
+      switchToPersonal: () => {
+        set(state => {
+          const personalToken = state.personalToken;
+          if (personalToken) {
+            storageUtils.set('token', personalToken);
+          }
+          return {
+            token: personalToken,
+            personalToken: null,
+            operatorToken: null,
+            operatorAccount: null,
+            currentAccount: 'personal' as const,
+          };
+        });
+      },
+      resetIdentity: () =>
+        set({
+          personalToken: null,
+          operatorToken: null,
+          currentAccount: 'personal',
+          operatorAccount: null,
+          switchList: [],
+        }),
       logout: () => {
         storageUtils.remove('token');
         storageUtils.remove('userInfo');
-        set({ token: null, userInfo: null });
+        set({
+          token: null,
+          userInfo: null,
+          personalToken: null,
+          operatorToken: null,
+          currentAccount: 'personal',
+          operatorAccount: null,
+          switchList: [],
+        });
       },
     }),
     {
@@ -142,3 +238,13 @@ export const useUserStore = create<UserState>()(
     },
   ),
 );
+
+/** 当前是否企业运营号（影子号）身份：以本地切号标记为准，userType=1 兜底（冷启动恢复后两者一致） */
+export const selectIsOperator = (s: UserState) =>
+  s.currentAccount === 'operator' || s.userInfo?.wqUser?.userType === 1;
+/** 当前是否超管运营者身份（运营者管理/成员审核等超管专属入口的判定） */
+export const selectIsMasterOperator = (s: UserState) =>
+  selectIsOperator(s) && (s.operatorAccount?.role === 2 || s.userInfo?.isMaster === 1);
+/** 当前是否普通运营者身份 */
+export const selectIsNormalOperator = (s: UserState) =>
+  selectIsOperator(s) && !selectIsMasterOperator(s);

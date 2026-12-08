@@ -26,7 +26,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
 import { API } from '@/api';
-import { useUserStore } from '@/store/user';
+import { openSwitchAccount } from '@/components/SwitchAccountSheet';
+import { selectIsOperator, useUserStore } from '@/store/user';
 import { selectCompanyPendingCount, useCompanyStore } from '@/store/company';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { listDrafts } from '@/utils/draftStore';
@@ -40,6 +41,7 @@ import {
   EntryWorkbenchIcon,
   MyCardIcon,
   ServiceIcon,
+  SwitchAccountIcon,
   TabCommentIcon,
   TabFavIcon,
   TabLikeIcon,
@@ -72,11 +74,20 @@ export default function My() {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const { token, userInfo, setUserInfo } = useUserStore();
-  console.log('userInfo', userInfo);
+  const isOperator = useUserStore(selectIsOperator);
+  const switchList = useUserStore(s => s.switchList);
+  const setSwitchList = useUserStore(s => s.setSwitchList);
   const wqUser = userInfo?.wqUser;
   const cpName = userInfo?.cpName || wqUser?.cpName;
   const cpId = userInfo?.cpId ?? wqUser?.cpId;
   const myId = wqUser?.id ?? 0;
+  /** 运营号身份下昵称统一拼「@企业名」后缀（PRD V3.0 展示规则） */
+  const displayName = (() => {
+    const base = wqUser?.username || wqUser?.nickname || '未登录';
+    return isOperator && cpName ? `${base}@${cpName}` : base;
+  })();
+  /** 切号入口可见：运营号身份（切回个人号）或个人号有可切换运营号 */
+  const canSwitchAccount = !!token && (isOperator || switchList.length > 0);
 
   /** 锁图标：tab 始终显示，仅锁样式受隐私字段控制（0-私密显示锁 1-公开不显示） */
   const favLocked = Number(wqUser?.isFavoritePrivate ?? 1) === 0;
@@ -164,10 +175,17 @@ export default function My() {
             useCompanyStore.getState().fetchMineBadges();
           })
           .catch(() => { });
+        // 切号弹窗数据源（仅个人号身份下有数据；运营号身份沿用缓存，空列表=隐藏切号入口）
+        if (useUserStore.getState().currentAccount === 'personal') {
+          API.auth
+            .switchList()
+            .then(res => setSwitchList(res.data?.list ?? []))
+            .catch(() => {});
+        }
         // IP 属地同步（24h 节流，城市变化时更新服务端并本地补丁）
         syncIpCity();
       }
-    }, [token, setUserInfo]),
+    }, [token, setUserInfo, setSwitchList]),
   );
 
   // 无系统头：状态栏直接压在背景图上，需白色图标；吸顶后背景变白切回深色
@@ -237,12 +255,15 @@ export default function My() {
   ];
 
   // 业务员工作台仅万企业务员可见（isYwy 1/2，对齐小程序 moreSets 展客管理 v-if="userInfo.isYwy"）
+  // PRD V3.0：运营号身份隐藏「认证中心」「业务员工作台」；入口名个人号=「我的企业」、运营号=「企业管理」
   const entries: { label: string; icon: React.ReactNode; badge?: number; onPress: () => void }[] = [
-    { label: '企业管理', icon: <EntryCompanyIcon />, badge: companyPendingCount, onPress: () => navigation.navigate('companyManage') },
-    ...(userInfo?.isYwy 
+    { label: isOperator ? '企业管理' : '我的企业', icon: <EntryCompanyIcon />, badge: companyPendingCount, onPress: () => navigation.navigate('companyManage') },
+    ...(userInfo?.isYwy && !isOperator
       ? [{ label: '业务员工作台', icon: <EntryWorkbenchIcon />, badge: workbenchTodo, onPress: () => navigation.navigate('workbench') }]
       : []),
-    { label: '认证中心', icon: <EntryCertIcon />, onPress: () => navigation.navigate('certificationCenter') },
+    ...(!isOperator
+      ? [{ label: '认证中心', icon: <EntryCertIcon />, onPress: () => navigation.navigate('certificationCenter') }]
+      : []),
     { label: '浏览记录', icon: <EntryHistoryIcon />, onPress: () => navigation.navigate('browseHistory') },
   ];
 
@@ -397,7 +418,20 @@ export default function My() {
                   transition={150}
                 />
                 <View style={styles.profileText}>
-                  <Text style={styles.nickname}>{wqUser?.username || wqUser?.nickname || '未登录'}</Text>
+                  <View style={styles.nicknameRow}>
+                    <Text style={styles.nickname} numberOfLines={1}>{displayName}</Text>
+                    {canSwitchAccount && (
+                      <TouchableOpacity
+                        activeOpacity={0.7}
+                        hitSlop={8}
+                        style={styles.switchBtn}
+                        onPress={openSwitchAccount}
+                        accessibilityLabel="切换账号"
+                      >
+                        <SwitchAccountIcon />
+                      </TouchableOpacity>
+                    )}
+                  </View>
                   {!!cpName && (
                     // 点击公司名跳转企业主页（对齐 UserHome 的交互）
                     <TouchableOpacity
@@ -489,7 +523,7 @@ export default function My() {
               <Reanimated.View style={[styles.stickyNick, nickStyle]}>
                 <View style={styles.stickyNickInner}>
                   <Text style={styles.stickyName} numberOfLines={1}>
-                    {wqUser?.username || wqUser?.nickname || ''}
+                    {displayName === '未登录' ? '' : displayName}
                   </Text>
                   <View style={styles.stickyIcons}>
                     {/* <TouchableOpacity activeOpacity={0.7} hitSlop={8} onPress={onSettings}>
@@ -630,6 +664,20 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#FFFFFF',
     lineHeight: scaleSizeH(24),
+    flexShrink: 1,
+  },
+  nicknameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  switchBtn: {
+    marginLeft: scaleSizeW(8),
+    width: scaleSizeW(26),
+    height: scaleSizeW(26),
+    borderRadius: scaleSizeW(13),
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   companyRow: {
     flexDirection: 'row',

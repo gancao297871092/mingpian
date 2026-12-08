@@ -12,7 +12,7 @@ const GRAY = '#6C6C6C';
 
 interface CheckItem {
   /** 对应 cancel/check 返回的字段，0=未通过时展示该卡 */
-  key: 'punishPassed' | 'superAdminPassed' | 'onlyMemberPassed';
+  key: 'punishPassed' | 'superAdminPassed' | 'onlyMemberPassed' | 'operatorPassed';
   /** 条件名（通过时显示的描述） */
   condition: string;
   /** 未通过原因 */
@@ -21,7 +21,7 @@ interface CheckItem {
   actions: string[];
 }
 
-/** 三项检测与 figma 分组11「注销条件检测」3465:6854 三张卡一一对应 */
+/** 三项检测与 figma 分组11「注销条件检测」3465:6854 三张卡一一对应；V3.0 新增运营号检测（后端 cancel/check 返回 operatorPassed） */
 const CHECK_ITEMS: CheckItem[] = [
   {
     key: 'punishPassed',
@@ -34,6 +34,12 @@ const CHECK_ITEMS: CheckItem[] = [
     condition: '非企业超级管理员',
     problem: '当前为企业超级管理员',
     actions: ['  - 先移交企业超级管理员权限后，再注销帐号', '  - 或先解散企业（企业管理 → 解散企业）'],
+  },
+  {
+    key: 'operatorPassed',
+    condition: '未绑定超管运营号',
+    problem: '你名下绑定了超管运营号',
+    actions: ['  - 请先在「运营者管理」将超管移交给其他运营号后，再注销帐号'],
   },
   {
     key: 'onlyMemberPassed',

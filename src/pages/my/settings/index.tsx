@@ -7,7 +7,8 @@ import { Image as ExpoImage } from 'expo-image';
 import Toast from 'react-native-toast-message';
 import SafeView from '@/components/SafeView';
 import { unbindPush } from '@/utils/push';
-import { useUserStore } from '@/store/user';
+import { openSwitchAccount } from '@/components/SwitchAccountSheet';
+import { selectIsOperator, useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import {
   SettingAboutIcon,
@@ -18,7 +19,7 @@ import {
   SettingHelpIcon,
   SettingLogoutIcon,
   SettingPrivacyIcon,
-  // SettingSwitchIcon（切换账号行已下线，恢复时一并解开）
+  SettingSwitchIcon,
 } from './settingsIcons';
 import type { RootStackParamList } from '@/route/map';
 
@@ -53,6 +54,10 @@ function Section({ title, rows }: { title?: string; rows: RowItem[] }) {
 export default function Settings() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const logout = useUserStore(s => s.logout);
+  const isOperator = useUserStore(selectIsOperator);
+  const switchList = useUserStore(s => s.switchList);
+  /** 切号入口可见：运营号身份（切回个人号）或个人号有可切换运营号（与「我的」页昵称旁入口同规则） */
+  const canSwitchAccount = isOperator || switchList.length > 0;
 
   const onClearCache = () => {
     AppAlert.alert('清理缓存', '确定要清理本地缓存吗？', [
@@ -70,21 +75,10 @@ export default function Settings() {
     ]);
   };
 
-  // 切换账号入口已随设置行一起下线；恢复时连同下方被注释的「切换账号」行一起解开
-  // const onSwitchAccount = () => {
-  //   AppAlert.alert('切换账号', '确定要切换账号吗？', [
-  //     { text: '取消', style: 'cancel' },
-  //     {
-  //       text: '确定',
-  //       onPress: () => {
-  //         // 切换账号前解绑推送（设备不再收到当前账号的定向推送）
-  //         unbindPush();
-  //         logout();
-  //         navigation.reset({ index: 0, routes: [{ name: 'login' }] });
-  //       },
-  //     },
-  //   ]);
-  // };
+  // 切换账号 = 底部弹窗选号（企业运营号体系 V3.0），不再是「登出回登录页」
+  const onSwitchAccount = () => {
+    openSwitchAccount();
+  };
 
   const onLogout = () => {
     AppAlert.alert('退出登录', '确定要退出当前账号吗？', [
@@ -112,7 +106,10 @@ export default function Settings() {
         <Section
           title="账号"
           rows={[
-            { label: '账号与安全', icon: <SettingAccountIcon />, onPress: () => navigation.navigate('accountSecurity') },
+            // PRD V3.0：运营号无手机/微信/实名，隐藏「账号与安全」
+            ...(!isOperator
+              ? [{ label: '账号与安全', icon: <SettingAccountIcon />, onPress: () => navigation.navigate('accountSecurity') }]
+              : []),
             { label: '隐私与权限', icon: <SettingPrivacyIcon />, onPress: () => navigation.navigate('privacySettings') },
           ]}
         />
@@ -132,7 +129,9 @@ export default function Settings() {
         />
         <Section
           rows={[
-            // { label: '切换账号', icon: <SettingSwitchIcon />, onPress: onSwitchAccount },
+            ...(canSwitchAccount
+              ? [{ label: '切换账号', icon: <SettingSwitchIcon />, onPress: onSwitchAccount }]
+              : []),
             { label: '退出登录', icon: <SettingLogoutIcon />, onPress: onLogout },
           ]}
         />

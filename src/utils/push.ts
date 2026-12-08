@@ -76,7 +76,7 @@ function routeNotice(p: Record<string, any>): void {
       else openMessageCenter('interaction');
       break;
     case 4: // 动态管理员审核通知
-      if (bizId) navigationRef.navigate('bbsDetail', { id: String(bizId), audit: true });
+      if (bizId) navigationRef.navigate('bbsDetail', { id: String(bizId) });
       else openMessageCenter('system');
       break;
     case 5: // 商机更新

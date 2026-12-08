@@ -34,6 +34,19 @@ export namespace API {
     export function mobileBind(data: { token?: string; phone?: string; authCode?: string; code?: string }) {
       return request.post<any>('/auth/mobile/bind', data);
     }
+
+    /** 我可切换的企业运营号列表（切号弹窗数据源；list 为空=没有可切换的运营号） */
+    export function switchList() {
+      return request.get<{ list: import('@/store/user').OperatorAccount[] }>('/auth/switchList');
+    }
+    /**
+     * 切号（个人号 → 运营号）：后端校验通过后签发影子号新 token。
+     * 切回个人号无需调接口，直接换回本地保存的个人号 token（useUserStore.switchToPersonal）。
+     * 失败 msg 由拦截器直接弹提示（目标非运营号/已停用/未绑定你/已离职）。
+     */
+    export function switchAccount(data: { targetUserId: number }) {
+      return request.post<{ token: string; userId: number; cpId: number }>('/auth/switchAccount', data);
+    }
   }
 
   export namespace message {
@@ -296,11 +309,13 @@ export namespace API {
       );
     }
 
-    /** 注销账号条件检测（/user/cancel/check：三项 passed=1 通过 0 未通过，allPassed=1 全部通过） */
+    /** 注销账号条件检测（/user/cancel/check：passed=1 通过 0 未通过，allPassed=1 全部通过；V3.0 新增 operatorPassed 超管运营号检测） */
     export interface CancelCheckResult {
       punishPassed?: number;
       superAdminPassed?: number;
       onlyMemberPassed?: number;
+      /** V3.0：名下未绑定超管运营号才通过（0=需先移交超管） */
+      operatorPassed?: number;
       allPassed?: number;
     }
     export function cancelCheck() {
@@ -754,17 +769,9 @@ export namespace API {
     export function memberList(data: { name?: string; pageNum?: number; pageSize?: number }) {
       return request.post<any>('/company/user/list', data);
     }
-    /** 踢出成员 */
+    /** 踢出成员（V3.0 联动：绑普通运营号自动解绑回空置；绑超管运营号拦截） */
     export function memberDel(data: { cuId: number | string; toUserId: number | string }) {
       return request.post<any>('/company/user/del', data);
-    }
-    /** 设为管理员 */
-    export function memberSetMaster(data: { cuId: number | string; toUserId: number | string }) {
-      return request.post<any>('/company/user/setMaster', data);
-    }
-    /** 取消管理员 */
-    export function memberDelMaster(data: { cuId: number | string; toUserId: number | string }) {
-      return request.post<any>('/company/user/delMaster', data);
     }
     /** 设为客服 */
     export function memberSetKf(data: { cuId: number | string; toUserId: number | string }) {
@@ -777,10 +784,6 @@ export namespace API {
     /** 设客服前检查：data 为 false 时需确认是否移交客服 */
     export function memberSetKfCheck(data: { cuId: number | string; toUserId: number | string }) {
       return request.post<any>('/company/user/setKf/check', data);
-    }
-    /** 移交超管 */
-    export function memberHandOver(data: { cuId: number | string; toUserId: number | string }) {
-      return request.post<any>('/company/user/master/handOver', data);
     }
     /** 成员审核列表（/company/auth/list，对齐小程序 persionExamine） */
     export function authList(data: { pageNum?: number; pageSize?: number }) {
@@ -908,18 +911,6 @@ export namespace API {
     export function contactDel(params: { id: number | string }) {
       return request.get<any>('/company/contact/del', { params });
     }
-    /** 动态审核列表（对齐小程序 dynamicsEx） */
-    export function bbsCheckList(data: { name?: string; pageNum?: number; pageSize?: number }) {
-      return request.post<any>('/company/bbs/check/list', data);
-    }
-    /** 动态审核详情（审核场景替代 /circle/bbs/getOne） */
-    export function bbsCheckDetail(params: { bbsId: number | string }) {
-      return request.get<any>('/company/bbs/check/detail', { params });
-    }
-    /** 动态审核操作（status: 1通过 4拒绝；拒绝需传 msg 理由） */
-    export function bbsCheckDo(data: { bbsId: number | string; status: number; msg?: string }) {
-      return request.post<any>('/company/bbs/check/do', data);
-    }
     /** 企业主页详情（免登录，Redis 缓存 7 天；含 mediaLinkList 封面媒体、treeVOList 菜单树；每次调用浏览量+1） */
     export function main(params: { cpId: number | string }) {
       return request.get<any>('/company/main', { params });
@@ -960,6 +951,96 @@ export namespace API {
     /** 强制直接解散（/company/dissolve/force：冷静期内跳过冷静期立即生效） */
     export function dissolveForce() {
       return request.post<any>('/company/dissolve/force');
+    }
+
+    /** 企业运营号（影子号）席位管理：全部接口仅超管运营号身份可调用，否则后端报错「仅超管运营者可操作，请先切换到超管运营号」 */
+    export namespace operator {
+      /** 运营号席位项（/company/operator/list 返回） */
+      export interface OperatorItem {
+        /** 影子号 userId（bind/unbind/transferMaster 用） */
+        operatorUserId?: number;
+        cpId?: number;
+        /** 1 普通运营者 / 2 超管运营者 */
+        role?: number;
+        roleName?: string;
+        /** 绑定人个人号 userId（可空） */
+        bindUserId?: number | null;
+        /** 1 空置 / 0 已绑定 */
+        isVacant?: number;
+        /** 绑定人展示名（真实姓名优先） */
+        bindName?: string;
+        bindAvatar?: string;
+        /** 影子号展示名（创建时输入的自有昵称，不跟随绑定人） */
+        shadowNickname?: string;
+        shadowAvatar?: string;
+        bindTime?: string;
+        createTime?: string;
+        /** 绑定人职位名列表（可空） */
+        bindPositions?: string[];
+        /** 影子号职位名列表（创建/编辑时录入） */
+        positions?: string[];
+        /** 影子号职位（逗号拼接单字段，席位卡展示用） */
+        shadowPosition?: string;
+      }
+      /** 变更留痕项 */
+      export interface OperatorLogItem {
+        /** 1 绑定 / 2 解绑 / 3 换绑 / 4 移交超管 / 5 新建 */
+        changeType?: number;
+        fromUserId?: number;
+        fromName?: string;
+        toUserId?: number;
+        toName?: string;
+        remark?: string;
+        createTime?: string;
+      }
+      /** 运营者席位列表返回（含配额字段，满员预判用 currentLimit） */
+      export interface OperatorListResult {
+        list?: OperatorItem[];
+        /** 当前已绑定（非空置）数量 */
+        boundCount?: number;
+        /** 配额总上限（默认 3，网页后台可扩容） */
+        totalLimit?: number;
+        /** 同 totalLimit */
+        currentLimit?: number;
+      }
+      /** 运营者席位列表（含空置席位与配额字段） */
+      export function list() {
+        return request.get<OperatorListResult>('/company/operator/list');
+      }
+      /**
+       * 新建运营号：nickname 必填（影子号自有昵称，同企业运营号重名拒绝）；
+       * positions 可选（可输入新职位名，后端自动建职位关联）；bindUserId 可选，不传=建空置号。
+       * 固定创建普通运营者（超管只能由移交产生）。满员报错「运营号数量已达上限（N个），请联系平台扩容」。
+       */
+      export function create(data: { nickname: string; positions?: string[]; bindUserId?: number }) {
+        return request.post<{ operatorUserId?: number }>('/company/operator/create', data);
+      }
+      /**
+       * 编辑运营号：nickname 可选（同企业其他运营号重名拒绝，不传不修改）；
+       * positions 可选，替换语义（停用全部旧职位关系后按新列表重建，不传不修改）。
+       */
+      export function update(data: { operatorUserId: number; nickname?: string; positions?: string[] }) {
+        return request.post<any>('/company/operator/update', data);
+      }
+      /** 绑定/换绑在职员工（已绑过其他人=换绑；昵称自有不再覆盖，头像/实名跟随新绑定人，写换绑留痕） */
+      export function bind(data: { operatorUserId: number; bindUserId: number }) {
+        return request.post<any>('/company/operator/bind', data);
+      }
+      /** 解绑运营号（变空置，名下资产保留归企业；超管运营号需先移交超管后再解绑） */
+      export function unbind(data: { operatorUserId: number }) {
+        return request.post<any>('/company/operator/unbind', data);
+      }
+      /**
+       * 移交超管：fromOperatorUserId 必须是当前登录人自己的超管席位；接收方须为已绑定在职员工的普通运营号。
+       * 成功后当前 token 身份降级为普通运营号，前端需重新调 /auth/switchAccount 刷新身份（或切回个人号）。
+       */
+      export function transferMaster(data: { fromOperatorUserId: number; toOperatorUserId: number }) {
+        return request.post<any>('/company/operator/transferMaster', data);
+      }
+      /** 操作留痕（倒序，最多 100 条） */
+      export function logs() {
+        return request.get<{ list?: OperatorLogItem[] }>('/company/operator/logs');
+      }
     }
   }
 
@@ -1436,6 +1517,11 @@ export interface LinkDiscoveryPage extends LinkPageResult<LinkOpportunityItem> {
 export interface LinkHomeSummary {
   signalDeliveringCount: number;
   pendingResponseCount: number;
+  /**
+   * 链接页分级（PRD V3.0）：NONE 无企业（仅产业正在发生）/ STAFF 普通员工（+合作发现只读）/
+   * OPERATOR 运营号（完整：信号+合作中心+合作池）。老版本后端无此字段时按本地身份兜底。
+   */
+  linkRole?: 'NONE' | 'STAFF' | 'OPERATOR';
   latestDirection: {
     opportunityId: number;
     title: string;

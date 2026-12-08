@@ -13,7 +13,7 @@ import EmptyState from '@/components/EmptyState';
 import ListFooter from '@/components/ListFooter';
 import { API } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
-import { useUserStore } from '@/store/user';
+import { useUserStore, selectIsMasterOperator } from '@/store/user';
 import type { RootStackParamList } from '@/route/map';
 import { HistorySearchIcon } from '../myIcons';
 import { ClearIcon } from '@/pages/card/cardList/icons';
@@ -23,7 +23,7 @@ const GRAY = '#6C6C6C';
 const PAGE_SIZE = 20;
 const ACTION_W = scaleSizeW(71);
 
-/** 企业成员（/company/user/list，对齐小程序 personManage） */
+/** 企业成员（/company/user/list，对齐小程序 personManage；V3.0 起仅返回自然人，影子号不出现） */
 interface Member {
   /** 企业用户关系 id（操作接口的 cuId） */
   id: number;
@@ -34,11 +34,13 @@ interface Member {
   position?: string;
   /** 超管 */
   isMaster?: number;
-  /** 管理员 */
+  /** 管理员（旧体系字段，V3.0 个人号不再设管理员，存量数据仅展示） */
   isManager?: number;
   /** 客服 */
   isKf?: number;
   defaultCardId?: number;
+  /** 名下绑定的运营号角色：1 普通运营者 / 2 超管运营者（设计稿「已绑普通/超管运营号」标签数据源） */
+  bindOperatorRole?: number;
 }
 
 interface Action {
@@ -54,13 +56,14 @@ function roleBadge(m: Member): { text: string; color: string } | null {
   return null;
 }
 
-/** 成员管理（figma 成员管理 1205:4972，对齐小程序 personManage：左滑 踢出/管理员/编辑职位/客服/移交超管） */
+/** 成员管理（figma 分组12 成员管理 4152:8730；PRD V3.0：仅超管运营者可进，左滑=踢出/编辑职位/客服，管理员与移交超管已下线移至「运营者管理」） */
 export default function CompanyMembers() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { userInfo } = useUserStore();
+  const isMasterOperator = useUserStore(selectIsMasterOperator);
   const myId = userInfo?.wqUser?.id ?? 0;
-  const myIsMaster = userInfo?.isMaster === 1;
-  const myIsManager = userInfo?.isManager === 1;
+  /** 管理权：超管运营者身份（兼容存量个人号超管 isMaster=1，selector 已含兜底） */
+  const myIsMaster = isMasterOperator;
 
   const [list, setList] = useState<Member[]>([]);
   const [page, setPage] = useState(1);
@@ -158,6 +161,7 @@ export default function CompanyMembers() {
       return [{ label: '编辑\n职位', color: '#8B5CF6', onPress: () => onEditPosition(m, closeRow) }];
     }
     const params = { cuId: m.id, toUserId: m.userId };
+    // PRD V3.0：仅超管运营者有管理操作；「设/取消管理员」「移交超管」接口已下线（移交超管改去「运营者管理」）
     if (myIsMaster) {
       return [
         {
@@ -165,62 +169,10 @@ export default function CompanyMembers() {
           color: '#EF4444',
           onPress: () => {
             closeRow();
-            AppAlert.alert('踢出成员', `确认将「${m.realName || ''}」移出企业？`, [
+            // 后端联动：绑普通运营号自动解绑回空置；绑超管运营号拦截（文案直接 toast）
+            AppAlert.alert('踢出成员', `确认将「${m.realName || ''}」移出企业？\n若其名下绑定了运营号，将自动解绑回空置。`, [
               { text: '取消', style: 'cancel' },
-              { text: '踢出', style: 'destructive', onPress: () => runAction(() => API.company.memberDel(params)) },
-            ]);
-          },
-        },
-        {
-          label: m.isManager === 1 ? '取消\n管理员' : '设为\n管理员',
-          color: '#36BE69',
-          onPress: () => {
-            closeRow();
-            runAction(() => (m.isManager === 1 ? API.company.memberDelMaster(params) : API.company.memberSetMaster(params)));
-          },
-        },
-        { label: '编辑\n职位', color: '#8B5CF6', onPress: () => onEditPosition(m, closeRow) },
-        {
-          label: m.isKf === 1 ? '取消\n客服' : '设为\n客服',
-          color: PRIMARY,
-          onPress: () => onToggleKf(m, closeRow),
-        },
-        {
-          label: '移交\n超管',
-          color: '#F2722C',
-          onPress: () => {
-            closeRow();
-            AppAlert.alert('提示', '移交后您将失去管理员权限，确认移交吗？', [
-              { text: '取消', style: 'cancel' },
-              {
-                text: '确认',
-                onPress: async () => {
-                  try {
-                    const res = await API.company.memberHandOver(params);
-                    if (res.code !== '200') return;
-                    Toast.show({ type: 'success', text1: '移交成功' });
-                    setTimeout(() => navigation.goBack(), 500);
-                  } catch {
-                    Toast.show({ type: 'error', text1: '操作失败' });
-                  }
-                },
-              },
-            ]);
-          },
-        },
-      ];
-    }
-    if (myIsManager) {
-      if (m.isManager === 1) return [];
-      return [
-        {
-          label: '踢出',
-          color: '#EF4444',
-          onPress: () => {
-            closeRow();
-            AppAlert.alert('踢出成员', `确认将「${m.realName || ''}」移出企业？`, [
-              { text: '取消', style: 'cancel' },
-              { text: '踢出', style: 'destructive', onPress: () => runAction(() => API.company.memberDel(params)) },
+              { text: '踢出', style: 'destructive', onPress: () => runAction(() => API.company.memberDel(params), '已踢出') },
             ]);
           },
         },
@@ -280,7 +232,16 @@ export default function CompanyMembers() {
             )}
           </View>
           <View style={styles.rowText}>
-            <Text style={styles.rowName} numberOfLines={1}>{item.realName || ''}</Text>
+            <View style={styles.rowNameWrap}>
+              <Text style={styles.rowName} numberOfLines={1}>{item.realName || ''}</Text>
+              {!!item.bindOperatorRole && (
+                <View style={[styles.bindTag, item.bindOperatorRole === 2 ? styles.bindTagMaster : styles.bindTagNormal]}>
+                  <Text style={[styles.bindTagText, item.bindOperatorRole === 2 ? styles.bindTagTextMaster : styles.bindTagTextNormal]}>
+                    {item.bindOperatorRole === 2 ? '已绑超管运营号' : '已绑普通运营号'}
+                  </Text>
+                </View>
+              )}
+            </View>
             {/* 职位过长时单行省略，避免撑开多行挤压列表 */}
             <Text style={styles.rowPosition} numberOfLines={1}>
               {positions.map((p, i) => (
@@ -433,6 +394,35 @@ const styles = StyleSheet.create({
     fontSize: setSpText(15),
     lineHeight: setSpText(16),
     color: '#000000',
+    flexShrink: 1,
+  },
+  rowNameWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSizeW(5),
+  },
+  /** 「已绑运营号」标签（figma 分组12 成员管理 4223:7880/7883：实色胶囊无描边，padding 2×5；
+   *  超管=橙底#FFF0E7橙字#F2722C，普通=淡蓝底#F2F6FF蓝字#2962D4） */
+  bindTag: {
+    borderRadius: scaleSizeW(90),
+    paddingHorizontal: scaleSizeW(5),
+    paddingVertical: scaleSizeH(2),
+  },
+  bindTagMaster: {
+    backgroundColor: '#FFF0E7',
+  },
+  bindTagNormal: {
+    backgroundColor: '#F2F6FF',
+  },
+  bindTagText: {
+    fontSize: setSpText(10),
+    lineHeight: setSpText(14),
+  },
+  bindTagTextMaster: {
+    color: '#F2722C',
+  },
+  bindTagTextNormal: {
+    color: PRIMARY,
   },
   rowPosition: {
     fontSize: setSpText(14),

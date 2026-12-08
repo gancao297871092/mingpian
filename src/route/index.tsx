@@ -76,7 +76,10 @@ import CompanyModuleEdit from '@/pages/my/company/CompanyModuleEdit';
 import CompanyContactEdit from '@/pages/my/company/CompanyContactEdit';
 import CompanyMembers from '@/pages/my/company/CompanyMembers';
 import CompanyMemberAudit from '@/pages/my/company/CompanyMemberAudit';
-import CompanyBbsAudit from '@/pages/my/company/CompanyBbsAudit';
+import CompanyOperators from '@/pages/my/company/CompanyOperators';
+import CompanyOperatorCreate from '@/pages/my/company/CompanyOperatorCreate';
+import CompanyOperatorPositions from '@/pages/my/company/CompanyOperatorPositions';
+
 import CompanyCapCards from '@/pages/my/company/CompanyCapCards';
 import CapCardEdit from '@/pages/my/company/CapCardEdit';
 import CompanyJoin from '@/pages/my/company/CompanyJoin';
@@ -730,10 +733,30 @@ export default function RootNavigator() {
           }}
         />
         <Stack.Screen
-          name="companyBbsAudit"
-          component={CompanyBbsAudit}
+          name="companyOperators"
+          component={CompanyOperators}
           options={{
-            title: '动态审核',
+            title: '运营者管理',
+            headerStyle: { backgroundColor: '#F6F7FB' },
+            headerTitleStyle: { color: '#000000' },
+            headerShadowVisible: false,
+          }}
+        />
+        <Stack.Screen
+          name="companyOperatorCreate"
+          component={CompanyOperatorCreate}
+          options={{
+            title: '新建运营号',
+            headerStyle: { backgroundColor: '#F6F7FB' },
+            headerTitleStyle: { color: '#000000' },
+            headerShadowVisible: false,
+          }}
+        />
+        <Stack.Screen
+          name="companyOperatorPositions"
+          component={CompanyOperatorPositions}
+          options={{
+            title: '职位编辑',
             headerStyle: { backgroundColor: '#F6F7FB' },
             headerTitleStyle: { color: '#000000' },
             headerShadowVisible: false,

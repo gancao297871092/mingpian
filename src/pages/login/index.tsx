@@ -37,7 +37,7 @@ export default function LoginHome({ navigation }: Props) {
   const [wechatLoading, setWechatLoading] = useState(false);
   const wechatPending = useRef(false);
   const phonePending = useRef(false);
-  const { setToken, setUserInfo } = useUserStore();
+  const { setToken, setUserInfo, resetIdentity } = useUserStore();
   // 协议同意弹窗：记录被拦截、待用户同意后继续的登录动作
   const [agreeVisible, setAgreeVisible] = useState(false);
   const agreementReturn = useAgreementReturn(navigation, setAgreeVisible);
@@ -89,6 +89,7 @@ export default function LoginHome({ navigation }: Props) {
         throw new Error(res.msg || '登录失败，请重试');
       }
       setUserInfo(null);
+      resetIdentity();
       setToken(res.data.token);
       // 先跳首页，避免后端请求期间露出登录页；用户信息后台拉取
       navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
@@ -148,6 +149,7 @@ export default function LoginHome({ navigation }: Props) {
       }
       if (res.data.token) {
         setUserInfo(null);
+        resetIdentity();
         setToken(res.data.token);
         try {
           const info = await API.user.info();

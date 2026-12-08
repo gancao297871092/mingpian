@@ -34,7 +34,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'otherLogin'>;
 
 export default function OtherNumberLogin({ navigation }: Props) {
   const theme = useTheme();
-  const { setToken, setUserInfo } = useUserStore();
+  const { setToken, setUserInfo, resetIdentity } = useUserStore();
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [authCode, setAuthCode] = useState('');
@@ -130,6 +130,7 @@ export default function OtherNumberLogin({ navigation }: Props) {
       const res = await API.auth.login({ phone, authCode, code });
       const { code: respCode, msg, data } = res;
       if (respCode === '200' && data?.token) {
+        resetIdentity();
         setToken(data.token);
         // 获取用户信息（同步小程序逻辑）
         try {
