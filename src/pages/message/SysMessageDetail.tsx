@@ -38,9 +38,10 @@ export default function SysMessageDetail() {
   /** 业务跳转：businessType 映射（未知类型不显示按钮） */
   const bizTarget = useCallback((): { label: string; onPress: () => void } | null => {
     const msgCode = String(msg?.msgCode ?? '').trim();
-    // 企业认证通过（V3.0 影子号）：引导切换至超管运营号；个人号身份下才显示（打开即拉 switchList）
+    // 对齐后端 sendCompanyCheckMsg：按消息编码识别，不依赖通知正文或本地切号列表缓存。
+    // 个人号打开弹层时会刷新 /auth/switchList，获取认证通过后新创建的超管运营号。
     if (msgCode === 'COMPANY_CHECK_PASS') {
-      return currentAccount === 'personal' ? { label: '去切换运营号', onPress: () => openSwitchAccount() } : null;
+      return currentAccount === 'personal' ? { label: '切换账号', onPress: openSwitchAccount } : null;
     }
     if (!msg?.businessId || !msg.businessType) return null;
     // 审核未通过：业务实体未入库/不可见（企业审核驳回无企业页可看，推送路由同样不跳详情），不显示跳转按钮

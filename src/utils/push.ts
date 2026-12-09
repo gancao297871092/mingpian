@@ -117,8 +117,9 @@ function routeInnerMsg(p: Record<string, any>): void {
   const msgCode = String(p.msgCode ?? '').trim();
   const bizId = toNum(p.businessId);
   switch (msgCode) {
-    case 'COMPANY_CHECK_PASS': // 企业认证审核通过 → 企业详情
-      navigationRef.navigate('companyInfo');
+    case 'COMPANY_CHECK_PASS': // 企业认证通过 → 系统消息，详情提供切换超管运营号入口
+      // 后端 innerMsg extras 未携带消息 ID，从列表进入真实消息详情。
+      openMessageCenter('system');
       break;
     case 'COMPANY_CHECK_REJECT': // 企业认证审核驳回 → 企业管理（重新编辑提交）
     case 'MSG_CODE_COMPANY_MASTER': // 企业管理员通知
