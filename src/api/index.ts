@@ -1604,10 +1604,19 @@ export interface LinkDirectionCompany {
 }
 
 /** 方向详情（/ai/direction/list 传 opportunityId 时由商机组装） */
+export interface LinkDirectionSection {
+  title: string;
+  content: string;
+}
+
 export interface LinkDirectionDetail {
   opportunityId: number;
   directionName?: string;
   directionDesc?: string;
+  /** 结构化分节（市场背景/竞争格局/企业适配优势/商机成立逻辑/切入建议/目标客户画像）；有值时优先于 directionDesc 渲染（figma 4087:7547） */
+  sections?: LinkDirectionSection[];
+  /** 目标客户画像标签 */
+  matchTags?: string[];
   /** AI研判 / 明确表达 */
   stage?: string;
   basisList?: LinkBasisItem[];

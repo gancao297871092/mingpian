@@ -1,15 +1,15 @@
 import React, { useCallback, useState } from 'react';
-import { ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import AppImage from '@/components/AppImage';
 import LinearGradient from 'react-native-linear-gradient';
-import Svg, { Defs, Path, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import Toast from 'react-native-toast-message';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
 import { API } from '@/api';
-import type { LinkBasisItem } from '@/api';
+import type { LinkBasisItem, LinkDirectionDetail, LinkDirectionSection } from '@/api';
+import { selectIsOperator, useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import { splitAnalysis } from './linkFormat';
@@ -30,6 +30,8 @@ interface DirectionData {
   title: string;
   stage: string;
   analysis: string;
+  /** 结构化分节（有值优先渲染；figma 4087:7547：• 粗体黑标题 + 灰正文，节间空一行） */
+  sections: LinkDirectionSection[];
   evidences: LinkBasisItem[];
   companies: DirectionCompanyItem[];
   canConfirm: boolean;
@@ -39,6 +41,7 @@ const EMPTY: DirectionData = {
   title: '',
   stage: '',
   analysis: '',
+  sections: [],
   evidences: [],
   companies: [],
   canConfirm: false,
@@ -47,12 +50,15 @@ const EMPTY: DirectionData = {
 /** 49.潜在合作方向-方向详情（figma 295:2760）：深色渐变头 + 自定义玻璃返回钮 */
 export default function DirectionDetail() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'directionDetail'>>();
   const opportunityId = route.params?.opportunityId;
   const [data, setData] = useState<DirectionData>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  /** 是否运营号身份（PRD V3.0：明确/撤回方向仅运营号，普通员工只读） */
+  const isOperator = useUserStore(selectIsOperator);
   /** AI匹配理由展开状态：按企业 id 记录，默认收起（2 行截断） */
   const [expandedReasons, setExpandedReasons] = useState<Record<string, boolean>>({});
 
@@ -63,17 +69,12 @@ export default function DirectionDetail() {
     }
     try {
       const res = await API.aiDiscovery.directions({ opportunityId, offset: 0, size: 3 });
-      const direction = (res.data.direction ?? {}) as {
-        directionName?: string;
-        directionDesc?: string;
-        stage?: string;
-        basisList?: LinkBasisItem[];
-        canConfirm?: boolean;
-      };
+      const direction = (res.data.direction ?? {}) as LinkDirectionDetail;
       setData({
         title: direction.directionName ?? '',
         stage: direction.stage ?? '',
         analysis: direction.directionDesc ?? '',
+        sections: direction.sections ?? [],
         evidences: direction.basisList ?? [],
         companies: (res.data.companies ?? []).map((c, i) => ({
           id: String(c.companyId ?? c.matchId ?? i),
@@ -152,40 +153,39 @@ export default function DirectionDetail() {
           </View>
         </View>
 
-        {/* 方向分析：白卡右上缺口透出蓝渐变，猫头鹰压在上面（figma 49 Component 5） */}
+        {/* 方向分析：蓝色横幅头部 + 吉祥物压角 + 下方方顶角白卡（对齐机会详情「商机分析」） */}
         <View style={styles.analysisWrap}>
-          <View style={styles.analysisCard}>
-            <Svg
-              width={scaleSizeW(112)}
-              height={scaleSizeH(53)}
-              viewBox="0 0 112 53"
-              style={styles.analysisCorner}
-            >
-              <Defs>
-                <SvgGradient id="analysisCornerGrad" x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0" stopColor="#2962D4" />
-                  <Stop offset="1" stopColor="#709FFF" />
-                </SvgGradient>
-              </Defs>
-              <Path
-                d="M0.28 0 L102 0 C107.52 0 112 4.48 112 10 L112 53 C112 46.37 106.63 41 100 41 L36.71 41 C32.33 41 28.29 38.61 26.22 34.77 L10.56 6.23 C8.49 2.39 4.41 0 0.28 0 Z"
-                fill="url(#analysisCornerGrad)"
-              />
-            </Svg>
-            <View style={styles.analysisHeader}>
-              <AnalysisIcon />
-              <Text style={styles.analysisTitle}>方向分析</Text>
-              <Text style={styles.analysisHint}>AI智能解读，仅供参考</Text>
-            </View>
-            {!!analysis.lead && <Text style={styles.analysisLead}>{analysis.lead}</Text>}
-            {!!analysis.body && <Text style={styles.analysisBody}>{analysis.body}</Text>}
+          <AppImage
+            style={{ width: width - scaleSizeH(32), height: (width - scaleSizeH(32)) * 0.181 }}
+            source={require('@/assets/link/link.png')}
+          />
+          <View style={styles.analysisHeader}>
+            <AnalysisIcon />
+            <Text style={styles.analysisTitle}>方向分析</Text>
+            <Text style={styles.analysisHint}>AI智能解读，仅供参考</Text>
           </View>
           <AppImage
             source={require('@/assets/link/analysis-mascot.png')}
             style={styles.analysisMascot}
             contentFit="cover"
-            pointerEvents="none"
           />
+          <View style={styles.analysisCard}>
+            {data.sections.length > 0 ? (
+              // 结构化分节渲染（figma 4087:7547：• 粗体黑标题 + 灰正文，节间距=一空行 24）
+              data.sections.map((sec, i) => (
+                <View key={`${sec.title}-${i}`} style={i > 0 ? styles.sectionItem : undefined}>
+                  <Text style={styles.sectionTitle}>• {sec.title}</Text>
+                  {!!sec.content && <Text style={styles.sectionContent}>{sec.content}</Text>}
+                </View>
+              ))
+            ) : (
+              // 旧数据兜底：directionDesc 引导句 + 正文
+              <>
+                {!!analysis.lead && <Text style={styles.analysisLead}>{analysis.lead}</Text>}
+                {!!analysis.body && <Text style={styles.analysisBody}>{analysis.body}</Text>}
+              </>
+            )}
+          </View>
         </View>
 
         {/* 判断依据 */}
@@ -267,8 +267,9 @@ export default function DirectionDetail() {
         )}
       </ScrollView>
 
-      {/* 底部固定「明确该方向」栏（figma 49 Frame 1271）：接口返回且可流转才渲染，避免「从有到无」闪烁 */}
-      {loaded && data.canConfirm && (
+      {/* 底部固定「明确该方向」栏（figma 49 Frame 1271）：接口返回且可流转才渲染，避免「从有到无」闪烁；
+          PRD V3.0：普通员工只读（操作需切换运营号，后端 confirm 也有身份校验兜底） */}
+      {loaded && data.canConfirm && isOperator && (
         <View style={[styles.footer, { paddingBottom: insets.bottom + scaleSizeH(10) }]}>
           <TouchableOpacity
             activeOpacity={0.85}
@@ -369,20 +370,17 @@ const styles = StyleSheet.create({
   analysisCard: {
     overflow: 'hidden',
     backgroundColor: 'rgba(255,255,255,0.8)',
-    borderWidth: 1,
-    borderColor: '#FFFFFF',
     borderRadius: scaleSizeW(10),
+    // 顶角方形：与上方蓝色横幅图无缝拼接（对齐机会详情）
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
     paddingHorizontal: scaleSizeW(14),
-    paddingTop: scaleSizeH(17),
     paddingBottom: scaleSizeH(20),
   },
-  /** 卡片右上缺口（SVG 形状盖在白卡上） */
-  analysisCorner: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-  },
   analysisHeader: {
+    position: 'absolute',
+    top: scaleSizeH(17),
+    left: scaleSizeH(30),
     flexDirection: 'row',
     alignItems: 'center',
     gap: scaleSizeW(5),
@@ -398,12 +396,26 @@ const styles = StyleSheet.create({
     color: TEXT_SUB,
   },
   analysisLead: {
-    marginTop: scaleSizeH(19),
     fontSize: setSpText(14),
     color: '#000000',
   },
   analysisBody: {
     marginTop: scaleSizeH(10),
+    fontSize: setSpText(14),
+    lineHeight: setSpText(24),
+    color: TEXT_SUB,
+  },
+  /** 方向分析分节（figma 4087:7547：全文 14px/24，标题粗体黑，正文灰 #6C6C6C，节间空一行） */
+  sectionItem: {
+    marginTop: scaleSizeH(24),
+  },
+  sectionTitle: {
+    fontSize: setSpText(14),
+    lineHeight: setSpText(24),
+    fontWeight: '600',
+    color: '#000000',
+  },
+  sectionContent: {
     fontSize: setSpText(14),
     lineHeight: setSpText(24),
     color: TEXT_SUB,
