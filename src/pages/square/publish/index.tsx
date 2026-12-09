@@ -35,7 +35,7 @@ import AppBottomSheet from '@/components/AppBottomSheet';
 import ImageUploader from '@/components/ImageUploader';
 import VideoUploader from '@/components/VideoUploader';
 import { storageUtils } from '@/utils/storage';
-import { useUserStore } from '@/store/user';
+import { selectIsOperator, useUserStore } from '@/store/user';
 import { getEditorResult } from '@/utils/editorBridge';
 import { scaleSizeH, scaleSizeW } from '@/utils/screenUtils';
 import { getFeedCoverHeight } from '@/utils/feedLayout';
@@ -304,6 +304,16 @@ export default function Publish() {
   const [reprintDraft, setReprintDraft] = useState('');
   const [commentWho, setCommentWho] = useState<CommentKey>('everyone');
   const { userInfo, setUserInfo } = useUserStore();
+  /** 当前是否运营号身份（PRD V3.0：运营号禁发私密、有同步开关；个人号隐藏同步开关） */
+  const isOperator = useUserStore(selectIsOperator);
+  // 运营号禁私密（后端 /publish/submit|update 也拦截 visibility=2）：兜底强制公开
+  useEffect(() => {
+    if (isOperator && visibility === 'private') setVisibility('public');
+  }, [isOperator, visibility]);
+  /** 可见范围选项：运营号隐藏「私密·仅自己可见」 */
+  const visibilityOptions = isOperator
+    ? VISIBILITY_OPTIONS.filter(o => o.key !== 'private')
+    : VISIBILITY_OPTIONS;
   /**
    * 同步开关初值 = 服务端默认值 aiConnectDefault（与「隐私与权限 > AI产业连接」同一开关）。
    * 发布页的单条调整只影响本次发布，不持久化（设置页文案：不会改默认值）；
@@ -364,6 +374,8 @@ export default function Publish() {
   }, [headerHeight]);
 
   useEffect(() => {
+    // 同步引导仅运营号身份需要（个人号已隐藏同步开关，PRD V3.0）
+    if (!isOperator) return;
     if (storageUtils.getString(GUIDE_SHOWN_KEY)) return;
     const timer = setTimeout(() => {
       measureSyncHole(hole => {
@@ -372,7 +384,7 @@ export default function Publish() {
       });
     }, 350);
     return () => clearTimeout(timer);
-  }, [measureSyncHole]);
+  }, [measureSyncHole, isOperator]);
 
   // 弹窗展示期间同步行位置若因字体/图片异步加载而变化，实时校正镂空
   useEffect(() => {
@@ -804,7 +816,8 @@ export default function Publish() {
           commentScope: COMMENT_MAP[commentWho],
           declaration: DECLARATION_MAP[declareOption],
           source: declareOption === 'reprint' ? reprintSource.trim() || undefined : undefined,
-          aiConnectEnabled: syncOn ? 1 : 0,
+          // PRD V3.0：同步到「正在发生」仅运营号；个人号固定不同步
+          aiConnectEnabled: isOperator ? (syncOn ? 1 : 0) : 0,
         });
         if (draftId) deleteDraft(draftId);
         AppAlert.alert('提示', res.data?.statusMsg || '修改成功', [
@@ -825,7 +838,8 @@ export default function Publish() {
           commentScope: COMMENT_MAP[commentWho],
           declaration: DECLARATION_MAP[declareOption],
           source: declareOption === 'reprint' ? reprintSource.trim() || undefined : undefined,
-          aiConnectEnabled: syncOn ? 1 : 0,
+          // PRD V3.0：同步到「正在发生」仅运营号；个人号固定不同步
+          aiConnectEnabled: isOperator ? (syncOn ? 1 : 0) : 0,
         });
         if (draftId) deleteDraft(draftId);
         AppAlert.alert('提示', res.data?.statusMsg || '发布成功', [
@@ -1157,9 +1171,11 @@ export default function Publish() {
 
   const renderVisibilitySheet = () => (
     <AppBottomSheet ref={visibilityRef}>
-      <Text style={styles.sheetNote}>以下可见权限设置只对本条动态生效</Text>
+      <Text style={styles.sheetNote}>
+        {isOperator ? '企业运营号仅支持公开/互关可见，设置只对本条动态生效' : '以下可见权限设置只对本条动态生效'}
+      </Text>
       <View style={styles.sheetCard}>
-        {VISIBILITY_OPTIONS.map((opt, i) => (
+        {visibilityOptions.map((opt, i) => (
           <React.Fragment key={opt.key}>
             {renderOptionRow(opt.label, visibility === opt.key, () => {
               setVisibility(opt.key);
@@ -1474,42 +1490,47 @@ export default function Publish() {
                 openSheet(commentRef),
               )}
 
-              <View
-                style={styles.syncRow}
-                ref={syncRowRef}
-                collapsable={false}
-                onLayout={() => {
-                  if (entryDialog) {
-                    measureSyncHole(hole => {
-                      if (hole) setSyncHole(hole);
-                    });
-                  }
-                }}
-              >
-                <Image source={ICONS.sync} style={styles.iconSync} />
-                <View style={styles.syncCopy}>
-                  <View style={styles.syncTitleRow}>
-                    <Text style={styles.syncTitle}>同步到「正在发生」</Text>
-                    <TouchableOpacity hitSlop={8} onPress={() => setAiHelpVisible(true)}>
-                      <Image source={ICONS.help} style={styles.icon15} />
-                    </TouchableOpacity>
+              {/* 同步到「正在发生」：仅运营号（PRD V3.0，个人号隐藏同步开关；其说明 tipBar 一并隐藏） */}
+              {isOperator && (
+                <>
+                  <View
+                    style={styles.syncRow}
+                    ref={syncRowRef}
+                    collapsable={false}
+                    onLayout={() => {
+                      if (entryDialog) {
+                        measureSyncHole(hole => {
+                          if (hole) setSyncHole(hole);
+                        });
+                      }
+                    }}
+                  >
+                    <Image source={ICONS.sync} style={styles.iconSync} />
+                    <View style={styles.syncCopy}>
+                      <View style={styles.syncTitleRow}>
+                        <Text style={styles.syncTitle}>同步到「正在发生」</Text>
+                        <TouchableOpacity hitSlop={8} onPress={() => setAiHelpVisible(true)}>
+                          <Image source={ICONS.help} style={styles.icon15} />
+                        </TouchableOpacity>
+                      </View>
+                      <Text style={styles.syncSub}>
+                        {syncOn ? 'AI + 标签综合匹配 · 符合条件时公开展示' : '不公开·AI匹配和画像更新仍继续'}
+                      </Text>
+                    </View>
+                    <Switch
+                      value={syncOn}
+                      onValueChange={setSyncOn}
+                      trackColor={{ false: '#E5E5E5', true: PRIMARY }}
+                      thumbColor="#FFFFFF"
+                    />
                   </View>
-                  <Text style={styles.syncSub}>
-                    {syncOn ? 'AI + 标签综合匹配 · 符合条件时公开展示' : '不公开·AI匹配和画像更新仍继续'}
-                  </Text>
-                </View>
-                <Switch
-                  value={syncOn}
-                  onValueChange={setSyncOn}
-                  trackColor={{ false: '#E5E5E5', true: PRIMARY }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
 
-              <View style={styles.tipBar}>
-                <Image source={ICONS.tip} style={styles.icon16} />
-                <Text style={styles.tipText}>只有明确、有效的供需信息，才会同步到「正在发生」。</Text>
-              </View>
+                  <View style={styles.tipBar}>
+                    <Image source={ICONS.tip} style={styles.icon16} />
+                    <Text style={styles.tipText}>只有明确、有效的供需信息，才会同步到「正在发生」。</Text>
+                  </View>
+                </>
+              )}
 
               <TouchableOpacity
                 style={[styles.publishBtn, publishing && styles.publishBtnDisabled]}
@@ -1523,8 +1544,6 @@ export default function Publish() {
                   <Text style={styles.publishBtnText}>立即发布</Text>
                 )}
               </TouchableOpacity>
-
-              <Text style={styles.reviewNote}>企业用户发布后，需企业管理员审核</Text>
             </Animated.View>
           )}
         </ScrollView>
@@ -1855,13 +1874,6 @@ const styles = StyleSheet.create({
     fontSize: scaleSizeW(15),
     fontWeight: '500',
     color: '#FFFFFF',
-  },
-  reviewNote: {
-    marginTop: scaleSizeH(12),
-    marginBottom: scaleSizeH(30),
-    fontSize: scaleSizeW(12),
-    color: TEXT_SUB,
-    textAlign: 'center',
   },
   icon20: {
     width: scaleSizeW(20),

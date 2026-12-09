@@ -4,7 +4,9 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import SafeView from '@/components/SafeView';
+import { openSwitchAccount } from '@/components/SwitchAccountSheet';
 import { API } from '@/api';
+import { useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import { DIVIDER, PRIMARY, TEXT_DESC, TEXT_MAIN, TEXT_SUB, parseMsgTime } from './common';
@@ -18,6 +20,7 @@ export default function SysMessageDetail() {
   const route = useRoute<RouteProp<RootStackParamList, 'sysMessageDetail'>>();
   const msgId = route.params?.id;
   const [msg, setMsg] = useState<API.message.SysMessage | null>(route.params?.item ?? null);
+  const currentAccount = useUserStore(s => s.currentAccount);
 
   useEffect(() => {
     if (msgId == null) return;
@@ -34,9 +37,13 @@ export default function SysMessageDetail() {
 
   /** 业务跳转：businessType 映射（未知类型不显示按钮） */
   const bizTarget = useCallback((): { label: string; onPress: () => void } | null => {
+    const msgCode = String(msg?.msgCode ?? '').trim();
+    // 企业认证通过（V3.0 影子号）：引导切换至超管运营号；个人号身份下才显示（打开即拉 switchList）
+    if (msgCode === 'COMPANY_CHECK_PASS') {
+      return currentAccount === 'personal' ? { label: '去切换运营号', onPress: () => openSwitchAccount() } : null;
+    }
     if (!msg?.businessId || !msg.businessType) return null;
     // 审核未通过：业务实体未入库/不可见（企业审核驳回无企业页可看，推送路由同样不跳详情），不显示跳转按钮
-    const msgCode = String(msg.msgCode ?? '').trim();
     if (msgCode === 'COMPANY_CHECK_REJECT') return null;
     // 企业员工审核（加入企业/职位变更/审批结果）：相关企业就是用户自己的企业，没必要再跳企业主页
     if (msgCode === 'MSG_CODE_COMPANY_USER_CHECK') return null;
@@ -58,7 +65,7 @@ export default function SysMessageDetail() {
       return { label: '查看相关名片', onPress: () => navigation.navigate('cardDetail', { id }) };
     }
     return null;
-  }, [msg, navigation]);
+  }, [msg, navigation, currentAccount]);
 
   const target = bizTarget();
   const messageDate = parseMsgTime(msg?.createTime || msg?.sendTime);

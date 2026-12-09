@@ -13,6 +13,7 @@ import SafeView from '@/components/SafeView';
 import { KAV_BEHAVIOR } from '@/utils/keyboard';
 import AppBottomSheet from '@/components/AppBottomSheet';
 import { API } from '@/api';
+import { openSwitchAccount } from '@/components/SwitchAccountSheet';
 import { startFaceVerify } from '@/native/FaceVerify';
 import { uploadToOss } from '@/utils/ossUpload';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
@@ -514,6 +515,8 @@ function Step2({ cpId, authUrl, method, onOpenSheet, onPrev }: { cpId: number | 
   const [submitting, setSubmitting] = useState(false);
   const [facePassed, setFacePassed] = useState(false);
   const [faceBusy, setFaceBusy] = useState(false);
+  /** 企业创建成功弹窗（V3.0：认证直接通过时引导切换超管运营号；委托书审核单 formType=2 不弹） */
+  const [successVisible, setSuccessVisible] = useState(false);
   const [previewVisible, setPreviewVisible] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -713,13 +716,26 @@ function Step2({ cpId, authUrl, method, onOpenSheet, onPrev }: { cpId: number | 
       }
       const linkRes = await API.company.certLink({ cpId, id: cpId, formType });
       if (linkRes.code !== '200') return;
-      Toast.show({ type: 'success', text1: formType === 2 ? '已提交审核' : '企业认证成功！' });
-      navigation.goBack();
+      if (formType === 2) {
+        // 授权委托书：人工审核，保持原提示
+        Toast.show({ type: 'success', text1: '已提交审核' });
+        navigation.goBack();
+      } else {
+        // 认证直接通过：弹「企业创建成功」引导切换超管运营号（V3.0 影子号）
+        setSuccessVisible(true);
+      }
     } catch {
       // 拦截器已提示
     } finally {
       setSubmitting(false);
     }
+  };
+
+  /** 弹窗关闭后返回上一页；选择去切换则唤起全局切号弹层（自动拉 switchList 影子号列表） */
+  const closeSuccess = (goSwitch: boolean) => {
+    setSuccessVisible(false);
+    navigation.goBack();
+    if (goSwitch) openSwitchAccount();
   };
 
   return (
@@ -792,6 +808,31 @@ function Step2({ cpId, authUrl, method, onOpenSheet, onPrev }: { cpId: number | 
         <TouchableOpacity activeOpacity={1} style={styles.sampleMask} onPress={() => setPreviewVisible(false)}>
           <AppImage source={{ uri: authRemark }} style={styles.sampleImage} contentFit="contain" transition={150} />
         </TouchableOpacity>
+      </Modal>
+
+      {/* 企业创建成功弹窗（V3.0：绿色对勾 + 富文本说明 + 暂不切换/去切换运营号） */}
+      <Modal transparent visible={successVisible} animationType="fade" statusBarTranslucent onRequestClose={() => closeSuccess(false)}>
+        <View style={styles.successMask}>
+          <View style={styles.successCard}>
+            <Svg width={scaleSizeW(64)} height={scaleSizeW(64)} viewBox="0 0 64 64" fill="none">
+              <Circle cx={32} cy={32} r={32} fill="#34C759" />
+              <Path d="M20 33l8 8 16-17" stroke="#FFFFFF" strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" />
+            </Svg>
+            <Text style={styles.successTitle}>企业创建成功</Text>
+            <Text style={styles.successBody}>
+              系统已为你自动创建一个<Text style={styles.successBodyEm}>「超管运营号」</Text>
+              （拥有企业管理权，代表企业发动态和日常经营）。你的个人号保留为普通员工身份。
+            </Text>
+            <View style={styles.successBtns}>
+              <TouchableOpacity activeOpacity={0.85} style={[styles.successBtn, styles.successBtnGhost]} onPress={() => closeSuccess(false)}>
+                <Text style={styles.successBtnGhostText}>暂不切换</Text>
+              </TouchableOpacity>
+              <TouchableOpacity activeOpacity={0.85} style={[styles.successBtn, styles.successBtnPrimary]} onPress={() => closeSuccess(true)}>
+                <Text style={styles.successBtnPrimaryText}>去切换运营号</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
       </Modal>
     </View>
   );
@@ -1214,6 +1255,68 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: scaleSizeW(24),
+  },
+  /** 企业创建成功弹窗（V3.0 引导切换超管运营号） */
+  successMask: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: scaleSizeW(28),
+  },
+  successCard: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: scaleSizeW(24),
+    alignItems: 'center',
+    paddingTop: scaleSizeH(32),
+    paddingHorizontal: scaleSizeW(20),
+    paddingBottom: scaleSizeH(20),
+  },
+  successTitle: {
+    marginTop: scaleSizeH(18),
+    fontSize: setSpText(18),
+    fontWeight: '600',
+    color: '#1A1A1A',
+  },
+  successBody: {
+    marginTop: scaleSizeH(14),
+    fontSize: setSpText(14),
+    lineHeight: setSpText(24),
+    color: '#333333',
+  },
+  successBodyEm: {
+    color: PRIMARY,
+    fontWeight: '500',
+  },
+  successBtns: {
+    flexDirection: 'row',
+    gap: scaleSizeW(12),
+    marginTop: scaleSizeH(26),
+    alignSelf: 'stretch',
+  },
+  successBtn: {
+    flex: 1,
+    height: scaleSizeH(46),
+    borderRadius: scaleSizeW(23),
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  successBtnGhost: {
+    backgroundColor: '#F6F7FB',
+  },
+  successBtnGhostText: {
+    fontSize: setSpText(15),
+    fontWeight: '500',
+    color: '#1A1A1A',
+  },
+  successBtnPrimary: {
+    backgroundColor: PRIMARY,
+  },
+  successBtnPrimaryText: {
+    fontSize: setSpText(15),
+    fontWeight: '500',
+    color: '#FFFFFF',
   },
   sampleImage: {
     width: '100%',
