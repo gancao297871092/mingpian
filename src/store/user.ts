@@ -131,6 +131,10 @@ interface UserState {
   userInfo: UserInfo | null;
   /** 个人号 token（切入运营号后暂存于此，切回时恢复；个人号身份时为 null） */
   personalToken: string | null;
+  /** 切入运营号前保存个人资料，切回时立即恢复，避免短暂串号。 */
+  personalUserInfo: UserInfo | null;
+  operatorSessionExpired: boolean;
+  invalidateOperatorSession: () => void;
   /** 运营号 token（个人号身份时为 null） */
   operatorToken: string | null;
   /** 当前身份：personal 个人号 / operator 企业运营号 */
@@ -158,6 +162,12 @@ export const useUserStore = create<UserState>()(
       token: null,
       userInfo: null,
       personalToken: null,
+      personalUserInfo: null,
+      operatorSessionExpired: false,
+      invalidateOperatorSession: () => {
+        storageUtils.remove('token');
+        set({ token: null, operatorToken: null, operatorSessionExpired: true });
+      },
       operatorToken: null,
       currentAccount: 'personal',
       operatorAccount: null,
@@ -183,11 +193,17 @@ export const useUserStore = create<UserState>()(
         set(state => {
           // 从个人号切入时暂存个人号 token；运营号之间互切（理论上 1 对 1 不会发生）不覆盖
           const personalToken = state.currentAccount === 'personal' ? state.token : state.personalToken;
+          const personalUserInfo = state.currentAccount === 'personal' ? state.userInfo : state.personalUserInfo;
+          // 新身份资料尚未返回时不能继续展示旧账号资料。
+          storageUtils.remove('userInfo');
           if (operatorToken) {
             storageUtils.set('token', operatorToken);
           }
           return {
             personalToken,
+            personalUserInfo,
+            userInfo: null,
+            operatorSessionExpired: false,
             operatorToken,
             operatorAccount: account,
             currentAccount: 'operator' as const,
@@ -200,9 +216,17 @@ export const useUserStore = create<UserState>()(
           const personalToken = state.personalToken;
           if (personalToken) {
             storageUtils.set('token', personalToken);
+          } else {
+            storageUtils.remove('token');
           }
+          const userInfo = state.personalUserInfo ?? null;
+          if (userInfo) storageUtils.setObject('userInfo', userInfo);
+          else storageUtils.remove('userInfo');
           return {
             token: personalToken,
+            userInfo,
+            personalUserInfo: null,
+            operatorSessionExpired: false,
             personalToken: null,
             operatorToken: null,
             operatorAccount: null,
@@ -213,6 +237,8 @@ export const useUserStore = create<UserState>()(
       resetIdentity: () =>
         set({
           personalToken: null,
+          personalUserInfo: null,
+          operatorSessionExpired: false,
           operatorToken: null,
           currentAccount: 'personal',
           operatorAccount: null,
@@ -225,6 +251,8 @@ export const useUserStore = create<UserState>()(
           token: null,
           userInfo: null,
           personalToken: null,
+          personalUserInfo: null,
+          operatorSessionExpired: false,
           operatorToken: null,
           currentAccount: 'personal',
           operatorAccount: null,

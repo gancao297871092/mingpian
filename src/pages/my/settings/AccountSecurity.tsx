@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Toast from 'react-native-toast-message';
 import SafeView from '@/components/SafeView';
 import { API } from '@/api';
-import { useUserStore } from '@/store/user';
+import { selectIsOperator, useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { BLUE, SettingCard, SettingRow } from './components';
 import { CertBadgeIcon, WechatIcon } from './subIcons';
@@ -19,6 +19,7 @@ function maskPhone(phone?: string) {
 export default function AccountSecurity() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const userInfo = useUserStore(s => s.userInfo);
+  const isOperator = useUserStore(selectIsOperator);
   const [info, setInfo] = useState<API.setting.AccountSecurityInfo>({});
   const [phoneTipVisible, setPhoneTipVisible] = useState(false);
 
@@ -35,14 +36,15 @@ export default function AccountSecurity() {
     });
   }, [userInfo]);
 
-  useEffect(() => {
-    // load();
-  }, [load]);
-
   useFocusEffect(
     useCallback(() => {
+      if (isOperator) {
+        setPhoneTipVisible(false);
+        navigation.popTo('settings');
+        return;
+      }
       load();
-    }, [load]),
+    }, [isOperator, load, navigation]),
   );
 
   const onWechat = () => {
@@ -52,6 +54,8 @@ export default function AccountSecurity() {
     }
     navigation.navigate('wechatAuth', {});
   };
+
+  if (isOperator) return null;
 
   return (
     <SafeView backgroundColor="#F6F7FB">

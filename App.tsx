@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Image, Platform, StatusBar, StyleSheet } from 'react-native';
+import { Animated, AppState, Image, Platform, StatusBar, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -11,7 +11,7 @@ import { ThemeProvider, useTheme } from '@/theme';
 import RootNavigator from '@/route';
 import { AppAlertHost } from '@/components/AppAlert';
 import { BindPhoneSheetHost } from '@/components/BindPhoneSheet';
-import { SwitchAccountSheetHost } from '@/components/SwitchAccountSheet';
+import { OperatorSessionExpiredHost, SwitchAccountSheetHost } from '@/components/SwitchAccountSheet';
 import { PushBannerHost } from '@/components/PushBanner';
 import { initWechat } from '@/utils/wechat';
 import { initPhoneLogin } from '@/native/PhoneLogin';
@@ -97,6 +97,19 @@ function Root() {
     }
   }, [consented, setToken, setUserInfo]);
 
+  // 回到前台校验运营号；后台被收回后无需等用户点击某个业务入口才发现失效。
+  useEffect(() => {
+    if (!consented) return;
+    const subscription = AppState.addEventListener('change', state => {
+      const identity = useUserStore.getState();
+      if (state !== 'active' || identity.currentAccount !== 'operator' || !identity.token) return;
+      API.user.info().then(res => {
+        if (res.data) useUserStore.getState().setUserInfo(res.data);
+      }).catch(() => {});
+    });
+    return () => subscription.remove();
+  }, [consented]);
+
   // iOS：原生启动屏独立隐藏，不能依赖 consented——首次启动未同意时若启动屏不消失，会一直盖住隐私弹窗导致协议点不到
   useEffect(() => {
     if (Platform.OS === 'android') return;
@@ -118,6 +131,7 @@ function Root() {
       <AppAlertHost />
       <BindPhoneSheetHost />
       <SwitchAccountSheetHost />
+      <OperatorSessionExpiredHost />
       <Toast config={toastConfig} topOffset={80} />
       <PushBannerHost />
       {!consented && splashHidden && (

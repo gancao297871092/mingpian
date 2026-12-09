@@ -36,8 +36,8 @@ export namespace API {
     }
 
     /** 我可切换的企业运营号列表（切号弹窗数据源；list 为空=没有可切换的运营号） */
-    export function switchList() {
-      return request.get<{ list: import('@/store/user').OperatorAccount[] }>('/auth/switchList');
+    export function switchList(authToken?: string) {
+      return request.get<{ list: import('@/store/user').OperatorAccount[] }>('/auth/switchList', { authToken });
     }
     /**
      * 切号（个人号 → 运营号）：后端校验通过后签发影子号新 token。

@@ -7,7 +7,8 @@ import Video from 'react-native-video';
 import Svg, { Path } from 'react-native-svg';
 import SafeView from '@/components/SafeView';
 import EmptyState from '@/components/EmptyState';
-import { deleteDraft, formatDraftTime, listDrafts, LocalDraft } from '@/utils/draftStore';
+import { deleteDraft, formatDraftTime, getDraftOwnerId, listDrafts, LocalDraft, selectDraftOwnerId } from '@/utils/draftStore';
+import { useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 
@@ -48,11 +49,14 @@ function TrashIcon() {
 export default function DraftBox() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [drafts, setDrafts] = useState<LocalDraft[]>([]);
+  const ownerId = useUserStore(selectDraftOwnerId);
+  // 切号当次渲染即隐藏上一账号内容，不等待 focus effect。
+  const visibleDrafts = drafts.filter(draft => draft.ownerId === ownerId);
 
   useFocusEffect(
     React.useCallback(() => {
-      setDrafts(listDrafts());
-    }, []),
+      setDrafts(listDrafts(ownerId));
+    }, [ownerId]),
   );
 
   const onDelete = (draft: LocalDraft) => {
@@ -62,7 +66,8 @@ export default function DraftBox() {
         text: '删除',
         style: 'destructive',
         onPress: () => {
-          deleteDraft(draft.id);
+          if (draft.ownerId !== getDraftOwnerId()) return;
+          deleteDraft(draft.id, draft.ownerId);
           setDrafts(listDrafts());
         },
       },
@@ -70,6 +75,7 @@ export default function DraftBox() {
   };
 
   const onOpen = (draft: LocalDraft) => {
+    if (draft.ownerId !== getDraftOwnerId()) return;
     navigation.navigate('publish', { draft });
   };
 
@@ -127,7 +133,7 @@ export default function DraftBox() {
 
   const columns: LocalDraft[][] = [[], []];
   const heights = [0, 0];
-  drafts.forEach(draft => {
+  visibleDrafts.forEach(draft => {
     const coverH =
       draft.draftType === 1
         ? draft.videoRatio === '16:9'
@@ -153,7 +159,7 @@ export default function DraftBox() {
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContent}>
-        {drafts.length === 0 ? (
+        {visibleDrafts.length === 0 ? (
           <EmptyState variant="content" title="暂无草稿" style={styles.empty} />
         ) : (
           <View style={styles.columns}>

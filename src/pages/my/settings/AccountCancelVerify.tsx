@@ -8,6 +8,7 @@ import SafeView from '@/components/SafeView';
 import AppBottomSheet from '@/components/AppBottomSheet';
 import { API } from '@/api';
 import { useUserStore } from '@/store/user';
+import { clearPersonalDrafts, getDraftOwnerId } from '@/utils/draftStore';
 import { resetToHome } from '@/route/navigationRef';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { BLUE, WhitePageTitle } from './components';
@@ -40,11 +41,21 @@ export default function AccountCancelVerify() {
   /** 确认注销：短信一次性校验 → 复检三项 → 服务端清理并踢下线 → 本地清登录态回登录页 */
   const onConfirmCancel = async () => {
     if (submitting) return;
+    // 固定实际提交注销的个人归属；不能在异步响应后再读取当前账号。
+    const ownerId = getDraftOwnerId();
+    const token = useUserStore.getState().token;
+    if (!ownerId?.startsWith('personal:')) {
+      Toast.show({ type: 'info', text1: '请切回个人账号后注销' });
+      return;
+    }
     sheetRef.current?.dismiss();
     setSubmitting(true);
     try {
       const res = await API.user.cancelSubmit({ authCode, code, phone });
       if (res.code !== '200') return;
+      clearPersonalDrafts(ownerId);
+      // 响应期间切到其他账号时，只清注销账号草稿，不登出新会话。
+      if (getDraftOwnerId() !== ownerId || useUserStore.getState().token !== token) return;
       Toast.show({ type: 'success', text1: '注销申请已提交，账号将在 5 秒后自动注销' });
       useUserStore.getState().logout();
       // 注销成功回首页（游客态可浏览广场），不回登录页

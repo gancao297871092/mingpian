@@ -32,7 +32,7 @@ import { openSwitchAccount } from '@/components/SwitchAccountSheet';
 import { selectIsOperator, useUserStore } from '@/store/user';
 import { selectCompanyPendingCount, useCompanyStore } from '@/store/company';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
-import { listDrafts } from '@/utils/draftStore';
+import { listDrafts, selectDraftOwnerId } from '@/utils/draftStore';
 import { syncIpCity } from '@/utils/ipCity';
 import {
   CardBoxIcon,
@@ -76,6 +76,7 @@ export default function My() {
   const { width: windowWidth } = useWindowDimensions();
   const { token, userInfo, setUserInfo } = useUserStore();
   const isOperator = useUserStore(selectIsOperator);
+  const draftOwnerId = useUserStore(selectDraftOwnerId);
   const switchList = useUserStore(s => s.switchList);
   const setSwitchList = useUserStore(s => s.setSwitchList);
   const wqUser = userInfo?.wqUser;
@@ -164,7 +165,7 @@ export default function My() {
   // 每次进入页面刷新资料与草稿数
   useFocusEffect(
     useCallback(() => {
-      const drafts = listDrafts();
+      const drafts = listDrafts(draftOwnerId);
       setDraftCount(drafts.length);
       const latest = drafts[0];
       setDraftCover(latest ? latest.videoCover || latest.cover || latest.images[0] || '' : '');
@@ -187,7 +188,7 @@ export default function My() {
         // IP 属地同步（24h 节流，城市变化时更新服务端并本地补丁）
         syncIpCity();
       }
-    }, [token, setUserInfo, setSwitchList]),
+    }, [token, draftOwnerId, setUserInfo, setSwitchList]),
   );
 
   // 无系统头：状态栏直接压在背景图上，需白色图标；吸顶后背景变白切回深色

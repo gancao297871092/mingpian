@@ -20,6 +20,8 @@ declare module 'axios' {
   interface AxiosRequestConfig {
     /** 业务码非 200 且命中「内容不可用」文案时，拦截器不弹全局错误框，交由页面自行处理 */
     handleContentUnavailable?: boolean;
+    /** 切号弹层可用暂存的个人号凭证刷新可选账号，不提前改变当前身份。 */
+    authToken?: string;
   }
 }
 
@@ -33,7 +35,15 @@ const AUTH_ERROR_CODES = ['401', '10001', '10002', '10003'];
 
 let authAlertShowing = false;
 
-function handleAuthError() {
+function handleAuthError(requestToken?: string) {
+  const state = useUserStore.getState();
+  const activeToken = storageUtils.getString('token') || state.token;
+  // 切号前发出的迟到响应、游客请求均不得清除当前登录态。
+  if (!requestToken || requestToken !== activeToken) return;
+  if (state.currentAccount === 'operator') {
+    state.invalidateOperatorSession();
+    return;
+  }
   // 只有「带着 token 却被拒」才是真·登录过期；游客态（无 token）调需登录接口属正常拒绝，
   // 静默 reject 由页面自身 catch 兜底——否则注销/未登录时每个聚焦页都会弹一次「登录已过期」
   const hadToken = !!storageUtils.getString('token') || !!useUserStore.getState().token;
@@ -103,8 +113,7 @@ class Request {
     });
 
     this.instance.interceptors.request.use(config => {
-      const token = storageUtils.getString('token');
-      console.log(token, 'token')
+      const token = config.authToken ?? storageUtils.getString('token');
       if (token) {
         if (!config.headers) {
           config.headers = {} as any;
@@ -116,13 +125,21 @@ class Request {
 
     this.instance.interceptors.response.use(
       response => {
+        const sentToken = response.config.headers?.token as string | undefined;
+        const state = useUserStore.getState();
+        const activeToken = storageUtils.getString('token') || state.token;
+        const isPersonalLookup = !!response.config.authToken && sentToken === state.personalToken;
+        if (response.config.method === 'get' && sentToken && sentToken !== activeToken && !isPersonalLookup) {
+          // 防止旧身份资料的迟到响应覆盖新账号；写操作结果由调用方按提交时归属收尾。
+          return Promise.reject(new axios.CanceledError('Account changed'));
+        }
         const data = response.data as ResponseResult<any>;
         // 全量响应日志：前缀为完整接口地址，便于抓包对照
         const url = `${response.config.baseURL ?? ''}${response.config.url ?? ''}`;
         console.log(`[响应] ${url}`, data);
         if (data.code !== '200') {
           if (AUTH_ERROR_CODES.includes(String(data?.code))) {
-            handleAuthError();
+            handleAuthError(response.config.headers?.token as string | undefined);
             return Promise.reject(data);
           }
           if (
@@ -143,7 +160,7 @@ class Request {
         console.log(`[响应-错误] ${url}`, error.response?.status, JSON.stringify(error.response?.data ?? error.message));
         const code = String(error.response?.data?.code ?? error.code ?? error.response?.status ?? '');
         if (error.response?.status === 401 || AUTH_ERROR_CODES.includes(code)) {
-          handleAuthError();
+          handleAuthError(error.config?.headers?.token as string | undefined);
         }
         return Promise.reject(error);
       },

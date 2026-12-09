@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { type BottomSheetModal } from '@gorhom/bottom-sheet';
 import Toast from 'react-native-toast-message';
 import Svg, { Path } from 'react-native-svg';
@@ -7,6 +7,7 @@ import { API } from '@/api';
 import AppBottomSheet from '@/components/AppBottomSheet';
 import AppImage from '@/components/AppImage';
 import { bindPush } from '@/utils/push';
+import { resetToHome, resetToLogin } from '@/route/navigationRef';
 import { useUserStore, type OperatorAccount } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 
@@ -70,6 +71,9 @@ export function SwitchAccountSheetHost() {
   const [switching, setSwitching] = useState<number | null>(null);
 
   const token = useUserStore(s => s.token);
+  const personalToken = useUserStore(s => s.personalToken);
+  const personalUserInfo = useUserStore(s => s.personalUserInfo);
+  const operatorSessionExpired = useUserStore(s => s.operatorSessionExpired);
   const userInfo = useUserStore(s => s.userInfo);
   const currentAccount = useUserStore(s => s.currentAccount);
   const operatorAccount = useUserStore(s => s.operatorAccount);
@@ -104,17 +108,33 @@ export function SwitchAccountSheetHost() {
     if (snapshot.visible) close();
   }, [close]);
 
-  // 打开时个人号身份下刷新可切换列表（运营号身份下沿用缓存，switchList 需个人号 token 才有数据）
+  // 始终用个人号凭证刷新，失效的运营号不能继续沿用旧列表。
   useEffect(() => {
-    if (visible && token && useUserStore.getState().currentAccount === 'personal') {
-      setLoading(true);
-      API.auth
-        .switchList()
-        .then(res => setSwitchList(res.data?.list ?? []))
-        .catch(() => {})
-        .finally(() => setLoading(false));
+    const authToken = currentAccount === 'personal' ? token : personalToken;
+    if (!visible) return;
+    if (!authToken) {
+      setSwitchList([]);
+      return;
     }
-  }, [visible, token, setSwitchList]);
+    let cancelled = false;
+    setLoading(true);
+    setSwitchList([]);
+    API.auth.switchList(authToken)
+      .then(res => { if (!cancelled) setSwitchList(res.data?.list ?? []); })
+      .catch(error => {
+        if (cancelled) return;
+        const code = String(error?.response?.data?.code ?? error?.code ?? error?.response?.status ?? '');
+        if (error?.response?.status === 401 || ['401', '10001', '10002', '10003'].includes(code)) {
+          // 个人凭证也失效，不能继续选号，完整重新登录（草稿保留）。
+          close();
+          useUserStore.getState().logout();
+          resetToLogin();
+          Toast.show({ type: 'info', text1: '个人账号登录已过期，请重新登录' });
+        }
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [visible, token, personalToken, currentAccount, setSwitchList, close]);
 
   /** 切号后公共收尾：刷新用户信息 + 重绑推送 */
   const afterSwitch = useCallback(
@@ -125,7 +145,10 @@ export function SwitchAccountSheetHost() {
       } catch {
         // 静默：各页面 focus 时会自行刷新
       }
+      // 请求期间若新身份也被判定失效，不提示切换成功。
+      if (!useUserStore.getState().token) return;
       bindPush();
+      resetToHome();
       Toast.show({ type: 'success', text1: toastText });
       close();
     },
@@ -138,17 +161,23 @@ export function SwitchAccountSheetHost() {
     setSwitching(-1);
     try {
       switchToPersonal();
+      if (!useUserStore.getState().token) {
+        close();
+        useUserStore.getState().logout();
+        resetToLogin();
+        return;
+      }
       await afterSwitch('已切换至个人号');
     } finally {
       setSwitching(null);
     }
-  }, [currentAccount, switching, switchToPersonal, afterSwitch]);
+  }, [currentAccount, switching, switchToPersonal, afterSwitch, close]);
 
   /** 切入运营号（运营号身份下点其他运营号时，先切回个人号再链式切入） */
   const onSwitchToOperator = useCallback(
     async (account: OperatorAccount) => {
       if (switching !== null) return;
-      if (currentAccount === 'operator' && operatorAccount?.targetUserId === account.targetUserId) return;
+      if (!operatorSessionExpired && currentAccount === 'operator' && operatorAccount?.targetUserId === account.targetUserId) return;
       setSwitching(account.targetUserId);
       try {
         if (useUserStore.getState().currentAccount === 'operator') {
@@ -165,12 +194,13 @@ export function SwitchAccountSheetHost() {
         setSwitching(null);
       }
     },
-    [switching, currentAccount, operatorAccount, switchToPersonal, switchToOperator, afterSwitch],
+    [switching, currentAccount, operatorAccount, operatorSessionExpired, switchToPersonal, switchToOperator, afterSwitch],
   );
 
-  const personalName = userInfo?.wqUser?.nickname || userInfo?.wqUser?.nameZh || '我';
-  const personalAvatar = userInfo?.wqUser?.avatar;
-  const personalSub = [userInfo?.cpName, userInfo?.position].filter(Boolean).join('·');
+  const personalInfo = currentAccount === 'personal' ? userInfo : personalUserInfo;
+  const personalName = personalInfo?.wqUser?.username || personalInfo?.wqUser?.nickname || personalInfo?.wqUser?.nameZh || '个人账号';
+  const personalAvatar = personalInfo?.wqUser?.avatar;
+  const personalSub = [personalInfo?.cpName, personalInfo?.position].filter(Boolean).join('·');
 
   const renderRow = (
     key: string,
@@ -285,7 +315,53 @@ export function SwitchAccountSheetHost() {
   );
 }
 
+/** 运营号凭证失效时强制确认；关闭选账号弹层后仍需处理失效身份。 */
+export function OperatorSessionExpiredHost() {
+  const expired = useUserStore(s => s.operatorSessionExpired);
+  const { visible: sheetVisible } = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const [choosing, setChoosing] = useState(false);
+  const openAfterDismiss = useRef(false);
+  useEffect(() => {
+    if (!sheetVisible) setChoosing(false);
+  }, [sheetVisible, expired]);
+  const choose = () => {
+    setChoosing(true);
+    if (Platform.OS === 'ios') openAfterDismiss.current = true;
+    else requestAnimationFrame(openSwitchAccount);
+  };
+  return (
+    <Modal
+      visible={expired && !sheetVisible && !choosing}
+      transparent
+      statusBarTranslucent
+      animationType="fade"
+      onRequestClose={() => {}}
+      onDismiss={() => {
+        if (!openAfterDismiss.current) return;
+        openAfterDismiss.current = false;
+        openSwitchAccount();
+      }}
+    >
+      <View style={styles.expiredMask}>
+        <View style={styles.expiredCard} accessibilityViewIsModal>
+          <Text style={styles.expiredTitle}>运营号登录已失效</Text>
+          <Text style={styles.expiredMessage}>当前运营号已无法继续使用，请切换至个人号或其他可用账号。</Text>
+          <TouchableOpacity style={styles.expiredButton} activeOpacity={0.8} onPress={choose}>
+            <Text style={styles.expiredButtonText}>切换账号</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 const styles = StyleSheet.create({
+  expiredMask: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.4)' },
+  expiredCard: { width: scaleSizeW(300), padding: scaleSizeW(20), borderRadius: scaleSizeW(20), backgroundColor: '#FFFFFF' },
+  expiredTitle: { fontSize: setSpText(17), fontWeight: '600', color: '#000000', textAlign: 'center' },
+  expiredMessage: { marginTop: scaleSizeH(14), fontSize: setSpText(14), lineHeight: setSpText(22), color: '#6C6C6C' },
+  expiredButton: { marginTop: scaleSizeH(24), height: scaleSizeH(44), borderRadius: scaleSizeW(22), backgroundColor: '#2962D4', justifyContent: 'center', alignItems: 'center' },
+  expiredButtonText: { fontSize: setSpText(15), color: '#FFFFFF', fontWeight: '500' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

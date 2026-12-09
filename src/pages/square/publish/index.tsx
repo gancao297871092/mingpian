@@ -40,7 +40,7 @@ import { getEditorResult } from '@/utils/editorBridge';
 import { scaleSizeH, scaleSizeW } from '@/utils/screenUtils';
 import { getFeedCoverHeight } from '@/utils/feedLayout';
 import { uploadToOss } from '@/utils/ossUpload';
-import { deleteDraft, saveDraft } from '@/utils/draftStore';
+import { deleteDraft, getDraftOwnerId, saveDraft, selectDraftOwnerId } from '@/utils/draftStore';
 import Toast from 'react-native-toast-message';
 import { COVER_RATIO_KEY, COVER_TRANSFORM_KEY, COVER_URI_KEY } from './CoverSelect';
 import { clampTopics, tipTopicOverLimit } from './topicLimit';
@@ -185,7 +185,15 @@ export default function Publish() {
   const navigation = useNavigation();
   const { width: SCREEN_W, height: SCREEN_H } = useWindowDimensions();
   const route = useRoute<RouteProp<RootStackParamList, 'publish'>>();
-  const draftParam = route.params?.draft;
+  const currentOwnerId = useUserStore(selectDraftOwnerId);
+  const [ownerId] = useState(getDraftOwnerId);
+  const draftParam = route.params?.draft?.ownerId === ownerId ? route.params.draft : undefined;
+  const identityChanged = !ownerId || ownerId !== currentOwnerId || (!!route.params?.draft && !draftParam);
+  const assertPublishIdentity = (token?: string | null) => {
+    if (identityChanged || getDraftOwnerId() !== ownerId || (token && useUserStore.getState().token !== token)) {
+      throw new Error('账号已变化，请返回草稿箱后重新打开');
+    }
+  };
 
   const [activeTab, setActiveTab] = useState<PublishTab>('short');
   const [images, setImages] = useState<string[]>([]);
@@ -559,7 +567,7 @@ export default function Publish() {
     setBodyEditing(false);
   };
 
-  usePreventRemove(!allowLeave && (bodyEditing || hasContent()), ({ data }) => {
+  usePreventRemove(!identityChanged && !allowLeave && (bodyEditing || hasContent()), ({ data }) => {
     if (bodyEditing) {
       exitBodyEditing();
       return;
@@ -569,7 +577,7 @@ export default function Publish() {
   });
 
   useEffect(() => {
-    if (!bodyEditing) {
+    if (!bodyEditing || identityChanged) {
       navigation.setOptions({
         title: '统一发布',
         headerBackVisible: true,
@@ -619,7 +627,7 @@ export default function Publish() {
         },
       ],
     });
-  }, [bodyEditing, navigation]);
+  }, [bodyEditing, identityChanged, navigation]);
 
   useEffect(() => {
     if (!allowLeave) return;
@@ -660,9 +668,14 @@ export default function Publish() {
         return;
       }
     }
+    if (!ownerId || ownerId !== getDraftOwnerId()) {
+      AppAlert.alert('提示', '账号已变化，请返回草稿箱后重新打开');
+      return;
+    }
     const id = draftId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    saveDraft({
+    const saved = saveDraft({
       id,
+      ownerId,
       draftType: activeTab === 'video' ? 1 : activeTab === 'long' ? 2 : 0,
       title: activeTab === 'video' ? videoTitle : activeTab === 'long' ? longTitle : title,
       content: activeTab === 'video' ? videoBody : activeTab === 'long' ? longHtml : body,
@@ -676,6 +689,7 @@ export default function Publish() {
       coverTransform,
       updatedAt: Date.now(),
     });
+    if (!saved) return;
     setDraftId(id);
     clearAll();
     AppAlert.alert('提示', '已存入草稿箱', [{ text: '知道了', onPress: () => setAllowLeave(true) }]);
@@ -783,8 +797,11 @@ export default function Publish() {
     setPublishing(true);
 
     try {
+      assertPublishIdentity();
+      const publishToken = useUserStore.getState().token;
       // 草稿、编辑等入口也必须校验；取消绑定时保留当前内容。
       if (!(await ensureInteractVerified())) return;
+      assertPublishIdentity(publishToken);
       let videoCoverUrl: string | undefined;
       if (activeTab === 'video' && videoCover) {
         videoCoverUrl = videoCover.startsWith('http')
@@ -800,6 +817,8 @@ export default function Publish() {
       // 长文：正文内嵌图片/视频提取后随 images/videos 上报（后端落媒体库 + 内容安全审核）
       const submitImages = activeTab === 'long' ? extractMediaSrcs(longHtml, 'img') : images;
       const submitVideos = activeTab === 'long' ? extractMediaSrcs(longHtml, 'video') : undefined;
+      // 验证弹窗、封面上传期间可能切号；提交前再次确认 token 与草稿归属。
+      assertPublishIdentity(publishToken);
       if (editBbsId) {
         // 编辑：/publish/update（媒体全量替换语义，传了就覆盖）
         const res = await API.bbs.update({
@@ -819,7 +838,9 @@ export default function Publish() {
           // PRD V3.0：同步到「正在发生」仅运营号；个人号固定不同步
           aiConnectEnabled: isOperator ? (syncOn ? 1 : 0) : 0,
         });
-        if (draftId) deleteDraft(draftId);
+        if (res.code !== '200') return;
+        if (draftId && ownerId) deleteDraft(draftId, ownerId);
+        if (getDraftOwnerId() !== ownerId || useUserStore.getState().token !== publishToken) return;
         AppAlert.alert('提示', res.data?.statusMsg || '修改成功', [
           { text: '知道了', onPress: () => setAllowLeave(true) },
         ]);
@@ -841,7 +862,9 @@ export default function Publish() {
           // PRD V3.0：同步到「正在发生」仅运营号；个人号固定不同步
           aiConnectEnabled: isOperator ? (syncOn ? 1 : 0) : 0,
         });
-        if (draftId) deleteDraft(draftId);
+        if (res.code !== '200') return;
+        if (draftId && ownerId) deleteDraft(draftId, ownerId);
+        if (getDraftOwnerId() !== ownerId || useUserStore.getState().token !== publishToken) return;
         AppAlert.alert('提示', res.data?.statusMsg || '发布成功', [
           {
             text: '知道了',
@@ -853,7 +876,7 @@ export default function Publish() {
         ]);
       }
     } catch (e: any) {
-      AppAlert.alert('发布失败', e?.msg || '请稍后重试');
+      AppAlert.alert('发布失败', e?.msg || e?.message || '请稍后重试');
     } finally {
       setPublishing(false);
     }
@@ -1388,6 +1411,14 @@ export default function Publish() {
       </View>
     </Modal>
   );
+
+  if (identityChanged) {
+    return (
+      <SafeView backgroundColor="#fff">
+        <Text style={styles.entryBody}>账号已变化，请返回草稿箱后重新打开。已保存的草稿会保留。</Text>
+      </SafeView>
+    );
+  }
 
   return (
     <SafeView backgroundColor="#fff">

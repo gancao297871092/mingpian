@@ -6,7 +6,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import SafeView from '@/components/SafeView';
 import { API } from '@/api';
-import { useUserStore } from '@/store/user';
+import { selectIsOperator, useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { SettingArrowIcon } from './settingsIcons';
 import { CertCompanyIcon, CertJobIcon, CertPerkArrowIcon, CertPerkBriefcaseIcon, CertPerkIcon, CertPerkMedalIcon, CertRealIcon } from './subIcons';
@@ -51,6 +51,7 @@ interface CertItem {
 export default function CertificationCenter() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const userInfo = useUserStore(s => s.userInfo);
+  const isOperator = useUserStore(selectIsOperator);
   const setUserInfo = useUserStore(s => s.setUserInfo);
   const wqUser = userInfo?.wqUser;
   const [expandedKey, setExpandedKey] = useState<CertKey | null>(null);
@@ -58,10 +59,18 @@ export default function CertificationCenter() {
   // 进入页面刷新认证状态（对齐旧版 onShow 拉取 /user/base/info）
   useFocusEffect(
     useCallback(() => {
+      if (isOperator) {
+        navigation.popTo('settings');
+        return;
+      }
+      let active = true;
       API.user.info()
-        .then(res => res.data && setUserInfo(res.data))
+        .then(res => {
+          if (active && !selectIsOperator(useUserStore.getState()) && res.data) setUserInfo(res.data);
+        })
         .catch(() => {});
-    }, [setUserInfo]),
+      return () => { active = false; };
+    }, [isOperator, navigation, setUserInfo]),
   );
 
   const toggle = (key: CertKey) => setExpandedKey(prev => (prev === key ? null : key));
@@ -73,7 +82,12 @@ export default function CertificationCenter() {
     if (key !== 'real' && authStatus !== 1) {
       AppAlert.alert('提示', '您还未实名认证，是否进行认证!', [
         { text: '取消', style: 'cancel' },
-        { text: '去认证', onPress: () => navigation.navigate('companyRealName') },
+        {
+          text: '去认证',
+          onPress: () => {
+            if (!selectIsOperator(useUserStore.getState())) navigation.navigate('companyRealName');
+          },
+        },
       ]);
       return;
     }
@@ -130,6 +144,8 @@ export default function CertificationCenter() {
       ],
     },
   ];
+
+  if (isOperator) return null;
 
   return (
     <SafeView backgroundColor="#E8EFFF">
