@@ -201,6 +201,7 @@ const linking: LinkingOptions<RootStackParamList> = {
       cardDetail: 'cardDetail',
       companyPage: 'companyPage',
       companyWebsite: 'companyWebsite',
+      userHome: { path: 'userHome', parse: { userId: Number } },
     },
   },
 };

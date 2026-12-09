@@ -11,7 +11,9 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import AppImage from '@/components/AppImage';
+import LinearGradient from 'react-native-linear-gradient';
+import ProfileIdentity from './ProfileIdentity';
+import { PROFILE_GRADIENT } from './profileStyles';
 import Reanimated, {
   Extrapolation,
   interpolate,
@@ -34,7 +36,6 @@ import { listDrafts } from '@/utils/draftStore';
 import { syncIpCity } from '@/utils/ipCity';
 import {
   CardBoxIcon,
-  CompanyIcon,
   EntryCertIcon,
   EntryCompanyIcon,
   EntryHistoryIcon,
@@ -107,6 +108,7 @@ export default function My() {
   const [draftCover, setDraftCover] = useState('');
   const [likesVisible, setLikesVisible] = useState(false);
   const [headerH, setHeaderH] = useState(0);
+  const [gradientH, setGradientH] = useState(scaleSizeH(355));
   const [contentH, setContentH] = useState(0);
   const [tabBarH, setTabBarH] = useState(0);
   const [tabLayouts, setTabLayouts] = useState<{ x: number; w: number }[]>([]);
@@ -247,9 +249,8 @@ export default function My() {
     navigation.navigate('settings');
   };
 
-  const stats: { num: string | number; label: string; tab?: 'mutual' | 'follow' | 'fans'; onPress?: () => void }[] = [
+  const stats: { num: string | number; label: string; tab?: 'follow' | 'fans'; onPress?: () => void }[] = [
     { num: userInfo?.totalLikeCount ?? 0, label: '获赞', onPress: () => setLikesVisible(true) },
-    { num: userInfo?.mutualFollowCount ?? '-', label: '互关', tab: 'mutual' },
     { num: userInfo?.followCount ?? 0, label: '关注', tab: 'follow' },
     { num: userInfo?.fansCount ?? 0, label: '粉丝', tab: 'fans' },
   ];
@@ -266,8 +267,6 @@ export default function My() {
       : []),
     { label: '浏览记录', icon: <EntryHistoryIcon />, onPress: () => navigation.navigate('browseHistory') },
   ];
-
-  const regionText = ['IP', wqUser?.city || '未知'].join('·');
 
   // ---- 吸顶动画：滚动经过头部时昵称栏展开（figma 101），全程 UI 线程 ----
   /** 昵称栏高度 0→46 跟随滚动（Reanimated height 动画在 UI 线程布局，不抖） */
@@ -287,6 +286,17 @@ export default function My() {
       ['rgba(255,255,255,0)', '#FFFFFF'],
     ),
   }));
+
+  // 下拉回弹时内容向下移动，背景同步延伸，避免名片区露出浅色底。
+  const headerBackgroundStyle = useAnimatedStyle(() => ({
+    height: insets.top + gradientH + Math.max(-scrollY.value, 0),
+  }));
+
+  // 工具栏独立覆盖在列表上：下拉固定，上滑仍按原来的距离移出顶部。
+  const toolbarStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -Math.max(scrollY.value, 0) }],
+  }));
+  const toolbarHeight = scaleSizeH(2) + scaleSizeW(33) + scaleSizeH(20);
 
   // ---- 下指示器与标签颜色：跟随横向滚动（跟手） ----
   const position = Animated.divide(scrollX, windowWidth);
@@ -341,7 +351,7 @@ export default function My() {
   );
 
   const renderTabPage = (tab: TabKey) => (
-    <View style={{ width: windowWidth, height: pagerHeight, backgroundColor: '#F6F7FB' }}>
+    <View style={[styles.pagerPage, { width: windowWidth, height: pagerHeight }]}>
       {tab === 'comment' ? (
         <CommentTab
           ref={h => { tabRefs.comment = h; }}
@@ -369,20 +379,35 @@ export default function My() {
     </View>
   );
 
+  const renderToolbar = () => (
+    <View style={styles.headerToolbar}>
+      <TouchableOpacity activeOpacity={0.7} style={styles.editBtn} onPress={() => navigation.navigate('editProfile')}>
+        <Text style={styles.editBtnText}>编辑主页</Text>
+      </TouchableOpacity>
+      <View style={styles.headerIcons}>
+        {canSwitchAccount && (
+          <TouchableOpacity activeOpacity={0.7} style={styles.headerIconBtn} onPress={openSwitchAccount} accessibilityRole="button" accessibilityLabel="切换账号">
+            <SwitchAccountIcon size={20} />
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity activeOpacity={0.7} style={styles.headerIconBtn} onPress={onSettings} accessibilityRole="button" accessibilityLabel="设置">
+          <ServiceIcon />
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
   return (
     <SafeView backgroundColor="#F6F7FB">
       <View style={styles.flex1} onLayout={e => setContentH(e.nativeEvent.layout.height)}>
-        <View style={[StyleSheet.absoluteFill, { paddingBottom: scaleSizeH(80) }]}>
-          <View style={{ height: '75%', overflow: 'hidden', width: '100%', }}>
-            <AppImage
-              source={require('@/assets/my/my/header_bg.png')}
-              style={{
-                height: scaleSizeH(800),
-                width: '100%',
-              }}
-            />
-          </View>
-        </View>
+        <Reanimated.View pointerEvents="none" style={[styles.headerBackground, headerBackgroundStyle]}>
+          <LinearGradient
+            colors={PROFILE_GRADIENT}
+            start={{ x: 0.5, y: 0 }}
+            end={{ x: 0.5, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+        </Reanimated.View>
         <Reanimated.View style={[{ height: insets.top }, topBarStyle]} />
         <Reanimated.FlatList
           ref={outerRef}
@@ -398,59 +423,31 @@ export default function My() {
           onEndReachedThreshold={0.3}
           ListFooterComponent={<View style={styles.bottomPad} />}
           renderItem={({ index }: { index: number }) => index === 0 ? (
-            <View style={{ position: 'relative' }} onLayout={e => setHeaderH(e.nativeEvent.layout.height)}> 
-              <View style={styles.headerIcons}>
-                {/* <TouchableOpacity activeOpacity={0.7} style={styles.headerIconBtn} onPress={onSettings}>
-                  <SettingsIcon />
-                </TouchableOpacity>
-                <TouchableOpacity activeOpacity={0.7} style={styles.headerIconBtn} onPress={todo}>
-                  <MessageIcon />
-                </TouchableOpacity> */}
-                <TouchableOpacity activeOpacity={0.7} style={styles.headerIconBtn} onPress={onSettings}>
-                  <ServiceIcon />
-                </TouchableOpacity>
-              </View>
-              <View style={styles.profileRow}>
-                <AppImage
-                  source={{ uri: wqUser?.avatar || 'https://i.pravatar.cc/100?img=8' }}
-                  style={styles.avatar}
-                  contentFit="cover"
-                  transition={150}
-                />
-                <View style={styles.profileText}>
-                  <View style={styles.nicknameRow}>
-                    <Text style={styles.nickname} numberOfLines={1}>{displayName}</Text>
-                    {canSwitchAccount && (
-                      <TouchableOpacity
-                        activeOpacity={0.7}
-                        hitSlop={8}
-                        style={styles.switchBtn}
-                        onPress={openSwitchAccount}
-                        accessibilityLabel="切换账号"
-                      >
-                        <SwitchAccountIcon />
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                  {!!cpName && (
-                    // 点击公司名跳转企业主页（对齐 UserHome 的交互）
-                    <TouchableOpacity
-                      activeOpacity={0.7}
-                      disabled={!cpId}
-                      onPress={() => navigation.navigate('companyPage', { id: cpId!, userId: myId })}
-                    >
-                      <View style={styles.companyRow}>
-                        <Text style={styles.companyText} numberOfLines={1}>{cpName}</Text>
-                        <CompanyIcon />
-                      </View>
-                    </TouchableOpacity>
-                  )}
-                </View>
+            <View onLayout={e => setHeaderH(e.nativeEvent.layout.height)}>
+              <View style={{ height: toolbarHeight }} />
+              <ProfileIdentity
+                user={wqUser}
+                displayName={displayName}
+                companyName={cpName}
+                onCompanyPress={cpId ? () => navigation.navigate('companyPage', { id: cpId, userId: myId }) : undefined}
+              />
+              <View style={styles.statsRow}>
+                {stats.map(s => (
+                  <TouchableOpacity
+                    key={s.label}
+                    activeOpacity={0.7}
+                    style={styles.statItem}
+                    onPress={() => (s.tab ? navigation.navigate('follows', { tab: s.tab }) : s.onPress?.())}
+                  >
+                    <Text style={styles.statNum}>{s.num}</Text>
+                    <Text style={styles.statLabel}>{s.label}</Text>
+                  </TouchableOpacity>
+                ))}
               </View>
               <View style={styles.entryCards}>
                 <TouchableOpacity activeOpacity={0.8} style={styles.entryCard} onPress={() => navigation.navigate('myCard')}>
                   <View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <View style={styles.entryCardHeading}>
                       <MyCardIcon />
                       <Text style={styles.entryCardTitle}>我的名片</Text>
                     </View>
@@ -461,7 +458,7 @@ export default function My() {
                 </TouchableOpacity>
                 <TouchableOpacity activeOpacity={0.8} style={styles.entryCard} onPress={() => navigation.navigate('cardList')}>
                   <View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <View style={styles.entryCardHeading}>
                       <CardBoxIcon />
                       <Text style={styles.entryCardTitle}>名片夹</Text>
                     </View>
@@ -470,40 +467,15 @@ export default function My() {
                 </TouchableOpacity>
               </View>
 
-              <View style={styles.profileCard}>
-                <View style={styles.statsRow}>
-                  {stats.map(s => (
-                    <TouchableOpacity
-                      key={s.label}
-                      activeOpacity={s.tab || s.onPress ? 0.7 : 1}
-                      style={styles.statItem}
-                      disabled={!s.tab && !s.onPress}
-                      onPress={() => (s.tab ? navigation.navigate('follows', { tab: s.tab }) : s.onPress?.())}
-                    >
-                      <Text style={styles.statNum}>{s.num}</Text>
-                      <Text style={styles.statLabel}>{s.label}</Text>
-                    </TouchableOpacity>
-                  ))}
-                  <TouchableOpacity activeOpacity={0.7} style={styles.editBtn} onPress={() => navigation.navigate('editProfile')}>
-                    <Text style={styles.editBtnText}>编辑主页</Text>
-                  </TouchableOpacity>
-                </View>
-                {!!wqUser?.des && <Text style={styles.signature}>{wqUser.des}</Text>}
-                <View style={styles.chipsRow}>
-                  {!!regionText && (
-                    <View style={styles.chip}>
-                      <Text style={styles.chipText}>{regionText}</Text>
-                    </View>
-                  )}
-                  {/* 实名标识常显：已实名/未实名（与 IP chip 同排，沿用同款灰色样式） */}
-                  <View style={styles.chip}>
-                    <Text style={styles.chipText}>{wqUser?.authRealCard ? '已实名' : '未实名'}</Text>
-                  </View>
-                </View>
+              <View
+                style={styles.profileCard}
+                // 渐变延伸到圆角管理区下方 24px，长昵称/签名时随内容增高。
+                onLayout={e => setGradientH(e.nativeEvent.layout.y + scaleSizeH(24))}
+              >
                 <View style={styles.entriesRow}>
                   {entries.map(e => (
                     <TouchableOpacity key={e.label} activeOpacity={0.7} style={styles.entryItem} onPress={e.onPress}>
-                      <View style={{ position: 'relative' }}>
+                      <View>
                         {e.icon}
                         {!!e.badge && (
                           <View style={styles.entryBadge}>
@@ -526,20 +498,19 @@ export default function My() {
                     {displayName === '未登录' ? '' : displayName}
                   </Text>
                   <View style={styles.stickyIcons}>
-                    {/* <TouchableOpacity activeOpacity={0.7} hitSlop={8} onPress={onSettings}>
-                      <SettingsIcon color="#000000" />
-                    </TouchableOpacity>
-                    <TouchableOpacity activeOpacity={0.7} hitSlop={8} onPress={todo}>
-                      <MessageIcon color="#000000" />
-                    </TouchableOpacity> */}
-                    <TouchableOpacity activeOpacity={0.7} hitSlop={8} onPress={onSettings}>
+                    {canSwitchAccount && (
+                      <TouchableOpacity activeOpacity={0.7} hitSlop={8} onPress={openSwitchAccount} accessibilityRole="button" accessibilityLabel="切换账号">
+                        <SwitchAccountIcon size={20} color="#000000" />
+                      </TouchableOpacity>
+                    )}
+                    <TouchableOpacity activeOpacity={0.7} hitSlop={8} onPress={onSettings} accessibilityRole="button" accessibilityLabel="设置">
                       <ServiceIcon color="#000000" />
                     </TouchableOpacity>
                   </View>
                 </View>
               </Reanimated.View>
               <Animated.View
-                style={[styles.tabCard, { backgroundColor: '#fff' }]}
+                style={styles.tabCard}
                 onLayout={e => setTabBarH(e.nativeEvent.layout.height)}
               >
                 <View style={styles.tabBar}>
@@ -610,6 +581,11 @@ export default function My() {
             />
           )}
         />
+        <View pointerEvents="box-none" style={[styles.toolbarOverlay, { top: insets.top, height: toolbarHeight }]}>
+          <Reanimated.View pointerEvents="box-none" style={toolbarStyle}>
+            {renderToolbar()}
+          </Reanimated.View>
+        </View>
       </View>
       <LikesDialog
         visible={likesVisible}
@@ -627,12 +603,37 @@ const styles = StyleSheet.create({
   flex1: {
     flex: 1,
   },
+  pagerPage: {
+    backgroundColor: '#F6F7FB',
+  },
+  entryCardHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  headerBackground: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  toolbarOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    overflow: 'hidden',
+  },
+  headerToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: scaleSizeW(16),
+    paddingTop: scaleSizeH(2),
+    paddingBottom: scaleSizeH(20),
+  },
   headerIcons: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: scaleSizeW(11),
-    paddingHorizontal: scaleSizeW(16),
-    paddingVertical: scaleSizeH(6),
+    alignItems: 'center',
+    gap: scaleSizeW(12),
   },
   headerIconBtn: {
     width: scaleSizeW(33),
@@ -642,59 +643,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  profileRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: scaleSizeW(16),
-  },
-  avatar: {
-    width: scaleSizeW(80),
-    height: scaleSizeW(80),
-    borderRadius: scaleSizeW(40),
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-    backgroundColor: '#EAEAEA',
-  },
-  profileText: {
-    marginLeft: scaleSizeW(10),
-    flex: 1,
-  },
-  nickname: {
-    fontSize: setSpText(20),
-    fontWeight: '500',
-    color: '#FFFFFF',
-    lineHeight: scaleSizeH(24),
-    flexShrink: 1,
-  },
-  nicknameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  switchBtn: {
-    marginLeft: scaleSizeW(8),
-    width: scaleSizeW(26),
-    height: scaleSizeW(26),
-    borderRadius: scaleSizeW(13),
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  companyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scaleSizeW(3),
-    marginTop: scaleSizeH(8),
-  },
-  companyText: {
-    fontSize: setSpText(12),
-    fontWeight: '500',
-    color: '#5CE991',
-  },
+
   entryCards: {
     flexDirection: 'row',
     gap: scaleSizeW(10),
     paddingHorizontal: scaleSizeW(16),
-    marginTop: scaleSizeH(24),
+    marginTop: scaleSizeH(20),
   },
   entryCard: {
     flex: 1,
@@ -714,7 +668,7 @@ const styles = StyleSheet.create({
   },
   entryCardSub: {
     fontSize: setSpText(10),
-    color: 'rgba(255,255,255,0.7)',
+    color: 'rgba(255,255,255,0.5)',
     marginTop: scaleSizeH(2),
   },
   profileCard: {
@@ -723,65 +677,46 @@ const styles = StyleSheet.create({
     borderTopRightRadius: scaleSizeW(20),
     marginTop: scaleSizeH(20),
     paddingHorizontal: scaleSizeW(16),
-    paddingTop: scaleSizeH(17),
+    paddingTop: scaleSizeH(18),
     paddingBottom: scaleSizeH(16),
   },
   statsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: scaleSizeW(27),
+    gap: scaleSizeW(20),
+    paddingHorizontal: scaleSizeW(16),
+    marginTop: scaleSizeH(10),
   },
   statItem: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: scaleSizeW(5),
   },
   statNum: {
     fontSize: setSpText(17),
     fontWeight: '600',
-    color: '#000000',
+    color: '#FFFFFF',
     lineHeight: scaleSizeH(24),
   },
   statLabel: {
     fontSize: setSpText(14),
-    color: '#6C6C6C',
-    lineHeight: scaleSizeH(14),
-    marginTop: scaleSizeH(2),
+    color: '#FFFFFF',
+    lineHeight: scaleSizeH(20),
   },
   editBtn: {
-    marginLeft: 'auto',
+    height: scaleSizeW(33),
+    justifyContent: 'center',
     paddingHorizontal: scaleSizeW(20),
-    paddingVertical: scaleSizeH(5),
     borderRadius: scaleSizeW(90),
-    backgroundColor: '#F3F3F1',
+    backgroundColor: 'rgba(255,255,255,0.1)',
   },
   editBtnText: {
     fontSize: setSpText(15),
     fontWeight: '500',
-    color: '#000000',
-  },
-  signature: {
-    fontSize: setSpText(14),
-    color: '#000000',
-    lineHeight: scaleSizeH(24),
-    marginTop: scaleSizeH(10),
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    gap: scaleSizeW(5),
-    marginTop: scaleSizeH(10),
-  },
-  chip: {
-    backgroundColor: '#F3F3F1',
-    borderRadius: scaleSizeW(5),
-    paddingHorizontal: scaleSizeW(5),
-  },
-  chipText: {
-    fontSize: setSpText(12),
-    color: '#6C6C6C',
-    lineHeight: scaleSizeH(20),
+    color: '#FFFFFF',
   },
   entriesRow: {
     flexDirection: 'row',
-    marginTop: scaleSizeH(20),
   },
   // 等宽分布：任意数量入口（业务员工作台显隐导致 3/4 个）都能均分撑满整行
   entryItem: {

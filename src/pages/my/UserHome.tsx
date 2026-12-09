@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   RefreshControl,
+  Share,
   StatusBar,
   StyleSheet,
   Text,
@@ -11,7 +12,10 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import AppImage from '@/components/AppImage';
+import LinearGradient from 'react-native-linear-gradient';
+import ProfileIdentity from './ProfileIdentity';
+import { PROFILE_GRADIENT } from './profileStyles';
+import { ShareNodesIcon } from '@/pages/link/icons';
 import Toast from 'react-native-toast-message';
 import Reanimated, {
   Extrapolation,
@@ -32,7 +36,7 @@ import { toggleFollow, useFollowStore, setFollow } from '@/store/follow';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { storageUtils } from '@/utils/storage';
 import { getUserHomeCache, setUserHomeCache } from '@/utils/userHomeCache';
-import { BackArrowIcon, ChatBubbleIcon, CompanyIcon, PlusIcon } from './myIcons';
+import { BackArrowIcon, ChatBubbleIcon, PlusIcon } from './myIcons';
 import WaterfallTab from './tabs/WaterfallTab';
 import CommentTab from './tabs/CommentTab';
 import LikeTab from './tabs/LikeTab';
@@ -284,7 +288,17 @@ export default function UserHome() {
     { num: profile?.fansCount ?? 0, label: '粉丝', tab: 'fans' },
   ];
 
-  const ipText = wqUser?.city || wqUser?.province || '';
+  const onShare = async () => {
+    const userId = targetUserId ?? myId;
+    if (!userId) return;
+    try {
+      await Share.share({
+        message: `${wqUser?.username || wqUser?.nickname || '用户'}的主页\nmingpian://userHome?userId=${userId}`,
+      });
+    } catch {
+      Toast.show({ type: 'error', text1: '分享失败，请稍后重试' });
+    }
+  };
 
   // ---- 吸顶动画：滚动经过头部时昵称栏展开（figma 101），全程 UI 线程 ----
   /** 昵称栏高度 0→46 跟随滚动（Reanimated height 动画在 UI 线程布局，不抖） */
@@ -296,6 +310,17 @@ export default function UserHome() {
       Extrapolation.CLAMP,
     ),
   }));
+  const tabCornerRadius = scaleSizeW(20);
+  // 昵称栏展开时同步收起标签栏圆角，吸顶后与导航栏连成完整白底。
+  const tabCardStyle = useAnimatedStyle(() => {
+    const radius = interpolate(
+      scrollY.value,
+      [Math.max(headerHSV.value - STICKY_NICK_H, 0), Math.max(headerHSV.value, 1)],
+      [tabCornerRadius, 0],
+      Extrapolation.CLAMP,
+    );
+    return { borderTopLeftRadius: radius, borderTopRightRadius: radius };
+  });
   /** 吸顶途中背景由透明渐变为白色（状态栏占位 + 昵称栏共用） */
   const topBarStyle = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(
@@ -303,6 +328,12 @@ export default function UserHome() {
       [Math.max(headerHSV.value - STICKY_NICK_H, 0), Math.max(headerHSV.value, 1)],
       ['rgba(255,255,255,0)', '#FFFFFF'],
     ),
+  }));
+
+  // 与资料区的下拉回弹同步延伸背景，保持操作区和圆角下方始终有渐变底色。
+  const headerBackgroundHeight = Math.max(insets.top + headerH + scaleSizeH(29), scaleSizeH(417));
+  const headerBackgroundStyle = useAnimatedStyle(() => ({
+    height: headerBackgroundHeight + Math.max(-scrollY.value, 0),
   }));
 
   const position = Animated.divide(scrollX, windowWidth);
@@ -365,7 +396,7 @@ export default function UserHome() {
   const headerBtnsMT = isPreview
     ? Math.max(scaleSizeH(61) - insets.top, scaleSizeH(8))
     : Math.max(scaleSizeH(64) - insets.top, scaleSizeH(8));
-  const profileRowMT = Math.max(scaleSizeH(107) - insets.top - headerBtnsMT - scaleSizeH(44), scaleSizeH(2));
+  const profileRowMT = scaleSizeH(20);
   /** 吸顶过程中，覆盖层导航按钮平移到吸顶栏内（不跟随下拉） */
   const navStyle = useAnimatedStyle(() => ({
     transform: [
@@ -415,17 +446,9 @@ export default function UserHome() {
   return (
     <SafeView backgroundColor="#F6F7FB">
       <View style={styles.flex1} onLayout={e => setContentH(e.nativeEvent.layout.height)}>
-        <View style={[StyleSheet.absoluteFill, { paddingBottom: scaleSizeH(80) }]}>
-          <View style={{ height: '75%', overflow: 'hidden', width: '100%', }}>
-            <AppImage
-              source={require('@/assets/my/my/header_bg.png')}
-              style={{
-                height: scaleSizeH(800),
-                width: '100%',
-              }}
-            />
-          </View>
-        </View>
+        <Reanimated.View pointerEvents="none" style={[styles.headerBackground, headerBackgroundStyle]}>
+          <LinearGradient colors={PROFILE_GRADIENT} style={StyleSheet.absoluteFill} />
+        </Reanimated.View>
         <Reanimated.View style={[{ height: insets.top }, topBarStyle]} />
         <Reanimated.FlatList
           ref={outerRef}
@@ -446,30 +469,12 @@ export default function UserHome() {
           renderItem={({ index }: { index: number }) => index === 0 ? (
             <View onLayout={e => setHeaderH(e.nativeEvent.layout.height)}>
               <View style={[styles.headerBtns, { marginTop: headerBtnsMT }]} />
-              <View style={[styles.profileRow, { marginTop: profileRowMT }]}>
-                <AppImage
-                  source={{ uri: wqUser?.avatar || '' }}
-                  style={styles.avatar}
-                  contentFit="cover"
-                  transition={150}
+              <View style={{ marginTop: profileRowMT }}>
+                <ProfileIdentity
+                  user={wqUser}
+                  companyName={profile?.cpName || wqUser?.cpName}
+                  onCompanyPress={companyCpId ? () => navigation.navigate('companyPage', { id: companyCpId, userId: targetUserId ?? myId }) : undefined}
                 />
-                <View style={styles.profileText}>
-                  <Text style={styles.nickname}>{wqUser?.username || wqUser?.nickname || ''}</Text>
-                  {!!wqUser?.cpName && (
-                    <TouchableOpacity
-                      activeOpacity={0.7}
-                      disabled={!companyCpId}
-                      onPress={() =>
-                        navigation.navigate('companyPage', { id: companyCpId!, userId: targetUserId ?? myId })
-                      }
-                    >
-                      <View style={styles.companyRow}>
-                        <Text style={styles.companyText} numberOfLines={1}>{wqUser.cpName}</Text>
-                        <CompanyIcon />
-                      </View>
-                    </TouchableOpacity>
-                  )}
-                </View>
               </View>
               <View style={styles.profileCard}>
                 <View style={styles.statsRow}>
@@ -514,19 +519,6 @@ export default function UserHome() {
                     </TouchableOpacity>
                   ))}
                 </View>
-                {!!wqUser?.des && <Text style={styles.signature}>{wqUser.des}</Text>}
-                <View style={styles.chipsRow}>
-                  {!!ipText && (
-                    <View style={styles.chip}>
-                      <Text style={styles.chipText}>IP: {ipText}</Text>
-                    </View>
-                  )}
-                  {wqUser?.authRealCard && (
-                    <View style={styles.chip}>
-                      <Text style={styles.chipText}>已实名</Text>
-                    </View>
-                  )}
-                </View>
                 {!isSelf && (
                   <View style={styles.followRow}>
                     <TouchableOpacity
@@ -557,8 +549,8 @@ export default function UserHome() {
                   </Text>
                 </View>
               </Reanimated.View>
-              <Animated.View
-                style={[styles.tabCard, { backgroundColor: '#fff' }]}
+              <Reanimated.View
+                style={[styles.tabCard, tabCardStyle]}
                 onLayout={e => setTabBarH(e.nativeEvent.layout.height)}
               >
                 <View style={styles.tabBar}>
@@ -596,7 +588,7 @@ export default function UserHome() {
               {indicatorReady && (
                 <Animated.View style={[styles.tabIndicator, { transform: [{ translateX: indicatorTranslate }] }]} />
               )}
-              </Animated.View>
+              </Reanimated.View>
             </Animated.View>
           ) : (
             <Animated.FlatList
@@ -636,7 +628,17 @@ export default function UserHome() {
                 style={[styles.backCircle, barDark && styles.backCircleOnSticky]}
                 onPress={() => navigation.goBack()}
               >
-                <BackArrowIcon size={20} color={barDark ? '#000000' : '#FFFFFF'} />
+                <BackArrowIcon size={20} color="#1A1A1A" />
+              </TouchableOpacity>
+            )}
+            {!isPreview && (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                style={[styles.backCircle, styles.shareButton, barDark && styles.backCircleOnSticky]}
+                onPress={onShare}
+                accessibilityLabel="分享主页"
+              >
+                <ShareNodesIcon size={22} color="#1A1A1A" />
               </TouchableOpacity>
             )}
             {isPreview && (
@@ -704,99 +706,49 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   backCircle: {
-    width: scaleSizeW(33),
-    height: scaleSizeW(33),
-    borderRadius: scaleSizeW(16.5),
-    backgroundColor: 'rgba(0,0,0,0.1)',
+    width: scaleSizeW(44),
+    height: scaleSizeW(44),
+    borderRadius: scaleSizeW(22),
+    backgroundColor: 'rgba(255,255,255,0.65)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   backCircleOnSticky: {
     backgroundColor: 'transparent',
   },
-  profileRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: scaleSizeW(16),
+  shareButton: {
+    marginLeft: 'auto',
   },
-  avatar: {
-    width: scaleSizeW(80),
-    height: scaleSizeW(80),
-    borderRadius: scaleSizeW(40),
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-    backgroundColor: '#EAEAEA',
-  },
-  profileText: {
-    marginLeft: scaleSizeW(10),
-    flex: 1,
-  },
-  nickname: {
-    fontSize: setSpText(20),
-    fontWeight: '500',
-    color: '#FFFFFF',
-    lineHeight: scaleSizeH(24),
-  },
-  companyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scaleSizeW(3),
-    marginTop: scaleSizeH(8),
-  },
-  companyText: {
-    fontSize: setSpText(12),
-    fontWeight: '500',
-    color: '#42E27E',
+  headerBackground: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
   },
   profileCard: {
-    backgroundColor: '#fff',
-    borderTopLeftRadius: scaleSizeW(20),
-    borderTopRightRadius: scaleSizeW(20),
-    marginTop: scaleSizeH(20),
+    marginTop: scaleSizeH(10),
     paddingHorizontal: scaleSizeW(16),
-    paddingTop: scaleSizeH(17),
-    paddingBottom: scaleSizeH(18),
+    paddingBottom: scaleSizeH(20),
   },
   statsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: scaleSizeW(27),
+    gap: scaleSizeW(20),
   },
   statItem: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: scaleSizeW(5),
   },
   statNum: {
     fontSize: setSpText(17),
     fontWeight: '600',
-    color: '#000000',
-    lineHeight: scaleSizeH(24),
+    color: '#FFFFFF',
+    lineHeight: setSpText(24),
   },
   statLabel: {
     fontSize: setSpText(14),
-    color: '#6C6C6C',
-    lineHeight: scaleSizeH(14),
-    marginTop: scaleSizeH(2),
-  },
-  signature: {
-    fontSize: setSpText(14),
-    color: '#000000',
-    lineHeight: scaleSizeH(24),
-    marginTop: scaleSizeH(10),
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    gap: scaleSizeW(5),
-    marginTop: scaleSizeH(10),
-  },
-  chip: {
-    backgroundColor: '#F3F3F1',
-    borderRadius: scaleSizeW(5),
-    paddingHorizontal: scaleSizeW(5),
-  },
-  chipText: {
-    fontSize: setSpText(12),
-    color: '#6C6C6C',
-    lineHeight: scaleSizeH(20),
+    color: '#FFFFFF',
   },
   followRow: {
     flexDirection: 'row',
@@ -828,7 +780,7 @@ const styles = StyleSheet.create({
     width: scaleSizeW(180),
     height: scaleSizeH(40),
     borderRadius: scaleSizeW(5),
-    backgroundColor: '#F3F3F1',
+    backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -856,6 +808,8 @@ const styles = StyleSheet.create({
   },
   tabCard: {
     backgroundColor: '#fff',
+    borderTopLeftRadius: scaleSizeW(20),
+    borderTopRightRadius: scaleSizeW(20),
     overflow: 'hidden',
   },
   tabBar: {
