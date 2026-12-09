@@ -17,12 +17,12 @@ import { NavBackButton } from '@/components/NavHeader';
 import { API } from '@/api';
 import type { LinkOpportunityItem } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
+import { storageUtils } from '@/utils/storage';
 import type { RootStackParamList } from '@/route/map';
 import { formatBasis } from './linkFormat';
 import { useOpenOpportunityDetail } from './useOpportunityDetail';
 import { ChevronRightIcon, DiamondIcon, FeedRemoveIcon, SearchIcon } from './icons';
 
-const PRIMARY = '#2962D4';
 const PURPLE = '#7B5BD6';
 const GREEN = '#36BE69';
 const TEXT_SUB = '#6C6C6C';
@@ -30,6 +30,8 @@ const PAGE_SIZE = 10;
 const MAX_KEYWORD = 30;
 /** 搜索历史最多保留条数（对齐原型） */
 const MAX_HISTORY = 10;
+/** 搜索历史 MMKV key（持久化，同广场搜索 square_search_history 惯例） */
+const HISTORY_KEY = 'happening_search_history';
 
 interface HappeningItem {
   id: string;
@@ -68,10 +70,18 @@ export default function HappeningSearch({ route, navigation }: Props) {
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [loading, setLoading] = useState(false);
-  const [history, setHistory] = useState<string[]>([]);
+  const [history, setHistory] = useState<string[]>(
+    () => storageUtils.getObject<string[]>(HISTORY_KEY) ?? [],
+  );
   const loadingRef = useRef(false);
   const activeKeywordRef = useRef('');
   const inputRef = useRef<TextInput>(null);
+
+  /** 更新历史并落 MMKV（否则退出页面重进即丢失） */
+  const persistHistory = useCallback((next: string[]) => {
+    setHistory(next);
+    storageUtils.setObject(HISTORY_KEY, next);
+  }, []);
 
   const fetchList = useCallback(async (pageNum: number, append: boolean) => {
     const kw = activeKeywordRef.current.trim();
@@ -100,10 +110,10 @@ export default function HappeningSearch({ route, navigation }: Props) {
       setKeyword(text);
       setActiveKeyword(text);
       activeKeywordRef.current = text;
-      setHistory(prev => [text, ...prev.filter(h => h !== text)].slice(0, MAX_HISTORY));
+      persistHistory([text, ...history.filter(h => h !== text)].slice(0, MAX_HISTORY));
       fetchList(1, false);
     },
-    [keyword, fetchList],
+    [keyword, history, persistHistory, fetchList],
   );
 
   // 带关键词进入（如从外部跳转）时直接搜索
@@ -196,7 +206,7 @@ export default function HappeningSearch({ route, navigation }: Props) {
           <View style={styles.historyHead}>
             <Text style={styles.historyTitle}>搜索历史</Text>
             {history.length > 0 && (
-              <TouchableOpacity activeOpacity={0.85} onPress={() => setHistory([])}>
+              <TouchableOpacity activeOpacity={0.85} onPress={() => persistHistory([])}>
                 <Text style={styles.historyClear}>清空</Text>
               </TouchableOpacity>
             )}
@@ -233,30 +243,7 @@ export default function HappeningSearch({ route, navigation }: Props) {
             loading ? (
               <ActivityIndicator style={styles.loadingPad} size="small" color={PURPLE} />
             ) : (
-              <View>
-                <EmptyState variant="search" style={styles.emptyBox} />
-                {/* 平台帮你继续找（对齐原型 platform-help）：无结果时引导发布信号 / 申请协助 */}
-                <View style={styles.helpCard}>
-                  <Text style={styles.helpTitle}>还没找到完全匹配的合作方？</Text>
-                  <Text style={styles.helpSub}>发布信号，平台持续为您匹配相关企业</Text>
-                  <View style={styles.helpActions}>
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      style={styles.helpPrimary}
-                      onPress={() => navigation.navigate('createCooperationSignal', {})}
-                    >
-                      <Text style={styles.helpPrimaryText}>发布信号</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      style={styles.helpLink}
-                      onPress={() => navigation.navigate('platformAssist', {})}
-                    >
-                      <Text style={styles.helpLinkText}>申请平台协助</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              </View>
+              <EmptyState variant="search" style={styles.emptyBox} />
             )
           }
           ListFooterComponent={
@@ -453,57 +440,6 @@ const styles = StyleSheet.create({
     paddingVertical: scaleSizeH(11),
   },
   detailText: {
-    fontSize: setSpText(14),
-    fontWeight: '500',
-    color: '#000000',
-  },
-  helpCard: {
-    marginHorizontal: scaleSizeW(16),
-    marginTop: scaleSizeH(16),
-    borderRadius: scaleSizeW(10),
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: scaleSizeW(14),
-    paddingVertical: scaleSizeH(18),
-    alignItems: 'center',
-  },
-  helpTitle: {
-    fontSize: setSpText(15),
-    fontWeight: '600',
-    color: '#000000',
-  },
-  helpSub: {
-    marginTop: scaleSizeH(6),
-    fontSize: setSpText(12),
-    color: TEXT_SUB,
-  },
-  helpActions: {
-    flexDirection: 'row',
-    gap: scaleSizeW(10),
-    marginTop: scaleSizeH(16),
-  },
-  helpPrimary: {
-    height: scaleSizeH(38),
-    borderRadius: scaleSizeW(90),
-    backgroundColor: PRIMARY,
-    paddingHorizontal: scaleSizeW(20),
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  helpPrimaryText: {
-    fontSize: setSpText(14),
-    fontWeight: '500',
-    color: '#FFFFFF',
-  },
-  helpLink: {
-    height: scaleSizeH(38),
-    borderRadius: scaleSizeW(90),
-    borderWidth: 1,
-    borderColor: '#D9D9D9',
-    paddingHorizontal: scaleSizeW(20),
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  helpLinkText: {
     fontSize: setSpText(14),
     fontWeight: '500',
     color: '#000000',
