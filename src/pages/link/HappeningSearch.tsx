@@ -127,7 +127,7 @@ export default function HappeningSearch({ route, navigation }: Props) {
   }, [fetchList, page, pages]);
 
   const renderCard = ({ item }: { item: HappeningItem }) => (
-    // 整块卡片可点进详情（内部先做实名拦截）；「查看详情」为纯展示行
+    // 整块卡片可点进详情（内部先做登录拦截，登录用户均可看）；「查看详情」为纯展示行
     <TouchableOpacity
       activeOpacity={0.85}
       style={styles.card}

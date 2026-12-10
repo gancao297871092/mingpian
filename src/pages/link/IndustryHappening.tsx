@@ -132,7 +132,7 @@ export default function IndustryHappening() {
         </View>
 
         {list.map(item => (
-          // 整块卡片可点进详情（内部先做实名拦截）；「查看详情」为纯展示行
+          // 整块卡片可点进详情（内部先做登录拦截，登录用户均可看）；「查看详情」为纯展示行
           <TouchableOpacity
             key={item.id}
             activeOpacity={0.85}

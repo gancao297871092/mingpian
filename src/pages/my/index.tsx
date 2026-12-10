@@ -27,6 +27,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
+import ShareSheet, { type ShareSheetHandle } from '@/components/ShareSheet';
 import { API } from '@/api';
 import { openSwitchAccount } from '@/components/SwitchAccountSheet';
 import { selectIsOperator, useUserStore } from '@/store/user';
@@ -42,6 +43,7 @@ import {
   EntryWorkbenchIcon,
   MyCardIcon,
   ServiceIcon,
+  ShareProfileIcon,
   SwitchAccountIcon,
   TabCommentIcon,
   TabFavIcon,
@@ -90,6 +92,15 @@ export default function My() {
   })();
   /** 切号入口可见：运营号身份（切回个人号）或个人号有可切换运营号 */
   const canSwitchAccount = !!token && (isOperator || switchList.length > 0);
+  /** 分享主页：落地页与「他人主页」共用（H5 user.html），userId 为当前登录账号 */
+  const shareSheetRef = useRef<ShareSheetHandle>(null);
+  const shareUrl = `https://company.lccxin.com/user.html?userId=${myId || ''}`;
+  const shareName = wqUser?.username || wqUser?.nickname || '用户';
+  const canShareHome = !!token && myId > 0;
+  const onShareHome = () => {
+    if (!canShareHome) return;
+    shareSheetRef.current?.present();
+  };
 
   /** 锁图标：tab 始终显示，仅锁样式受隐私字段控制（0-私密显示锁 1-公开不显示） */
   const favLocked = Number(wqUser?.isFavoritePrivate ?? 1) === 0;
@@ -391,6 +402,11 @@ export default function My() {
             <SwitchAccountIcon size={20} />
           </TouchableOpacity>
         )}
+        {canShareHome && (
+          <TouchableOpacity activeOpacity={0.7} style={styles.headerIconBtn} onPress={onShareHome} accessibilityRole="button" accessibilityLabel="分享主页">
+            <ShareProfileIcon size={20} />
+          </TouchableOpacity>
+        )}
         <TouchableOpacity activeOpacity={0.7} style={styles.headerIconBtn} onPress={onSettings} accessibilityRole="button" accessibilityLabel="设置">
           <ServiceIcon />
         </TouchableOpacity>
@@ -504,6 +520,11 @@ export default function My() {
                         <SwitchAccountIcon size={20} color="#000000" />
                       </TouchableOpacity>
                     )}
+                    {canShareHome && (
+                      <TouchableOpacity activeOpacity={0.7} hitSlop={8} onPress={onShareHome} accessibilityRole="button" accessibilityLabel="分享主页">
+                        <ShareProfileIcon size={20} color="#000000" />
+                      </TouchableOpacity>
+                    )}
                     <TouchableOpacity activeOpacity={0.7} hitSlop={8} onPress={onSettings} accessibilityRole="button" accessibilityLabel="设置">
                       <ServiceIcon color="#000000" />
                     </TouchableOpacity>
@@ -595,6 +616,13 @@ export default function My() {
         bbsCount={userInfo?.bbsTotalCount ?? 0}
         favoriteCount={userInfo?.totalFavoriteCount ?? 0}
         onClose={() => setLikesVisible(false)}
+      />
+      <ShareSheet
+        ref={shareSheetRef}
+        url={shareUrl}
+        title={`${shareName}的主页`}
+        description={cpName || wqUser?.des || '来万企佳联查看 Ta 的动态'}
+        coverUrl={wqUser?.avatar}
       />
     </SafeView>
   );

@@ -2,7 +2,7 @@ import React from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import SafeView from '@/components/SafeView';
 import { API } from '@/api';
-import { useUserStore } from '@/store/user';
+import { selectIsOperator, useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { BLUE, SectionTitle, SettingCard, SettingDivider, SettingRow } from './components';
 import { AiConnectIcon, AiInfoIcon } from './subIcons';
@@ -13,6 +13,7 @@ type AiField = 'aiConnectDefault' | 'aiAnalyzeBbs' | 'aiRecommendOpp';
 /** 80/81.隐私与权限（资料公开范围对齐小程序 privacy.vue，状态存于 userInfo） */
 export default function PrivacySettings() {
   const { userInfo, setUserInfo } = useUserStore();
+  const isOperator = useUserStore(selectIsOperator);
   const wqUser = userInfo?.wqUser;
 
   /** 个人公开开关：乐观切换，失败回滚（POST /user/info/base/update） */
@@ -76,29 +77,34 @@ export default function PrivacySettings() {
           <SettingRow label="我的粉丝" switchValue={Number(wqUser?.isFansShow) === 1} onSwitchChange={() => onUserSwitch('isFansShow')} />
         </SettingCard>
 
-        <SectionTitle title="AI 产业连接" right="默认策略" />
-        <View style={[styles.aiCard, aiOn('aiConnectDefault') && styles.aiCardOn]}>
-          <View style={styles.aiHeader}>
-            <AiConnectIcon />
-            <Text style={styles.aiTitle}>AI 产业连接</Text>
-            <Switch
-              value={aiOn('aiConnectDefault')}
-              onValueChange={() => onAiSwitch('aiConnectDefault')}
-              trackColor={{ false: '#E9E9EA', true: BLUE }}
-              thumbColor="#FFFFFF"
-              style={styles.aiSwitch}
-            />
-          </View>
-          <View style={[styles.aiStatus, aiOn('aiConnectDefault') ? styles.aiStatusOn : styles.aiStatusOff]}>
-            <AiInfoIcon />
-            <Text style={[styles.aiStatusText, aiOn('aiConnectDefault') ? styles.aiStatusTextOn : styles.aiStatusTextOff]}>
-              {aiOn('aiConnectDefault')
-                ? '已开启：新发动态默认参与分析；单条仍可在发布时单独关闭。'
-                : '已关闭：新内容默认不公开到「正在发生」；匹配与画像更新仍会继续。'}
-            </Text>
-          </View>
-          <Text style={styles.aiDesc}>{'控制新发动态的默认开关；\n单条可在发布时单独调整，不会改这里的默认值'}</Text>
-        </View>
+        {/* AI 产业连接：仅运营号（企业身份）展示，个人号不显示该开关 */}
+        {isOperator && (
+          <>
+            <SectionTitle title="AI 产业连接" right="默认策略" />
+            <View style={[styles.aiCard, aiOn('aiConnectDefault') && styles.aiCardOn]}>
+              <View style={styles.aiHeader}>
+                <AiConnectIcon />
+                <Text style={styles.aiTitle}>AI 产业连接</Text>
+                <Switch
+                  value={aiOn('aiConnectDefault')}
+                  onValueChange={() => onAiSwitch('aiConnectDefault')}
+                  trackColor={{ false: '#E9E9EA', true: BLUE }}
+                  thumbColor="#FFFFFF"
+                  style={styles.aiSwitch}
+                />
+              </View>
+              <View style={[styles.aiStatus, aiOn('aiConnectDefault') ? styles.aiStatusOn : styles.aiStatusOff]}>
+                <AiInfoIcon />
+                <Text style={[styles.aiStatusText, aiOn('aiConnectDefault') ? styles.aiStatusTextOn : styles.aiStatusTextOff]}>
+                  {aiOn('aiConnectDefault')
+                    ? '已开启：新发动态默认参与分析；单条仍可在发布时单独关闭。'
+                    : '已关闭：新内容默认不公开到「正在发生」；匹配与画像更新仍会继续。'}
+                </Text>
+              </View>
+              <Text style={styles.aiDesc}>{'控制新发动态的默认开关；\n单条可在发布时单独调整，不会改这里的默认值'}</Text>
+            </View>
+          </>
+        )}
 
         <View style={styles.gap} />
         <SettingCard>
