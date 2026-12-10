@@ -1,7 +1,6 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ScrollView,
-  Share,
   StatusBar,
   StyleSheet,
   Text,
@@ -15,6 +14,7 @@ import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
+import ShareSheet, { type ShareSheetHandle } from '@/components/ShareSheet';
 import { API } from '@/api';
 import type { LinkBasisItem, LinkOpportunityDetail } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
@@ -52,6 +52,9 @@ export default function OpportunityDetail() {
   const opportunityId = route.params?.opportunityId;
   const { width } = useWindowDimensions();
   const [data, setData] = useState<OpportunityView>(EMPTY);
+  const shareSheetRef = useRef<ShareSheetHandle>(null);
+  /** 分享落地页：H5 商机详情（与动态详情分享同域部署） */
+  const shareUrl = `https://company.lccxin.com/opportunity.html?opportunityId=${opportunityId ?? ''}`;
 
   const load = useCallback(async () => {
     if (!opportunityId) return;
@@ -74,13 +77,10 @@ export default function OpportunityDetail() {
     }
   }, [opportunityId]);
 
-  const onShare = useCallback(async () => {
-    try {
-      await Share.share({ message: data.title });
-    } catch {
-      // 用户取消或系统不支持，静默
-    }
-  }, [data.title]);
+  const onShare = useCallback(() => {
+    if (!opportunityId) return;
+    shareSheetRef.current?.present();
+  }, [opportunityId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -210,6 +210,14 @@ export default function OpportunityDetail() {
             </View>
           </LinearGradient> 
       </ScrollView>
+
+      <ShareSheet
+        ref={shareSheetRef}
+        url={shareUrl}
+        title={data.title || '商机详情'}
+        description={[data.stage, data.companyName].filter(Boolean).join(' · ') || 'AI 发现的合作商机'}
+        coverUrl={data.companyLogo}
+      />
     </SafeView>
   );
 }

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   RefreshControl,
-  Share,
   StatusBar,
   StyleSheet,
   Text,
@@ -30,6 +29,7 @@ import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
+import ShareSheet, { type ShareSheetHandle } from '@/components/ShareSheet';
 import { API } from '@/api';
 import { useUserStore, type UserInfo, type WqUser } from '@/store/user';
 import { toggleFollow, useFollowStore, setFollow } from '@/store/follow';
@@ -84,6 +84,10 @@ export default function UserHome() {
   /** 企业 ID 可能在 wqUser 或用户聚合信息顶层 */
   const companyCpId = wqUser?.cpId ?? profile?.cpId;
   const listUserId = isSelf ? undefined : targetUserId;
+  /** 分享落地页：H5 他人主页（与动态详情分享同域部署） */
+  const shareUserId = targetUserId ?? myId;
+  const shareUrl = `https://company.lccxin.com/user.html?userId=${shareUserId ?? ''}`;
+  const shareName = wqUser?.username || wqUser?.nickname || '用户';
 
   /** 他人主页：收藏/点赞 tab 受对方隐私设置控制（0-不显示 1-显示，缺省按显示）；自己主页全部显示 */
   const tabKeys = useMemo<TabKey[]>(() => {
@@ -100,6 +104,7 @@ export default function UserHome() {
   const [settledIndex, setSettledIndex] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [likesVisible, setLikesVisible] = useState(false);
+  const shareSheetRef = useRef<ShareSheetHandle>(null);
   const [headerH, setHeaderH] = useState(0);
   const [contentH, setContentH] = useState(0);
   const [tabBarH, setTabBarH] = useState(0);
@@ -288,16 +293,9 @@ export default function UserHome() {
     { num: profile?.fansCount ?? 0, label: '粉丝', tab: 'fans' },
   ];
 
-  const onShare = async () => {
-    const userId = targetUserId ?? myId;
-    if (!userId) return;
-    try {
-      await Share.share({
-        message: `${wqUser?.username || wqUser?.nickname || '用户'}的主页\nmingpian://userHome?userId=${userId}`,
-      });
-    } catch {
-      Toast.show({ type: 'error', text1: '分享失败，请稍后重试' });
-    }
+  const onShare = () => {
+    if (!shareUserId) return;
+    shareSheetRef.current?.present();
   };
 
   // ---- 吸顶动画：滚动经过头部时昵称栏展开（figma 101），全程 UI 线程 ----
@@ -660,6 +658,13 @@ export default function UserHome() {
         bbsCount={profile?.bbsCount ?? 0}
         favoriteCount={profile?.favoriteCount ?? 0}
         onClose={() => setLikesVisible(false)}
+      />
+      <ShareSheet
+        ref={shareSheetRef}
+        url={shareUrl}
+        title={`${shareName}的主页`}
+        description={profile?.cpName || wqUser?.des || '来万企佳联查看 Ta 的动态'}
+        coverUrl={wqUser?.avatar}
       />
     </SafeView>
   );
