@@ -289,8 +289,12 @@ export default function SearchPage() {
   const [bbsItems, setBbsItems] = useState<WaterfallItem[]>([]);
   const [users, setUsers] = useState<UserItem[]>([]);
   const [pageInfo, setPageInfo] = useState({ page: 0, pages: 1 });
-  const [loading, setLoading] = useState(false);
+  const [loadingPage, setLoadingPage] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const loading = loadingPage !== null;
+  // 第一页重载使用顶部刷新动画，后续分页只使用底部加载动画。
+  const refreshing = loadingPage === 1 && loaded;
+  const loadingMore = loadingPage !== null && loadingPage > 1;
   const keywordRef = useRef('');
   const loadingRef = useRef(false);
 
@@ -304,7 +308,7 @@ export default function SearchPage() {
       const kw = keywordRef.current;
       if (!kw || loadingRef.current) return;
       loadingRef.current = true;
-      setLoading(true);
+      setLoadingPage(pageNum);
       try {
         const res = await API.square.search({
           keyword: kw,
@@ -339,7 +343,7 @@ export default function SearchPage() {
         setLoaded(true);
       } finally {
         loadingRef.current = false;
-        setLoading(false);
+        setLoadingPage(null);
       }
     },
     [searchType, treeValue.industry, treeValue.honor, regionNames],
@@ -745,13 +749,13 @@ export default function SearchPage() {
           )}
           showsVerticalScrollIndicator={false}
           style={styles.flex1}
-          refreshing={loading && loaded}
+          refreshing={refreshing}
           onRefresh={onRefresh}
           onEndReached={onLoadMore}
           onEndReachedThreshold={0.3}
           ListEmptyComponent={emptyResult}
           ListFooterComponent={
-            <ListFooter fetching={loading} isLastPage={pageInfo.page >= pageInfo.pages} listLength={bbsItems.length} />
+            <ListFooter fetching={loadingMore} isLastPage={pageInfo.page >= pageInfo.pages} listLength={bbsItems.length} />
           }
           contentContainerStyle={styles.bbsListContent}
         />
@@ -765,7 +769,7 @@ export default function SearchPage() {
           renderItem={renderUserRow}
           showsVerticalScrollIndicator={false}
           style={styles.flex1}
-          refreshing={loading && loaded}
+          refreshing={refreshing}
           onRefresh={onRefresh}
           contentContainerStyle={styles.listContent}
           ItemSeparatorComponent={UserSeparator}
@@ -773,7 +777,7 @@ export default function SearchPage() {
           onEndReachedThreshold={0.3}
           ListEmptyComponent={emptyResult}
           ListFooterComponent={
-            <ListFooter fetching={loading} isLastPage={pageInfo.page >= pageInfo.pages} listLength={users.length} />
+            <ListFooter fetching={loadingMore} isLastPage={pageInfo.page >= pageInfo.pages} listLength={users.length} />
           }
         />
       );
@@ -785,7 +789,7 @@ export default function SearchPage() {
         renderItem={searchType === 'all' ? renderMixedRow : (renderCompanyRow as any)}
         showsVerticalScrollIndicator={false}
         style={styles.flex1}
-        refreshing={loading && loaded}
+        refreshing={refreshing}
         onRefresh={onRefresh}
         contentContainerStyle={styles.listContent}
         ItemSeparatorComponent={searchType === 'company' ? CompanySeparator : undefined}
@@ -793,7 +797,7 @@ export default function SearchPage() {
         onEndReachedThreshold={0.3}
         ListEmptyComponent={emptyResult}
         ListFooterComponent={
-          <ListFooter fetching={loading} isLastPage={pageInfo.page >= pageInfo.pages} listLength={companies.length} />
+          <ListFooter fetching={loadingMore} isLastPage={pageInfo.page >= pageInfo.pages} listLength={companies.length} />
         }
       />
     );
