@@ -5,7 +5,7 @@ import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BootSplash from 'react-native-bootsplash';
-import Toast, { type ToastConfig, type ToastShowParams } from 'react-native-toast-message';
+import Toast, { type ToastConfig, type ToastConfigParams } from 'react-native-toast-message';
 import { Text, View } from 'react-native';
 import { ThemeProvider, useTheme } from '@/theme';
 import RootNavigator from '@/route';
@@ -39,11 +39,11 @@ const appStartedAt = Date.now();
 const launchRemaining = () => Math.max(0, LAUNCH_MIN_MS - (Date.now() - appStartedAt));
 
 /** 全站统一暗色胶囊提示（对齐原型「验证码已发送」样式），success/error/info 视觉一致 */
-const AppToast = (props: ToastShowParams) => (
-  <View style={toastStyles.wrap}>
+const AppToast = (props: ToastConfigParams<any>) => props.isVisible ? (
+  <View pointerEvents="none" style={toastStyles.wrap}>
     <Text style={toastStyles.text}>{props.text1}</Text>
   </View>
-);
+) : null;
 
 const toastConfig: ToastConfig = {
   success: AppToast,

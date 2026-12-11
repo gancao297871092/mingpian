@@ -59,6 +59,8 @@ import type { RootStackParamList } from '@/route/map';
 const BLUE = '#2962D4';
 /** 吸顶后顶部昵称栏高度（figma 101） */
 const STICKY_NICK_H = 46;
+/** 安全区由 insets.top 单独处理，工具栏额外留 10dp 呼吸空间。 */
+const TOOLBAR_TOP_PADDING = scaleSizeH(2) + 10;
 
 type TabKey = 'post' | 'comment' | 'fav' | 'like';
 
@@ -308,7 +310,7 @@ export default function My() {
   const toolbarStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: -Math.max(scrollY.value, 0) }],
   }));
-  const toolbarHeight = scaleSizeH(2) + scaleSizeW(33) + scaleSizeH(20);
+  const toolbarHeight = TOOLBAR_TOP_PADDING + scaleSizeW(33) + scaleSizeH(20);
 
   // ---- 下指示器与标签颜色：跟随横向滚动（跟手） ----
   const position = Animated.divide(scrollX, windowWidth);
@@ -656,7 +658,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: scaleSizeW(16),
-    paddingTop: scaleSizeH(2),
+    paddingTop: TOOLBAR_TOP_PADDING,
     paddingBottom: scaleSizeH(20),
   },
   headerIcons: {

@@ -5,6 +5,7 @@ import {
   FlatList,
   PermissionsAndroid,
   Platform,
+  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
@@ -400,23 +401,33 @@ export default function MessagePage() {
       <AppImage
         source={require('@/assets/message/msg_top_bg-60d5a1.png')}
         style={styles.topBg}
+        pointerEvents="none"
         contentFit="cover"
       />
       {/* 自定义头部：tab + 全部已读；上滑后白底（figma 29.页面上画效果） */}
-      <View style={[styles.header, { paddingTop: insets.top }, scrolled && styles.headerScrolled]}>
+      <View
+        collapsable={false}
+        style={[styles.header, { paddingTop: insets.top }, scrolled && styles.headerScrolled]}
+      >
         <View style={styles.tabRow}>
           {TABS.map(t => {
             const active = tab === t.key;
             const badge =
               t.key === 'private' ? privateUnread : t.key === 'interaction' ? interactionUnread : sysCount;
             return (
-              <TouchableOpacity key={t.key} activeOpacity={0.7} onPress={() => setTab(t.key)}>
+              <Pressable
+                key={t.key}
+                style={({ pressed }) => [styles.tabButton, pressed && styles.tabButtonPressed]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => setTab(t.key)}
+              >
                 <View style={styles.tabItem}>
                   <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
                   <UnreadBadge count={badge} style={styles.tabBadge} />
                 </View>
                 {active ? <View style={styles.tabIndicator} /> : <View style={styles.tabIndicatorHolder} />}
-              </TouchableOpacity>
+              </Pressable>
             );
           })}
           <View style={styles.headerFlex} />
@@ -454,6 +465,7 @@ export default function MessagePage() {
       <View style={[styles.panel, bannerVisible ? styles.panelWithBanner : styles.panelNoBanner]}>
         {tab === 'private' ? (
           <FlatList
+            key="private"
             data={privateList}
             keyExtractor={(item, i) => String(item.msgNumber ?? i)}
             renderItem={renderPrivateItem}
@@ -465,6 +477,7 @@ export default function MessagePage() {
           />
         ) : tab === 'interaction' ? (
           <FlatList
+            key="interaction"
             data={interactionEntries}
             keyExtractor={item => item.key}
             renderItem={({ item }) => (
@@ -491,6 +504,7 @@ export default function MessagePage() {
           />
         ) : (
           <FlatList
+            key="system"
             data={sysList}
             keyExtractor={item => String(item.id)}
             renderItem={renderSysItem}
@@ -520,6 +534,8 @@ const styles = StyleSheet.create({
     opacity: 0.3,
   },
   header: {
+    // 与绝对定位的 ExpoImage 背景建立明确的原生叠层，保证整个 tab 区域可命中。
+    zIndex: 1,
     paddingHorizontal: scaleSizeW(16),
   },
   headerScrolled: {
@@ -532,10 +548,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: scaleSizeH(10),
   },
+  // 固定点击区域，未读角标刷新时不移动后续 tab；按压反馈不创建原生动画节点。
+  tabButton: {
+    width: scaleSizeW(76),
+    minHeight: scaleSizeH(44),
+    justifyContent: 'center',
+  },
+  tabButtonPressed: {
+    opacity: 0.7,
+  },
   tabItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginRight: scaleSizeW(30),
+    alignSelf: 'flex-start',
   },
   tabText: {
     fontSize: setSpText(17),
@@ -547,8 +570,10 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   tabBadge: {
+    position: 'absolute',
+    left: setSpText(34),
+    top: scaleSizeH(-4),
     marginLeft: scaleSizeW(2),
-    marginTop: scaleSizeH(-4),
   },
   tabIndicator: {
     width: scaleSizeW(34),
