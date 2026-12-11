@@ -106,34 +106,38 @@ export default function PrivacySettings() {
           </>
         )}
 
-        <View style={styles.gap} />
-        <SettingCard>
-          <View style={styles.switchRow}>
-            <View style={styles.switchTextWrap}>
-              <Text style={styles.switchLabel}>分析我的公开动态</Text>
-              <Text style={styles.switchDesc}>识别明确的企业需求、能力、人才与服务</Text>
-            </View>
-            <Switch
-              value={aiOn('aiAnalyzeBbs')}
-              onValueChange={() => onAiSwitch('aiAnalyzeBbs')}
-              trackColor={{ false: '#E9E9EA', true: BLUE }}
-              thumbColor="#FFFFFF"
-            />
-          </View>
-          <SettingDivider />
-          <View style={styles.switchRow}>
-            <View style={styles.switchTextWrap}>
-              <Text style={styles.switchLabel}>为我推荐企业与机会</Text>
-              <Text style={styles.switchDesc}>根据公开内容匹配可能相关的企业</Text>
-            </View>
-            <Switch
-              value={aiOn('aiRecommendOpp')}
-              onValueChange={() => onAiSwitch('aiRecommendOpp')}
-              trackColor={{ false: '#E9E9EA', true: BLUE }}
-              thumbColor="#FFFFFF"
-            />
-          </View>
-        </SettingCard>
+        {isOperator && (
+          <>
+            <View style={styles.gap} />
+            <SettingCard>
+              <View style={styles.switchRow}>
+                <View style={styles.switchTextWrap}>
+                  <Text style={styles.switchLabel}>分析我的公开动态</Text>
+                  <Text style={styles.switchDesc}>识别明确的企业需求、能力、人才与服务</Text>
+                </View>
+                <Switch
+                  value={aiOn('aiAnalyzeBbs')}
+                  onValueChange={() => onAiSwitch('aiAnalyzeBbs')}
+                  trackColor={{ false: '#E9E9EA', true: BLUE }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+              <SettingDivider />
+              <View style={styles.switchRow}>
+                <View style={styles.switchTextWrap}>
+                  <Text style={styles.switchLabel}>为我推荐企业与机会</Text>
+                  <Text style={styles.switchDesc}>根据公开内容匹配可能相关的企业</Text>
+                </View>
+                <Switch
+                  value={aiOn('aiRecommendOpp')}
+                  onValueChange={() => onAiSwitch('aiRecommendOpp')}
+                  trackColor={{ false: '#E9E9EA', true: BLUE }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+            </SettingCard>
+          </>
+        )}
       </ScrollView>
     </SafeView>
   );

@@ -1708,6 +1708,7 @@ export default function BbsDetail() {
       <CommentActionSheet
         ref={actionSheetRef}
         variant={actionVariant}
+        hideReport={selectedComment?.userId === myId}
         isTop={actionVariant === 'manage' ? detail?.isLifeTop : selectedComment && 'isTop' in selectedComment ? selectedComment.isTop : false}
         canPin={actionVariant === 'manage' || canPin}
         onAction={onCommentAction}

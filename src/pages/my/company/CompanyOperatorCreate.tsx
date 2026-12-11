@@ -13,7 +13,8 @@ import OperatorMemberPicker, {
   type OperatorMemberPickerHandle,
   type PickMember,
 } from './OperatorMemberPicker';
-import { registerPositionsCallback } from './CompanyOperatorPositions';
+
+const OPERATOR_POSITION = '企业运营号';
 
 const PRIMARY = '#2962D4';
 const GRAY = '#6C6C6C';
@@ -29,8 +30,8 @@ function HeaderSaveButton({ onPress, loading }: { onPress: () => void; loading?:
 
 /**
  * 新建/编辑运营号表单页（figma 分组12「新建运营号」4255:7840，新建与编辑共用）。
- * - 新建模式（无 operatorUserId）：昵称必填；职位跳「职位编辑」页回传；绑定员工可暂不绑定（空置号）。
- * - 编辑模式（传 operatorUserId）：昵称/绑定人变更在保存时提交；职位在职位编辑页直接调 operator/update。
+ * - 新建模式（无 operatorUserId）：昵称必填；职位固定为「企业运营号」；绑定员工可暂不绑定（空置号）。
+ * - 编辑模式（传 operatorUserId）：昵称/绑定人变更在保存时提交；职位固定为「企业运营号」。
  *   超管席位（role=2）绑定行锁定——超管变更绑定人只能走「移交超管」（PRD 语义，保留留痕）。
  */
 export default function CompanyOperatorCreate() {
@@ -42,7 +43,6 @@ export default function CompanyOperatorCreate() {
   const bindLocked = isEdit && params?.role === 2;
 
   const [nickname, setNickname] = useState(params?.nickname ?? '');
-  const [positions, setPositions] = useState<string[]>(params?.positions ?? []);
   const [bindMember, setBindMember] = useState<PickMember | null>(
     params?.bindUserId
       ? { id: 0, userId: params.bindUserId, realName: params.bindName, avatar: params.bindAvatar }
@@ -55,18 +55,6 @@ export default function CompanyOperatorCreate() {
     if (isEdit) navigation.setOptions({ title: '编辑运营号' });
   }, [navigation, isEdit]);
 
-  /** 跳职位编辑页：编辑模式直调接口，新建模式 callbackKey 回传；两种模式都回传同步表单展示 */
-  const onPositionsPress = () => {
-    // 先收键盘：昵称输入焦点未失焦时跳转，键盘会压住跳转页
-    Keyboard.dismiss();
-    const callbackKey = registerPositionsCallback(setPositions);
-    navigation.navigate('companyOperatorPositions', {
-      operatorUserId: isEdit ? params?.operatorUserId : undefined,
-      initial: positions,
-      callbackKey,
-    });
-  };
-
   const onSave = async () => {
     if (submitting) return;
     const name = nickname.trim();
@@ -77,10 +65,10 @@ export default function CompanyOperatorCreate() {
     setSubmitting(true);
     try {
       if (!isEdit) {
-        // 新建：一次性提交（positions 空数组传 undefined）
+        // 新建：职位固定为企业运营号
         const res = await API.company.operator.create({
           nickname: name,
-          positions: positions.length ? positions : undefined,
+          positions: [OPERATOR_POSITION],
           bindUserId: bindMember?.userId,
         });
         if (res.code !== '200') return;
@@ -91,19 +79,24 @@ export default function CompanyOperatorCreate() {
         navigation.goBack();
         return;
       }
-      // 编辑：仅提交有变化的项（职位由职位编辑页自行提交）
+      // 编辑：保存时将历史职位统一为企业运营号
       const operatorUserId = params!.operatorUserId!;
       const nicknameChanged = name !== (params?.nickname ?? '');
       const bindChanged = !bindLocked && (bindMember?.userId ?? 0) !== (params?.bindUserId ?? 0);
-      if (nicknameChanged) {
-        const res = await API.company.operator.update({ operatorUserId, nickname: name });
+      const positionChanged = params?.positions?.length !== 1 || params.positions[0] !== OPERATOR_POSITION;
+      if (nicknameChanged || positionChanged) {
+        const res = await API.company.operator.update({
+          operatorUserId,
+          ...(nicknameChanged ? { nickname: name } : {}),
+          positions: [OPERATOR_POSITION],
+        });
         if (res.code !== '200') return;
       }
       if (bindChanged && bindMember) {
         const res = await API.company.operator.bind({ operatorUserId, bindUserId: bindMember.userId });
         if (res.code !== '200') return;
       }
-      Toast.show({ type: 'success', text1: nicknameChanged || bindChanged ? '已保存' : '未做修改' });
+      Toast.show({ type: 'success', text1: nicknameChanged || positionChanged || bindChanged ? '已保存' : '未做修改' });
       navigation.goBack();
     } catch {
       // 失败文案由拦截器 toast（重名/满员/员工已绑其他号等）
@@ -123,8 +116,6 @@ export default function CompanyOperatorCreate() {
     navigation.setOptions({ headerRight: renderHeaderRight });
   }, [navigation, renderHeaderRight]);
 
-  const positionText = positions.join(' / ');
-
   return (
     <SafeView backgroundColor="#F6F7FB">
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -141,16 +132,15 @@ export default function CompanyOperatorCreate() {
           />
         </View>
 
-        {/* 卡2：职位（跳职位编辑页，多个「 / 」连接） */}
-        <TouchableOpacity activeOpacity={0.7} style={styles.card} onPress={onPositionsPress}>
+        {/* 卡2：新建和编辑的职位均固定，不提供修改入口 */}
+        <View style={styles.card}>
           <Text style={styles.cardLabel}>职位</Text>
           <View style={styles.cardValueRow}>
-            <Text style={[styles.cardValue, !positionText && styles.cardPlaceholder]} numberOfLines={1}>
-              {positionText || '请设置职位'}
+            <Text style={styles.cardValue} numberOfLines={1}>
+              {OPERATOR_POSITION}
             </Text>
-            <SettingArrowIcon />
           </View>
-        </TouchableOpacity>
+        </View>
 
         {/* 卡3：绑定在职员工（超管席位锁定；其余跳选人弹层） */}
         <TouchableOpacity
@@ -166,7 +156,7 @@ export default function CompanyOperatorCreate() {
           <Text style={styles.cardLabel}>绑定在职员工</Text>
           <View style={styles.cardValueRow}>
             <Text style={[styles.cardValue, !bindMember && styles.cardPlaceholder]} numberOfLines={1}>
-              {bindMember ? bindMember.realName || '' : '暂不绑定（先建空置运营号备用）'}
+              {bindMember ? bindMember.realName || '' : '暂不绑定'}
             </Text>
             {!bindLocked && <SettingArrowIcon />}
           </View>

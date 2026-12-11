@@ -19,9 +19,11 @@ const RED = '#EF4444';
 export type CommentAction = 'pin' | 'copy' | 'forward' | 'report' | 'delete' | 'edit' | 'permission';
 
 export interface CommentActionSheetProps {
-  /** author=动态作者（置顶/复制/转发/举报/删除）；owner=评论作者本人（复制/转发/举报/删除）；user=其他人（复制/转发/举报） */
+  /** author=动态作者（置顶/复制/转发/举报/删除）；owner=评论作者本人（复制/转发/删除）；user=其他人（复制/转发/举报） */
   variant?: 'user' | 'owner' | 'author' | 'manage';
   isTop?: boolean;
+  /** 自己的评论（含动态作者自己的评论）隐藏举报 */
+  hideReport?: boolean;
   /** 二级回复不展示置顶/取消置顶 */
   canPin?: boolean;
   onAction?: (action: CommentAction) => void;
@@ -37,7 +39,7 @@ interface Row {
 }
 
 const CommentActionSheet = forwardRef<BottomSheetModal, CommentActionSheetProps>(function Sheet(
-  { variant = 'user', isTop = false, canPin = true, onAction, onClose },
+  { variant = 'user', isTop = false, canPin = true, hideReport = false, onAction, onClose },
   ref,
 ) {
   const pinLabel = isTop ? '取消置顶' : '置顶';
@@ -69,7 +71,10 @@ const CommentActionSheet = forwardRef<BottomSheetModal, CommentActionSheetProps>
               { key: 'forward', label: '转发', icon: <WechatIcon size={20} color="#07C160" /> },
               { key: 'report', label: '举报', icon: <ReportIcon />, chevron: true },
             ];
-  const rows = canPin ? allRows : allRows.filter(row => row.key !== 'pin');
+  const rows = allRows.filter(row =>
+    (canPin || row.key !== 'pin') &&
+    (!(hideReport || variant === 'owner') || row.key !== 'report'),
+  );
 
   return (
     <AppBottomSheet ref={ref} onClose={onClose}>

@@ -297,6 +297,9 @@ export default function CompanyOperators() {
     });
   };
 
+  // 职位编辑入口暂时统一隐藏。
+  const showPositionEdit = false;
+
   const renderSeat = (item: OperatorItem, index: number) => {
     const vacant = item.isVacant === 1 || !item.bindUserId;
     const isMaster = item.role === 2;
@@ -348,23 +351,25 @@ export default function CompanyOperators() {
           </Text>
         </View>
         {/* 操作区（figma：图标20+文字14 竖排，居中 gap 67）；超管卡=编辑职位（单项居左）、普通卡=解除绑定/编辑职位/移交超管、空置卡=绑定员工+编辑职位 */}
+        {(vacant || !isMaster || showPositionEdit) && (
         <View style={[styles.seatActions, isMaster && styles.seatActionsSingle]}>
           {vacant ? (
             <>
               <ActionItem icon={<BindIcon />} label="绑定员工" onPress={() => onBindPress(item)} disabled={submitting} />
-              <ActionItem icon={<EditIcon />} label="编辑职位" onPress={() => onEditPress(item)} disabled={submitting} />
+              {showPositionEdit && <ActionItem icon={<EditIcon />} label="编辑职位" onPress={() => onEditPress(item)} disabled={submitting} />}
             </>
           ) : isMaster ? (
             // 超管卡：仅编辑职位（解除绑定业务上需先移交超管，不展示该入口）
-            <ActionItem icon={<EditIcon />} label="编辑职位" onPress={() => onEditPress(item)} disabled={submitting} />
+            showPositionEdit && <ActionItem icon={<EditIcon />} label="编辑职位" onPress={() => onEditPress(item)} disabled={submitting} />
           ) : (
             <>
               <ActionItem icon={<UnbindIcon />} label="解除绑定" onPress={() => onUnbind(item)} disabled={submitting} />
-              <ActionItem icon={<EditIcon />} label="编辑职位" onPress={() => onEditPress(item)} disabled={submitting} />
+              {showPositionEdit && <ActionItem icon={<EditIcon />} label="编辑职位" onPress={() => onEditPress(item)} disabled={submitting} />}
               <ActionItem icon={<TransferIcon />} label="移交超管" onPress={() => onTransfer(item)} disabled={submitting} />
             </>
           )}
         </View>
+        )}
       </View>
     );
   };
@@ -595,7 +600,7 @@ const styles = StyleSheet.create({
   },
   seatActions: {
     flexDirection: 'row',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     alignItems: 'flex-start',
     marginTop: scaleSizeH(14),
     gap: scaleSizeW(67),
