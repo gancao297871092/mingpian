@@ -991,12 +991,12 @@ export default function RootNavigator() {
         <Stack.Screen
           name="interactionComment"
           component={CommentReplyList}
-          options={{
-            title: '评论与回复',
+          options={({ route }) => ({
+            title: route.params?.invisible ? '不可见的评论' : '评论与回复',
             headerStyle: { backgroundColor: '#FFFFFF' },
             headerTitleStyle: { color: '#000000' },
             headerShadowVisible: false,
-          }}
+          })}
         />
         <Stack.Screen
           name="interactionLike"

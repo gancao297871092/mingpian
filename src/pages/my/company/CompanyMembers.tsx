@@ -163,7 +163,7 @@ export default function CompanyMembers() {
     const params = { cuId: m.id, toUserId: m.userId };
     // PRD V3.0：仅超管运营者有管理操作；「设/取消管理员」「移交超管」接口已下线（移交超管改去「运营者管理」）
     if (myIsMaster) {
-      return [
+      const actions: Action[] = [
         {
           label: '踢出',
           color: '#EF4444',
@@ -183,6 +183,10 @@ export default function CompanyMembers() {
           onPress: () => onToggleKf(m, closeRow),
         },
       ];
+      // 绑定超管运营号的自然人成员不可踢出；需先在运营者管理中移交超管。
+      return Number(m.bindOperatorRole) === 2
+        ? actions.filter(action => action.label !== '踢出')
+        : actions;
     }
     return [];
   };

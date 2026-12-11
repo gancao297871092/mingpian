@@ -46,7 +46,7 @@ interface RowItem {
 }
 
 /** 企业管家（/company/manager/getManager，对齐小程序 moreSets viewManager） */
-interface Butler {
+export interface Butler {
   id: number;
   realName?: string;
   mobile?: string;
@@ -57,11 +57,18 @@ interface Butler {
 /** 管家头像：接口不下发头像字段，对齐小程序 viewManager 使用固定远程图 */
 const BUTLER_AVATAR_URL = 'https://card.yiduipj.com/static/ming/127@2x.png';
 
-function ButlerSheet({ sheetRef, butlers }: { sheetRef: React.RefObject<BottomSheetModal | null>; butlers: Butler[] }) {
+export function ButlerSheet({ sheetRef, butlers, title = '查看管家', description, hideEmpty = false }: {
+  sheetRef: React.RefObject<BottomSheetModal | null>;
+  butlers: Butler[];
+  title?: string;
+  description?: string;
+  hideEmpty?: boolean;
+}) {
   return (
     <AppBottomSheet ref={sheetRef}>
-      <Text style={styles.sheetTitle}>查看管家</Text>
-      {butlers.length === 0 && <Text style={styles.butlerEmpty}>未设置管家</Text>}
+      <Text style={styles.sheetTitle}>{title}</Text>
+      {!!description && <Text style={styles.butlerDescription}>{description}</Text>}
+      {!hideEmpty && butlers.length === 0 && <Text style={styles.butlerEmpty}>未设置管家</Text>}
       {butlers.map((b) => {
         const phone = b.mobile || b.phone || b.tel || '';
         return (
@@ -190,9 +197,39 @@ export default function CompanyManage() {
     return true;
   };
 
-  /** 退出企业（仅个人号普通员工可见此入口；绑运营号的拦截/自动解绑由后端处理，拦截文案直接弹 toast） */
-  const onExit = () => {
-    AppAlert.alert('提示', '确认退出企业吗？', [
+  /** 退出企业前刷新绑定关系，绑定超管运营号时先引导切号移交。 */
+  const onExit = async () => {
+    let boundOperator = false;
+    try {
+      const res = await API.auth.switchList();
+      if (res.code !== '200') return;
+      const accounts = res.data?.list ?? [];
+      useUserStore.getState().setSwitchList(accounts);
+      boundOperator = accounts.some(account =>
+        account.role === 1 && String(account.cpId) === String(userInfo?.cpId),
+      );
+      const boundMaster = accounts.some(account =>
+        account.role === 2 && String(account.cpId) === String(userInfo?.cpId),
+      );
+      if (boundMaster) {
+        AppAlert.alert(
+          '提示',
+          '您当前绑定着企业超管运营者账号，请先切换至超管运营者将超管移交给其他运营者，或解散企业后再退出。',
+          [
+            { text: '取消', style: 'cancel' },
+            { text: '切超管移交', onPress: () => openSwitchAccount() },
+          ],
+        );
+        return;
+      }
+    } catch {
+      // 获取最新绑定关系失败时由接口拦截器提示，不继续退出。
+      return;
+    }
+    const exitMessage = boundOperator
+      ? '确认退出企业吗？退出后将解除企业员工身份，您绑定的企业运营号及号上的动态、合作信号、合作记录与私信等资产将全部归还企业保留。'
+      : '确认退出企业吗？';
+    AppAlert.alert('提示', exitMessage, [
       { text: '取消', style: 'cancel' },
       {
         text: '退出',
@@ -305,16 +342,6 @@ export default function CompanyManage() {
                   icon: <CompanyPoolIcon />,
                   badge: poolCount,
                   onPress: () => navigation.navigate('myOpportunities', { tab: 'pool' }),
-                },
-                {
-                  label: '职位变更',
-                  icon: <CompanyJobIcon />,
-                  onPress: () =>
-                    navigation.navigate('companyApply', {
-                      cpId: userInfo?.cpId ?? '',
-                      type: '2',
-                      position: userInfo?.position ?? '',
-                    }),
                 },
               ],
             },
@@ -463,6 +490,12 @@ export default function CompanyManage() {
 }
 
 const styles = StyleSheet.create({
+  butlerDescription: {
+    fontSize: setSpText(14),
+    lineHeight: setSpText(20),
+    color: '#6C6C6C',
+    marginBottom: scaleSizeH(20),
+  },
   content: {
     padding: scaleSizeW(16),
     paddingBottom: scaleSizeH(40),

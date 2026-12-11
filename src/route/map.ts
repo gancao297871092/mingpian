@@ -158,7 +158,7 @@ export type RootStackParamList = {
   /** 32.消息详情（留言模式会话；userId=对方用户ID，msgNumber=已有会话号可选） */
   messageDetail: { userId: number; msgNumber?: number; name?: string; avatar?: string } | undefined;
   /** 38.评论与回复（互动消息详情，figma 234:1448） */
-  interactionComment: undefined;
+  interactionComment: { invisible?: boolean } | undefined;
   /** 39.点赞与收藏（互动消息详情，figma 251:1790） */
   interactionLike: undefined;
   /** 新增关注（互动消息详情，由点赞与关注拆出；/interaction/follow/list） */

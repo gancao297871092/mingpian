@@ -1,5 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import type { BottomSheetModal } from '@gorhom/bottom-sheet';
+import { ButlerSheet, type Butler } from '../CompanyManage';
 import { AppAlert } from '@/components/AppAlert';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -134,8 +136,8 @@ export default function CompanyOperators() {
   const [limit, setLimit] = useState(DEFAULT_OPERATOR_LIMIT);
   const [loaded, setLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  /** 席位已满弹窗可见态（figma 分组12「运营者席位已满」居中卡片） */
-  const [seatsFullVisible, setSeatsFullVisible] = useState(false);
+  const butlerRef = useRef<BottomSheetModal>(null);
+  const [butlers, setButlers] = useState<Butler[]>([]);
 
   const pickerRef = useRef<OperatorMemberPickerHandle>(null);
   /** 员工选择弹层的目标席位（空置席位绑定场景；null=新建场景不用本弹层） */
@@ -177,9 +179,17 @@ export default function CompanyOperators() {
   const boundUserIds = new Set(list.map(i => i.bindUserId).filter((v): v is number => !!v));
 
   /** 新建运营号：满员先弹「席位已满」弹窗，未满跳表单页 */
-  const onCreate = () => {
+  const onCreate = async () => {
     if (isFull) {
-      setSeatsFullVisible(true);
+      try {
+        const res = await API.company.managerGet();
+        if (res.code === '200') {
+          setButlers(res.data || []);
+          butlerRef.current?.present();
+        }
+      } catch {
+        // 请求失败由接口拦截器提示。
+      }
       return;
     }
     navigation.navigate('companyOperatorCreate');
@@ -417,45 +427,13 @@ export default function CompanyOperators() {
       {/* 员工选择弹层（空置席位绑定） */}
       <OperatorMemberPicker ref={pickerRef} onSelect={onMemberPicked} disabledUserIds={boundUserIds} />
 
-      {/* 席位已满弹窗（figma 分组12「运营者席位已满」4152:8687：居中卡片 宽310 圆角20，
-          左上X关闭 + 插画154×115 + 标题17 + 副文案12两行 + 主按钮260×40） */}
-      <Modal
-        visible={seatsFullVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setSeatsFullVisible(false)}
-      >
-        <View style={styles.seatsFullMask}>
-          <View style={styles.seatsFullCard}>
-            <TouchableOpacity
-              style={styles.seatsFullClose}
-              activeOpacity={0.7}
-              onPress={() => setSeatsFullVisible(false)}
-            >
-              <Svg width={scaleSizeW(10)} height={scaleSizeW(10)} viewBox="0 0 10 10">
-                <Path d="M1 1L9 9M9 1L1 9" stroke="#848494" strokeWidth={1.5} strokeLinecap="round" />
-              </Svg>
-            </TouchableOpacity>
-            {/* 插画 154×115：设计稿位图 imageRef 已在 Figma 源文件失效，待设计师补切图后替换为 Image */}
-            <View style={styles.seatsFullIllustration}>
-              <Text style={styles.seatsFullEmoji}>👤</Text>
-            </View>
-            <Text style={styles.seatsFullTitle}>运营者席位已满</Text>
-            <View style={styles.seatsFullDesc}>
-              <Text style={styles.seatsFullDescText}>{`当前企业 ${limit} 个运营者名额已全部使用`}</Text>
-              <Text style={styles.seatsFullDescText}>可释放闲置席位，或联系客服购买更多席位</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.seatsFullBtn}
-              activeOpacity={0.8}
-              onPress={() => setSeatsFullVisible(false)}
-            >
-              <Text style={styles.seatsFullBtnText}>我知道了</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      <ButlerSheet
+        sheetRef={butlerRef}
+        butlers={butlers}
+        hideEmpty
+        title="运营号已达上限"
+        description="当前企业运营号已达上限，如需增加更多席位，请联系专属管家开通扩容："
+      />
 
     </SafeView>
   );

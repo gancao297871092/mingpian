@@ -344,9 +344,21 @@ export namespace API {
   }
 
   export namespace interaction {
-    /** 我收到的评论（我的动态下他人评论，含楼中楼；targetUserId 查看他人主页时传） */
-    export function commentList(params: { targetUserId?: number; pageNum?: number; pageSize?: number }) {
-      return request.get<{ list: any[]; total: number; pageNum: number; pages: number }>(
+    /** 我收到的评论；invisible 默认 false，true 查询已删除动态/评论对应的消息。 */
+    export function commentList(params: { targetUserId?: number; pageNum?: number; pageSize?: number; invisible?: boolean }) {
+      return request.get<{
+        list: Array<{
+          [key: string]: any;
+          unavailableReason?: 'bbs_deleted' | 'comment_deleted' | 'parent_deleted' | null;
+          bbsStatus?: 0 | 1;
+        }>;
+        total: number;
+        pageNum: number;
+        pages: number;
+        invisibleCount?: number;
+        invisibleLastContent?: string | null;
+        invisibleLastTime?: string | null;
+      }>(
         '/interaction/comment/list',
         { params },
       );
@@ -601,7 +613,7 @@ export namespace API {
 
   export namespace bbsComment {
     /** 发表评论/回复（parentId 空=一级） */
-    export function add(data: { bbsId: number; parentId?: number; replyToUserId?: number; content: string }) {
+    export function add(data: { bbsId: number; parentId?: number; replyToUserId?: number; replyToCommentId?: number; content: string }) {
       return request.post<any>('/bbs/comment/publish', data);
     }
     /** 一级评论分页（置顶+权重排序，含前3条二级预览） */
