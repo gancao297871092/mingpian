@@ -150,6 +150,7 @@ class Request {
             )
           ) {
             AppAlert.alert('提示', data.msg);
+            return Promise.reject({ ...data, errorPresented: true });
           }
           return Promise.reject(data);
         }

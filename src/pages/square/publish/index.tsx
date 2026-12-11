@@ -876,7 +876,10 @@ export default function Publish() {
         ]);
       }
     } catch (e: any) {
-      AppAlert.alert('发布失败', e?.msg || e?.message || '请稍后重试');
+      // 业务错误已由请求拦截器提示，网络/上传等未提示错误才在页面兜底。
+      if (!e?.errorPresented) {
+        AppAlert.alert('发布失败', e?.msg || e?.message || '请稍后重试');
+      }
     } finally {
       setPublishing(false);
     }
