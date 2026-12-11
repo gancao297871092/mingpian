@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { type BottomSheetModal } from '@gorhom/bottom-sheet';
 import Toast from 'react-native-toast-message';
 import Svg, { Path } from 'react-native-svg';
@@ -87,6 +87,16 @@ export function SwitchAccountSheetHost() {
     snapshot = { visible: false };
     emit();
   }, []);
+
+  // 安卓系统返回优先关闭切号弹窗，消费事件以避免底层页面返回。
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !visible) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      close();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [visible, close]);
 
   // visible → 挂载/关闭；挂载完成后的下一帧 present（BottomSheetModal 需先向 provider 注册）
   useEffect(() => {
