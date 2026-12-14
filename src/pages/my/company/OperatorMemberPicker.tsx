@@ -36,8 +36,8 @@ export interface OperatorMemberPickerHandle {
 interface Props {
   /** 选中员工回调 */
   onSelect: (m: PickMember) => void;
-  /** 已在其他运营号上绑定的 userId 集合（置灰不可选；后端 bind 也有「该员工已绑定其他运营号」校验兜底） */
-  disabledUserIds?: Set<number>;
+  /** 运营者管理中排除已绑定运营号的员工 */
+  excludedUserIds?: ReadonlySet<number>;
   title?: string;
   /** 当前绑定人 userId（选中行右侧蓝色勾选，figma 4152:8578） */
   selectedUserId?: number;
@@ -70,7 +70,7 @@ function CardGap() {
  * 头部/搜索条固定 + BottomSheetFlashList 占满剩余高度（gorhom 手势接管，下拉可关弹层）。
  */
 const OperatorMemberPicker = forwardRef<OperatorMemberPickerHandle, Props>(function PickerInner(
-  { onSelect, disabledUserIds, title = '绑定在职员工', selectedUserId, allowEmpty, onEmpty },
+  { onSelect, excludedUserIds, title = '绑定在职员工', selectedUserId, allowEmpty, onEmpty },
   ref,
 ) {
   const insets = useSafeAreaInsets();
@@ -187,18 +187,16 @@ const OperatorMemberPicker = forwardRef<OperatorMemberPickerHandle, Props>(funct
         {/* 成员卡列表（figma：白卡 370×76 圆角10，卡距10，选中卡 1px 蓝描边+右侧蓝勾）；员工多时列表真滚动 */}
         <BottomSheetFlashList
           style={styles.list}
-          data={list}
+          data={excludedUserIds ? list.filter(member => !excludedUserIds.has(member.userId)) : list}
           keyExtractor={(item: PickMember) => String(item.userId)}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={listContentStyle}
           renderItem={({ item }: { item: PickMember }) => {
-            const disabled = disabledUserIds?.has(item.userId) ?? false;
             const selected = item.userId === selectedUserId;
             return (
               <TouchableOpacity
                 activeOpacity={0.7}
-                style={[styles.card, selected && styles.cardSelected, disabled && styles.cardDisabled]}
-                disabled={disabled}
+                style={[styles.card, selected && styles.cardSelected]}
                 onPress={() => {
                   sheetRef.current?.dismiss();
                   onSelect(item);
@@ -214,7 +212,7 @@ const OperatorMemberPicker = forwardRef<OperatorMemberPickerHandle, Props>(funct
                 <View style={styles.cardText}>
                   <Text style={styles.cardName} numberOfLines={1}>{item.realName || ''}</Text>
                   <Text style={styles.cardPosition} numberOfLines={1}>
-                    {disabled ? '已绑定其他运营号' : (item.position || '')}
+                    {item.position || ''}
                   </Text>
                 </View>
                 {selected && <SelectedCheckIcon />}
@@ -223,7 +221,12 @@ const OperatorMemberPicker = forwardRef<OperatorMemberPickerHandle, Props>(funct
           }}
           ItemSeparatorComponent={CardGap}
           ListEmptyComponent={
-            loaded && !loading ? <EmptyState variant="content" title={keyword ? '未找到相关员工' : '暂无员工'} /> : null
+            loaded && !loading ? (
+              <EmptyState
+                variant="content"
+                title={keyword ? '未找到相关员工' : excludedUserIds ? '暂无可绑定员工' : '暂无员工'}
+              />
+            ) : null
           }
         />
       </View>
@@ -263,6 +266,7 @@ const styles = StyleSheet.create({
     paddingBottom: scaleSizeH(20),
   },
   title: {
+    flexShrink: 1,
     fontSize: setSpText(17),
     fontWeight: '500',
     color: '#000000',
@@ -314,9 +318,6 @@ const styles = StyleSheet.create({
   },
   cardSelected: {
     borderColor: PRIMARY,
-  },
-  cardDisabled: {
-    opacity: 0.4,
   },
   cardGap: {
     height: scaleSizeH(10),

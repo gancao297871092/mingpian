@@ -141,7 +141,7 @@ export default function CompanyOperators() {
 
   const pickerRef = useRef<OperatorMemberPickerHandle>(null);
   /** 员工选择弹层的目标席位（空置席位绑定场景；null=新建场景不用本弹层） */
-  const bindTargetRef = useRef<OperatorItem | null>(null);
+  const [bindTarget, setBindTarget] = useState<OperatorItem | null>(null);
 
   const load = useCallback(() => {
     API.company.operator
@@ -175,7 +175,7 @@ export default function CompanyOperators() {
   const isFull = used >= limit;
   /** 我的超管席位（移交超管的 from；当前登录影子号自己的席位） */
   const myOperatorUserId = userInfo?.wqUser?.id ?? 0;
-  /** 已绑定员工的 userId 集合（选择弹层置灰） */
+  /** 选择弹层排除已绑定运营号的员工 */
   const boundUserIds = new Set(list.map(i => i.bindUserId).filter((v): v is number => !!v));
 
   /** 新建运营号：满员先弹「席位已满」弹窗，未满跳表单页 */
@@ -197,13 +197,13 @@ export default function CompanyOperators() {
 
   /** 空置席位「绑定员工」→ 员工选择弹层 */
   const onBindPress = (item: OperatorItem) => {
-    bindTargetRef.current = item;
+    setBindTarget(item);
     pickerRef.current?.present();
   };
 
   /** 员工选中：空置席位绑定 */
   const onMemberPicked = async (m: PickMember) => {
-    const target = bindTargetRef.current;
+    const target = bindTarget;
     if (!target?.operatorUserId || submitting) return;
     setSubmitting(true);
     try {
@@ -221,10 +221,12 @@ export default function CompanyOperators() {
   /** 解绑（仅普通席位；超管席位后端也拦截「需先移交超管」） */
   const onUnbind = (item: OperatorItem) => {
     const name = item.bindName || '该员工';
-    AppAlert.alert('解绑运营号', `解绑后 ${name} 将无法再登入该运营号，名下动态、商机等内容保留归企业。`, [
+    const nickname = item.shadowNickname || '未命名运营号';
+    const message = `解绑后 ${name} 将无法再登入该运营号「${nickname}」；该运营号可再绑定给其他员工。`;
+    AppAlert.alert('确认解绑运营号？', message, [
       { text: '取消', style: 'cancel' },
       {
-        text: '解绑',
+        text: '确认解绑',
         style: 'destructive',
         onPress: async () => {
           if (!item.operatorUserId || submitting) return;
@@ -256,8 +258,8 @@ export default function CompanyOperators() {
   const onTransfer = (item: OperatorItem) => {
     if (!item.operatorUserId) return;
     AppAlert.alert(
-      '移交超管',
-      `移交后「${item.shadowNickname || item.bindName || '该运营号'}」将成为超管运营者，你将降为普通运营者并切回个人号。确认移交吗？`,
+      '确认移交超管运营者？',
+      `确认将超管权限移交给「${item.shadowNickname || '该运营号'}（绑定员工：${item.bindName || '该员工'}）」吗？移交后对方将升为超管运营者，您当前运营号将降为普通运营者。`,
       [
         { text: '取消', style: 'cancel' },
         {
@@ -360,9 +362,9 @@ export default function CompanyOperators() {
             {vacant ? '未绑定（空置中）' : `已绑定员工：${item.bindName || ''}`}
           </Text>
         </View>
-        {/* 操作区（figma：图标20+文字14 竖排，居中 gap 67）；超管卡=编辑职位（单项居左）、普通卡=解除绑定/编辑职位/移交超管、空置卡=绑定员工+编辑职位 */}
+        {/* 操作项均分卡片宽度，单项居中 */}
         {(vacant || !isMaster || showPositionEdit) && (
-        <View style={[styles.seatActions, isMaster && styles.seatActionsSingle]}>
+        <View style={styles.seatActions}>
           {vacant ? (
             <>
               <ActionItem icon={<BindIcon />} label="绑定员工" onPress={() => onBindPress(item)} disabled={submitting} />
@@ -425,7 +427,12 @@ export default function CompanyOperators() {
       </View>
 
       {/* 员工选择弹层（空置席位绑定） */}
-      <OperatorMemberPicker ref={pickerRef} onSelect={onMemberPicked} disabledUserIds={boundUserIds} />
+      <OperatorMemberPicker
+        ref={pickerRef}
+        title={`为「${bindTarget?.shadowNickname || '未命名运营号'}」绑定员工`}
+        onSelect={onMemberPicked}
+        excludedUserIds={boundUserIds}
+      />
 
       <ButlerSheet
         sheetRef={butlerRef}
@@ -578,19 +585,13 @@ const styles = StyleSheet.create({
   },
   seatActions: {
     flexDirection: 'row',
-    justifyContent: 'flex-start',
-    alignItems: 'flex-start',
     marginTop: scaleSizeH(14),
-    gap: scaleSizeW(67),
-  },
-  /** 超管卡仅「编辑职位」一个操作项，居中突兀改居左 */
-  seatActionsSingle: {
-    justifyContent: 'flex-start',
+    gap: scaleSizeW(8),
   },
   actionItem: {
+    flex: 1,
     alignItems: 'center',
     gap: scaleSizeH(10),
-    minWidth: scaleSizeW(56),
   },
   actionItemText: {
     fontSize: setSpText(14),

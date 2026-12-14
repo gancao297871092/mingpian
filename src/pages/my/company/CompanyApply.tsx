@@ -32,6 +32,12 @@ interface PositionItem {
   value: string;
 }
 
+// 仅比较职位集合，忽略首尾空格、重复项和顺序，提交时保留用户填写的顺序。
+function positionKey(value: string) {
+  const names = value.split(',').map(name => name.trim()).filter(Boolean);
+  return [...new Set(names)].sort().join(',');
+}
+
 let keySeed = 0;
 const newItem = (value = ''): PositionItem => ({ key: `p${keySeed++}`, value });
 
@@ -56,9 +62,15 @@ export default function CompanyApply() {
   const onAdd = () => setItems(prev => [...prev, newItem()]);
   const onRemove = (key: string) => setItems(prev => (prev.length > 1 ? prev.filter(i => i.key !== key) : prev));
 
+  const list = items.map(i => i.value.trim());
+  const submitPosition = list.join(',');
+  const changeBlocked = type === '2' && (
+    list.some(v => !v) || positionKey(submitPosition) === positionKey(position)
+  );
+  const submitDisabled = submitting || changeBlocked;
+
   const onSubmit = async () => {
-    if (submitting) return;
-    const list = items.map(i => i.value.trim());
+    if (submitDisabled) return;
     if (list.every(v => !v)) {
       Toast.show({ type: 'error', text1: '请至少填写一个职位' });
       return;
@@ -69,7 +81,7 @@ export default function CompanyApply() {
     }
     setSubmitting(true);
     try {
-      const data = { cpId, submitPosition: list.join(','), submitMsg: '', userId };
+      const data = { cpId, submitPosition, submitMsg: '', userId };
       if (type === '3') {
         await API.company.positionEdit(data);
         Toast.show({ type: 'success', text1: '保存成功' });
@@ -125,8 +137,8 @@ export default function CompanyApply() {
         <View style={[styles.footer, { paddingBottom: insets.bottom + scaleSizeH(10) }]}>
           <TouchableOpacity
             activeOpacity={0.8}
-            style={[styles.submitBtn, submitting && styles.submitBtnBusy]}
-            disabled={submitting}
+            style={[styles.submitBtn, changeBlocked && styles.submitBtnDisabled, submitting && styles.submitBtnBusy]}
+            disabled={submitDisabled}
             onPress={onSubmit}
           >
             {submitting ? (
@@ -216,6 +228,9 @@ const styles = StyleSheet.create({
     backgroundColor: PRIMARY,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  submitBtnDisabled: {
+    backgroundColor: '#CECECE',
   },
   submitBtnBusy: {
     opacity: 0.6,

@@ -335,7 +335,7 @@ export default function CompanyManage() {
       : role === 'operator'
         ? [
             {
-              title: '我的企业',
+              title: '合作',
               rows: [
                 {
                   label: '企业合作池',
