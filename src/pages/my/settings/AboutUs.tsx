@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Toast from 'react-native-toast-message';
@@ -10,6 +10,12 @@ import { SettingCard, SettingDivider, SettingRow } from './components';
 import type { RootStackParamList } from '@/route/map';
 
 const todo = () => Toast.show({ type: 'info', text1: '功能开发中' });
+
+function openFilingSite() {
+  return Linking.openURL('https://beian.miit.gov.cn/').catch(() => {
+    Toast.show({ type: 'error', text1: '无法打开工信部备案查询网站' });
+  });
+}
 
 /** 83.关于我们 */
 export default function AboutUs() {
@@ -27,8 +33,8 @@ export default function AboutUs() {
             {`V${nativeVersion}${nativeBuild ? `（${nativeBuild}）` : ''}`}
           </Text>
           <Text style={styles.jsVersion}>JS 版本 {jsVersion}</Text>
-          <Text style={styles.record} onPress={todo}>
-            {'备案号123456号-10A >'}
+          <Text style={styles.record} accessibilityRole="link" onPress={openFilingSite}>
+            {'渝ICP备2020013167号-6A >'}
           </Text>
         </View>
 
