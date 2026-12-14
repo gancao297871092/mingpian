@@ -5,6 +5,7 @@ import Toast from 'react-native-toast-message';
 import Svg, { Path, Rect } from 'react-native-svg';
 import AppImage from '@/components/AppImage';
 import type { WqUser } from '@/store/user';
+import { formatLcNo } from '@/utils/lcNo';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { CompanyIcon } from './myIcons';
 import { PROFILE_COMPANY_COLOR } from './profileStyles';
@@ -18,7 +19,7 @@ interface Props {
 
 /** 「我的」和他人主页共用资料区，展示和复制公开账号。 */
 export default function ProfileIdentity({ user, displayName, companyName, onCompanyPress }: Props) {
-  const account = user?.lcNo?.trim() ?? '';
+  const account = formatLcNo(user?.lcNo);
   return (
     <View style={styles.container}>
       <View style={styles.row}>
@@ -29,13 +30,14 @@ export default function ProfileIdentity({ user, displayName, companyName, onComp
             <TouchableOpacity
               style={styles.accountRow}
               activeOpacity={0.7}
-              accessibilityLabel="复制账号"
+              accessibilityRole="button"
+              accessibilityLabel={`复制联诚号 ${account}`}
               onPress={() => {
                 Clipboard.setString(account);
-                Toast.show({ type: 'success', text1: '账号已复制' });
+                Toast.show({ type: 'success', text1: '已复制联诚号' });
               }}
             >
-              <Text style={styles.account} numberOfLines={1}>账号：{account}</Text>
+              <Text style={styles.account} numberOfLines={1}>联诚号：{account}</Text>
               <Svg width={scaleSizeW(12)} height={scaleSizeW(12)} viewBox="0 0 12 12" fill="none">
                 <Rect x={4} y={1} width={7} height={7} rx={1} stroke="rgba(255,255,255,0.5)" />
                 <Path d="M8 9v1a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h1" stroke="rgba(255,255,255,0.5)" />

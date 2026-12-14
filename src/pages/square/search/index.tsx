@@ -29,6 +29,7 @@ import WaterfallCard, { type WaterfallItem } from '@/components/WaterfallCard';
 import { NavBackButton } from '@/components/NavHeader';
 import { API } from '@/api';
 import { isLongFormBbs } from '@/utils/bbsContent';
+import { formatLcNo, userSearchKeyword } from '@/utils/lcNo';
 import { setFollow } from '@/store/follow';
 import { useBbsInteractionStore } from '@/store/bbsInteraction';
 import { useUserStore } from '@/store/user';
@@ -91,6 +92,7 @@ interface UserItem {
   id: string;
   avatar: string;
   name: string;
+  lcNo: string;
   official: boolean;
   fansCount: number;
   isFollow: boolean;
@@ -222,6 +224,7 @@ function mapUser(u: any): UserItem {
     id: String(u.userId ?? u.id ?? Math.random()),
     avatar: u.avatar || '',
     name: u.nickname || u.username || '',
+    lcNo: formatLcNo(u.lcNo),
     official: Number(u.userType) === 1,
     fansCount: Number(u.fansCount ?? 0),
     isFollow: Number(u.currentUserIsFollow ?? u.isFollow ?? 0) === 1,
@@ -311,7 +314,7 @@ export default function SearchPage() {
       setLoadingPage(pageNum);
       try {
         const res = await API.square.search({
-          keyword: kw,
+          keyword: searchType === 'user' ? userSearchKeyword(kw) : kw,
           searchType,
           industry: treeValue.industry,
           honors: treeValue.honor,
@@ -336,7 +339,12 @@ export default function SearchPage() {
         }
         if (searchType === 'user') {
           const list = userPick.list.map(mapUser);
-          setUsers(prev => (pageNum === 1 ? list : [...prev, ...list]));
+          setUsers(prev => {
+            if (pageNum === 1) return list;
+            // 完整联诚号命中时，接口会在每一页置顶同一个用户。
+            const seen = new Set(prev.map(user => user.id));
+            return [...prev, ...list.filter(user => !seen.has(user.id))];
+          });
         }
         setLoaded(true);
       } catch {
@@ -707,7 +715,8 @@ export default function SearchPage() {
           {item.name}
           {item.official ? '（官方账号）' : ''}
         </Text>
-        <Text style={styles.userFans}>粉丝 {item.fansCount}</Text>
+        <Text style={styles.userMeta}>粉丝 {item.fansCount}</Text>
+        {!!item.lcNo && <Text style={styles.userMeta} numberOfLines={1}>联诚号：{item.lcNo}</Text>}
       </View>
       <PermissionButton
         activeOpacity={0.8}
@@ -1328,7 +1337,7 @@ const styles = StyleSheet.create({
     fontSize: setSpText(15),
     color: '#000000',
   },
-  userFans: {
+  userMeta: {
     fontSize: setSpText(13),
     lineHeight: setSpText(19),
     color: TEXT_SUB,
