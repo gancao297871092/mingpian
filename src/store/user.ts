@@ -10,6 +10,7 @@ const mmkvStorage = {
 
 export interface WqUser {
   id?: number;
+  lcNo?: string | null;
   username?: string;
   nickname?: string;
   avatar?: string;

@@ -16,9 +16,9 @@ interface Props {
   onCompanyPress?: () => void;
 }
 
-/** 两种主页共用资料区；账号展示真实 ID，接口暂无独立 LC 编号。 */
+/** 「我的」和他人主页共用资料区，展示和复制公开账号。 */
 export default function ProfileIdentity({ user, displayName, companyName, onCompanyPress }: Props) {
-  const account = user?.id == null ? '' : String(user.id);
+  const account = user?.lcNo?.trim() ?? '';
   return (
     <View style={styles.container}>
       <View style={styles.row}>
