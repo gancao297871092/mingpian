@@ -8,7 +8,7 @@ import com.facebook.react.uimanager.ViewManager
 class AppChannelPackage : ReactPackage {
 
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
-    return listOf(AppChannelModule(reactContext))
+    return listOf(AppChannelModule(reactContext), AppVersionModule(reactContext))
   }
 
   override fun createViewManagers(

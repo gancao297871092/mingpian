@@ -36,6 +36,9 @@ target 'RnBaseTemplate' do
 
   pod 'LiquidGlassView', :path => "#{Pod::Config.instance.installation_root}/LiquidGlassView"
 
+  # 原生版本信息桥（关于我们展示 / 版本更新检查，读安装包真实版本号）
+  pod 'AppVersion', :path => "#{Pod::Config.instance.installation_root}/AppVersion"
+
   # 阿里云号码认证一键登录（本地 pod，需先把 ATAuthSDK_D.framework 放入 ios/PhoneLogin/）
   pod 'PhoneLogin', :path => "#{Pod::Config.instance.installation_root}/PhoneLogin"
 

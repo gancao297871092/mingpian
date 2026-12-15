@@ -1,4 +1,4 @@
-import Constants from 'expo-constants';
+import { NativeModules } from 'react-native';
 import pkg from '../../package.json';
 
 export interface AppVersionInfo {
@@ -10,14 +10,21 @@ export interface AppVersionInfo {
   jsVersion: string;
 }
 
+interface AppVersionConstants {
+  nativeVersion?: string;
+  nativeBuild?: string;
+}
+
 let cached: AppVersionInfo | null = null;
 
 /** 应用版本信息：原生版本号 + 项目版本号（构建号）+ JS 包版本 */
 export function getAppVersionInfo(): AppVersionInfo {
   if (cached) return cached;
+  // 原生桥：iOS WqAppVersion.m / Android AppVersionModule.kt，constants 同步可读
+  const native = (NativeModules.AppVersion ?? {}) as AppVersionConstants;
   cached = {
-    nativeVersion: Constants.nativeAppVersion ?? pkg.version,
-    nativeBuild: Constants.nativeBuildVersion ?? '',
+    nativeVersion: native.nativeVersion || pkg.version,
+    nativeBuild: native.nativeBuild || '',
     jsVersion: pkg.version,
   };
   return cached;

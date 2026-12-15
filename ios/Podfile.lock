@@ -1,4 +1,6 @@
 PODS:
+  - AppVersion (1.0.0):
+    - React-Core
   - BVLinearGradient (2.8.3):
     - React-Core
   - EXConstants (57.0.8):
@@ -2815,6 +2817,7 @@ PODS:
   - Yoga (0.0.0)
 
 DEPENDENCIES:
+  - AppVersion (from `/Users/admin/Desktop/mai/mingpian-app/ios/AppVersion`)
   - BVLinearGradient (from `../node_modules/react-native-linear-gradient`)
   - EXConstants (from `../node_modules/expo-constants/ios`)
   - Expo (from `../node_modules/expo`)
@@ -2967,6 +2970,8 @@ SPEC REPOS:
     - WechatOpenSDK-XCFramework
 
 EXTERNAL SOURCES:
+  AppVersion:
+    :path: "/Users/admin/Desktop/mai/mingpian-app/ios/AppVersion"
   BVLinearGradient:
     :path: "../node_modules/react-native-linear-gradient"
   EXConstants:
@@ -3228,6 +3233,7 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native/ReactCommon/yoga"
 
 SPEC CHECKSUMS:
+  AppVersion: 038c104fda2675362d22de614ad57575e4453a08
   BVLinearGradient: cb006ba232a1f3e4f341bb62c42d1098c284da70
   EXConstants: 5efe6122eecac2d970aa50a2a502ecc6ce4b7564
   Expo: a350d628948797b4a50b3f2ae8427bc082acf381
@@ -3375,6 +3381,6 @@ SPEC CHECKSUMS:
   WechatOpenSDK-XCFramework: 5df9b250e9839dcc306ad8b00f46822eead1ed47
   Yoga: 18b7c3b4ad4df70f7c1f90871213fd001e6c3528
 
-PODFILE CHECKSUM: a18cbd318143eed11f779a9a55d31e884da1cb16
+PODFILE CHECKSUM: 6275d253e7afc9b44b8de51d952caf92a99ed4c5
 
 COCOAPODS: 1.16.2

@@ -1,7 +1,8 @@
 import React, { useCallback, useSyncExternalStore } from 'react';
-import { Image, Linking, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Linking, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import Toast from 'react-native-toast-message';
+import { getAppChannelInfo } from '@/native/AppChannel';
 import { storageUtils } from '@/utils/storage';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 
@@ -57,8 +58,21 @@ export function AppUpdateDialogHost() {
     emit();
   }, [info]);
 
-  const onConfirm = useCallback(() => {
+  const onConfirm = useCallback(async () => {
     if (!info) return;
+    // Android 市场渠道包：market:// 自动打开本机商店详情页（链接零维护）；
+    // official 包及打不开商店时回退 H5 下载页。iOS 直接打开下载地址（上架后后台改 App Store 链接）。
+    if (Platform.OS === 'android') {
+      try {
+        const { channel } = await getAppChannelInfo();
+        if (channel && channel !== 'official') {
+          await Linking.openURL('market://details?id=com.wqlccx.com');
+          return;
+        }
+      } catch {
+        // 无商店应用可处理，回退下载页
+      }
+    }
     Linking.openURL(info.downloadUrl).catch(() =>
       Toast.show({ type: 'error', text1: '无法打开下载页' }));
   }, [info]);
