@@ -6,6 +6,7 @@ import Toast from 'react-native-toast-message';
 import SafeView from '@/components/SafeView';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { getAppVersionInfo } from '@/utils/version';
+import { checkAppUpdate } from '@/utils/appUpdate';
 import { SettingCard, SettingDivider, SettingRow } from './components';
 import type { RootStackParamList } from '@/route/map';
 
@@ -37,7 +38,7 @@ export default function AboutUs() {
         </View>
 
         <SettingCard>
-          <SettingRow label="版本更新" onPress={() => Toast.show({ type: 'success', text1: '已是最新版本' })} />
+          <SettingRow label="版本更新" onPress={() => checkAppUpdate(true)} />
         </SettingCard>
         <View style={styles.gap} />
         <SettingCard>

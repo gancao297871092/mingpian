@@ -163,6 +163,17 @@ export namespace API {
     export function pushUnbind(data: { deviceId: string }) {
       return request.post<any>('/common/push/unbind', data);
     }
+    /** App 版本更新检查（免登录，后台「应用管理 → 版本管理」发布） */
+    export function appVersion(params: { platform: 'ios' | 'android'; versionCode: number }) {
+      return request.get<{
+        hasUpdate: boolean;
+        forceUpdate?: boolean;
+        versionName?: string;
+        versionCode?: number;
+        releaseNotes?: string;
+        downloadUrl?: string;
+      }>('/common/appVersion', { params, timeout: 5000 });
+    }
     /** 协议和信息清单。仅接受标有 App 版本的配置，避免沿用旧小程序正文。 */
     export function richText(apiUrl: string) {
       return request.get<{ comment?: string; htmls?: string }>(`/common/${apiUrl}`, { timeout: 3000 });

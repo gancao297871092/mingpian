@@ -13,6 +13,8 @@ import { AppAlertHost } from '@/components/AppAlert';
 import { BindPhoneSheetHost } from '@/components/BindPhoneSheet';
 import { OperatorSessionExpiredHost, SwitchAccountSheetHost } from '@/components/SwitchAccountSheet';
 import { PushBannerHost } from '@/components/PushBanner';
+import { AppUpdateDialogHost } from '@/components/AppUpdateDialog';
+import { checkAppUpdate } from '@/utils/appUpdate';
 import { initWechat } from '@/utils/wechat';
 import { initPhoneLogin } from '@/native/PhoneLogin';
 import { reportActivation } from '@/utils/activation';
@@ -69,6 +71,8 @@ function Root() {
     initPhoneLogin();
     // 渠道激活上报（免登录、幂等、失败静默）
     reportActivation();
+    // 版本更新静默检查（有新版才弹；普通更新当天「暂不更新」后不再弹）
+    checkAppUpdate(false);
     // 极光推送：合规授权 + 初始化 + rid 绑定 + 通知点击路由（后端当前仅推 Android）
     setupPush();
     // 对齐小程序 main.js：启动时从 storage 恢复 token 和用户信息
@@ -134,6 +138,7 @@ function Root() {
       <OperatorSessionExpiredHost />
       <Toast config={toastConfig} topOffset={80} />
       <PushBannerHost />
+      <AppUpdateDialogHost />
       {!consented && splashHidden && (
         <PrivacyConsentGate
           onAgree={() => {
