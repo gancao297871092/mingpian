@@ -30,7 +30,7 @@ const AUTH_STATUS: Record<number, { label: string; color: string }> = {
 };
 
 /** 各认证项的操作跳转与协议（对齐旧版 certification.vue） */
-const CERT_ACTION: Record<CertKey, { route: keyof RootStackParamList; agreement?: { type: string; name: string } }> = {
+const CERT_ACTION: Record<CertKey, { route: keyof RootStackParamList; agreement?: { type: 'cardSure' | 'cpSure'; name: string } }> = {
   real: { route: 'companyRealName', agreement: { type: 'cardSure', name: '《联诚采信实名认证服务协议》' } },
   position: { route: 'companyJoin', agreement: { type: 'cpSure', name: '《联诚采信企业认证服务协议》' } },
   company: { route: 'companyCert', agreement: { type: 'cpSure', name: '《联诚采信企业认证服务协议》' } },
@@ -115,7 +115,7 @@ export default function CertificationCenter() {
       icon: <CertRealIcon />,
       verifiedRow: { label: '姓名', value: wqUser?.realName || '' },
       rows: [
-        { label: '认证方式', value: '阿里云三要素核验，安全快捷' },
+        { label: '认证方式', value: '手机号验证或人脸识别' },
         { label: '认证价值', value: '实名认证后，将自动显示您的真实姓名，显著提升名片的可信度与辨识度，为拓展人脉奠定坚实基础。' },
       ],
     },
@@ -139,7 +139,7 @@ export default function CertificationCenter() {
       verifiedRow: { label: '企业', value: userInfo?.cpName || '' },
       rows: [
         { label: '认证条件', value: '完成实名认证' },
-        { label: '认证方式', value: '通过阿里云企业四要素核验，验证企业信息及法人身份。' },
+        { label: '认证方式', value: '法人手机号验证、法人人脸识别或授权委托书' },
         { label: '认证价值', value: '通过验证企业主体的真实性，极大提升您在招标、洽谈等场景中的公信力与透明度，是获取关键合作与重大项目信任的核心凭证。' },
       ],
     },

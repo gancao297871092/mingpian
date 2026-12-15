@@ -136,14 +136,14 @@ export default function Settings() {
           ]}
         />
         <View style={styles.footerLinks}>
-          <Text style={styles.footerText}>
-            <Text style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'personalInfoCollect', title: '个人信息收集清单' })}>《个人信息收集清单》</Text>
-            <Text style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'thirdInfoShare', title: '第三方信息共享清单' })}>《第三方信息共享清单》</Text>
-          </Text>
-          <Text style={styles.footerText}>
-            <Text style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'userSure', title: '用户服务协议' })}>《联诚采信用户服务协议》</Text>
-            <Text style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'privates', title: '隐私政策' })}>《联诚采信隐私政策》</Text>
-          </Text>
+          <View style={styles.footerRow}>
+            <Text accessibilityRole="link" style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'personalInfoCollect' })}>《个人信息收集清单》</Text>
+            <Text accessibilityRole="link" style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'thirdInfoShare' })}>《第三方信息共享清单》</Text>
+          </View>
+          <View style={styles.footerRow}>
+            <Text accessibilityRole="link" style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'userSure' })}>《联诚采信用户服务协议》</Text>
+            <Text accessibilityRole="link" style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'privates' })}>《联诚采信隐私政策》</Text>
+          </View>
         </View>
       </ScrollView>
     </SafeView>
@@ -193,13 +193,14 @@ const styles = StyleSheet.create({
     marginTop: scaleSizeH(30),
     alignItems: 'center',
   },
-  footerText: {
-    fontSize: setSpText(12),
-    lineHeight: scaleSizeH(20),
-    color: '#6C6C6C',
-    textAlign: 'center',
+  footerRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
   },
   footerLink: {
+    fontSize: setSpText(12),
+    lineHeight: scaleSizeH(26),
     color: '#2962D4',
   },
 });

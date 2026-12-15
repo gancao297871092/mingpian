@@ -18,7 +18,8 @@ interface ThemeState {
 export const useThemeStore = create<ThemeState>()(
   persist(
     set => ({
-      mode: 'system',
+      // App 未做深色适配，默认浅色；后续按设计稿适配深色后再开放跟随系统
+      mode: 'light',
       setMode: mode => set({ mode }),
     }),
     {

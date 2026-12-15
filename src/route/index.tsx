@@ -94,6 +94,7 @@ import CompanyNormalInfo from '@/pages/company/CompanyNormalInfo';
 import LoginHome from '@/pages/login';
 import OtherNumberLogin from '@/pages/login/OtherNumberLogin';
 import AgreementPage from '@/pages/login/AgreementPage';
+import { titles as agreementTitles } from '@/pages/login/agreements/content';
 import EditCard from '@/pages/card/editCard';
 import MyCard from '@/pages/card/myCard';
 import CardList from '@/pages/card/cardList';
@@ -240,11 +241,12 @@ export default function RootNavigator() {
         <Stack.Screen
           name="agreement"
           component={AgreementPage}
-          options={{
+          options={({ route }) => ({
+            title: agreementTitles[route.params.type],
             headerShadowVisible: false,
-            headerStyle: { backgroundColor: '#FFFFFF' },
+            headerStyle: { backgroundColor: '#F6F7FB' },
             headerTitleStyle: { color: '#000000' },
-          }}
+          })}
         />
         <Stack.Screen
           name="editCard"

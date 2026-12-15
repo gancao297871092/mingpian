@@ -163,9 +163,9 @@ export namespace API {
     export function pushUnbind(data: { deviceId: string }) {
       return request.post<any>('/common/push/unbind', data);
     }
-    /** 通用富文本（userSure 用户协议 / privates 隐私政策 / cardSure 实名认证协议 / cpSure 企业认证协议） */
+    /** 协议和信息清单。仅接受标有 App 版本的配置，避免沿用旧小程序正文。 */
     export function richText(apiUrl: string) {
-      return request.get<{ name: string; value: string; htmls: string }>(`/common/${apiUrl}`);
+      return request.get<{ comment?: string; htmls?: string }>(`/common/${apiUrl}`, { timeout: 3000 });
     }
     /** 发送短信验证码（通用，data 为 authCode 字符串） */
     export function msgSend(data: { phone: string; id?: number | null }) {

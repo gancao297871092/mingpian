@@ -1,5 +1,4 @@
 import React, { createContext, useContext, useMemo } from 'react';
-import { useColorScheme } from 'react-native';
 import { themeColor } from '@/utils/screenUtils';
 import { useThemeStore } from '@/store/theme';
 export type { ThemeMode } from '@/store/theme';
@@ -46,13 +45,13 @@ const defaultTheme: Theme = { ...lightColors, dark: false };
 const ThemeContext = createContext<Theme>(defaultTheme);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const scheme = useColorScheme();
   const mode = useThemeStore(s => s.mode);
   const theme = useMemo<Theme>(() => {
-    const dark = mode === 'dark' || (mode === 'system' && scheme === 'dark');
+    // 暂锁定浅色：仅显式 dark 生效，'system' 不跟随系统深色（App 未做深色适配）
+    const dark = mode === 'dark';
     const colors = dark ? darkColors : lightColors;
     return { ...colors, dark };
-  }, [mode, scheme]);
+  }, [mode]);
 
   return <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>;
 }

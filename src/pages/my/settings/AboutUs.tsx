@@ -9,8 +9,6 @@ import { getAppVersionInfo } from '@/utils/version';
 import { SettingCard, SettingDivider, SettingRow } from './components';
 import type { RootStackParamList } from '@/route/map';
 
-const todo = () => Toast.show({ type: 'info', text1: '功能开发中' });
-
 function openFilingSite() {
   return Linking.openURL('https://beian.miit.gov.cn/').catch(() => {
     Toast.show({ type: 'error', text1: '无法打开工信部备案查询网站' });
@@ -47,11 +45,11 @@ export default function AboutUs() {
           <SettingDivider />
           <SettingRow label="隐私政策" onPress={() => navigation.navigate('agreement', { type: 'privates' })} />
           <SettingDivider />
-          <SettingRow label="实名认证服务协议" onPress={todo} />
+          <SettingRow label="实名认证服务协议" onPress={() => navigation.navigate('agreement', { type: 'cardSure' })} />
           <SettingDivider />
-          <SettingRow label="企业认证服务协议" onPress={todo} />
+          <SettingRow label="企业认证服务协议" onPress={() => navigation.navigate('agreement', { type: 'cpSure' })} />
           <SettingDivider />
-          <SettingRow label="社区规范" onPress={todo} />
+          <SettingRow label="社区规范" onPress={() => navigation.navigate('agreement', { type: 'communityGuidelines' })} />
           <SettingDivider />
           <SettingRow label="联系我们" onPress={() => navigation.navigate('helpCenter')} />
         </SettingCard>

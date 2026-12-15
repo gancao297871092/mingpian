@@ -6,7 +6,7 @@ export type RootStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   login: undefined;
   otherLogin: undefined;
-  agreement: { type: string; title?: string };
+  agreement: { type: 'userSure' | 'privates' | 'cardSure' | 'cpSure' | 'communityGuidelines' | 'cancelNotice' | 'personalInfoCollect' | 'thirdInfoShare'; title?: string };
   cardDetail: { id: string | number; userId?: string | number };
   myCard: undefined;
   /** 名片夹（收藏的名片列表，左滑分享/删除） */
