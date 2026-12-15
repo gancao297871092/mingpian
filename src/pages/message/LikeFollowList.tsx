@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import Toast from 'react-native-toast-message';
 import Svg, { Path, Rect } from 'react-native-svg';
 import SafeView from '@/components/SafeView';
 import EmptyState from '@/components/EmptyState';
@@ -88,13 +89,27 @@ export default function LikeFollowList() {
       /** 点赞人用户ID（头像/昵称点击跳对方主页） */
       const targetUserId = item.userInfoVo?.userId ?? item.userId;
       const onPress = () => {
-        if (item.bbsId != null) {
-          // 点击该条即视为本次已读，本地清掉头像红点（对齐 CommentReplyList「本次浏览」）
-          setList(prev =>
-            prev.map(it => (String(it.id) === String(item.id) && it.isRead === 0 ? { ...it, isRead: 1 } : it)),
-          );
-          navigation.navigate('bbsDetail', { id: String(item.bbsId) });
+        if (item.bbsId == null) return;
+        // 点击该条即视为本次已读，本地清掉头像红点（对齐 CommentReplyList「本次浏览」）
+        setList(prev =>
+          prev.map(it => (String(it.id) === String(item.id) && it.isRead === 0 ? { ...it, isRead: 1 } : it)),
+        );
+        // 赞了评论：跳原动态并高亮定位该评论（二级回复展开父评论）；评论已删除则仅进详情并提示
+        if (kind === KIND_COMMENT_LIKE && item.commentId != null) {
+          if (item.commentStatus === 0 || item.commentContent == null) {
+            navigation.navigate('bbsDetail', { id: String(item.bbsId) });
+            Toast.show({ type: 'info', text1: '该评论已不可见' });
+            return;
+          }
+          navigation.navigate('bbsDetail', {
+            id: String(item.bbsId),
+            highlightCommentId: String(item.commentId),
+            highlightParentId: item.parentId ? String(item.parentId) : undefined,
+          });
+          return;
         }
+        // 赞/收藏了动态：直接进详情
+        navigation.navigate('bbsDetail', { id: String(item.bbsId) });
       };
       const goUserHome = () => {
         if (targetUserId) navigation.navigate('userHome', { userId: targetUserId });

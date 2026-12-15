@@ -24,7 +24,14 @@ export type RootStackParamList = {
   draftBox: undefined;
   /** 私密动态（我的-发布 tab 顶部入口；/my/bbs/list visibility=2） */
   privateBbs: undefined;
-  bbsDetail: { id: string; isFollowed?: boolean; fromMy?: boolean };
+  bbsDetail: {
+    id: string;
+    isFollowed?: boolean;
+    fromMy?: boolean;
+    /** 外部跳转定位高亮的评论 id（如点赞列表点入）；为二级回复时 highlightParentId 带一级父评论 id */
+    highlightCommentId?: string;
+    highlightParentId?: string;
+  };
   bbsShareImage: { id: string };
   search: { initialKeyword?: string } | undefined;
   editProfile: undefined;

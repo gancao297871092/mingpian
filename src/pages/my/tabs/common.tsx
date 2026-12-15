@@ -79,6 +79,10 @@ export interface LikedCommentData {
   avatar: string;
   name: string;
   commenterUsername?: string;
+  /** 评论者 userId（点头像/昵称跳他人主页） */
+  commenterUserId?: number;
+  /** 二级评论的一级父评论 id（跳详情高亮定位用）；一级评论为空 */
+  parentId?: string;
   content: string;
   bbsTitle: string;
   likeCount: number;
@@ -95,6 +99,8 @@ export function mapLikedComment(c: any): LikedCommentData {
     avatar: c?.commenterAvatar || '',
     name: c?.commenterNickname || '',
     commenterUsername: c?.commenterUsername,
+    commenterUserId: c?.commenterUserId != null ? Number(c.commenterUserId) : undefined,
+    parentId: c?.parentId ? String(c.parentId) : undefined,
     content: c?.content || (c?.commentStatus === 0 ? '该评论已删除' : ''),
     bbsTitle: c?.bbsTitle || '',
     likeCount: Number(c?.likeCount ?? 0),
@@ -235,26 +241,47 @@ export function CommentCard({ item, onPress }: { item: CommentCardData; onPress:
   );
 }
 
-/** figma 88：点赞-评论子列表行（自带底部缩进分割线） */
-export function LikedCommentCard({ item, onPress }: { item: LikedCommentData; onPress: () => void }) {
+/** figma 88：点赞-评论子列表行（自带底部缩进分割线）
+ *  头像/昵称 → 他人主页；点赞行 → 取消点赞；其余区域 → 原动态（高亮定位该评论） */
+export function LikedCommentCard({
+  item,
+  onPress,
+  onPressUser,
+  onUnlike,
+}: {
+  item: LikedCommentData;
+  onPress: () => void;
+  onPressUser?: () => void;
+  onUnlike?: () => void;
+}) {
   return (
     <TouchableOpacity activeOpacity={0.8} onPress={onPress}>
       <View style={tabStyles.likedCommentRow}>
-        {item.avatar ? (
-          <AppImage source={{ uri: item.avatar }} style={tabStyles.likedCommentAvatar} contentFit="cover" transition={150} />
-        ) : (
-          <View style={[tabStyles.likedCommentAvatar, tabStyles.likedCommentAvatarPlaceholder]} />
-        )}
+        <TouchableOpacity activeOpacity={0.7} disabled={!onPressUser} onPress={onPressUser}>
+          {item.avatar ? (
+            <AppImage source={{ uri: item.avatar }} style={tabStyles.likedCommentAvatar} contentFit="cover" transition={150} />
+          ) : (
+            <View style={[tabStyles.likedCommentAvatar, tabStyles.likedCommentAvatarPlaceholder]} />
+          )}
+        </TouchableOpacity>
         <View style={tabStyles.likedCommentBody}>
-          <Text style={tabStyles.likedCommentName} numberOfLines={1}>{item.name || item.commenterUsername}</Text>
+          <TouchableOpacity activeOpacity={0.7} disabled={!onPressUser} onPress={onPressUser} hitSlop={4}>
+            <Text style={tabStyles.likedCommentName} numberOfLines={1}>{item.name || item.commenterUsername}</Text>
+          </TouchableOpacity>
           <Text style={tabStyles.likedCommentContent} numberOfLines={2}>{item.content}</Text>
           {!!item.bbsTitle && (
             <Text style={tabStyles.likedCommentOrigin} numberOfLines={1}>来自动态·{item.bbsTitle}</Text>
           )}
-          <View style={tabStyles.likedCommentLike}>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={tabStyles.likedCommentLike}
+            disabled={!onUnlike}
+            onPress={onUnlike}
+            hitSlop={8}
+          >
             <CardLikeIcon color={item.bbsStatus === 1 ? '#FE2955' : '#666666'} />
             <Text style={tabStyles.likedCommentLikeText}>{item.likeCount}</Text>
-          </View>
+          </TouchableOpacity>
         </View>
       </View>
       <View style={tabStyles.likedCommentDivider} />

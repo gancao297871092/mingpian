@@ -372,13 +372,15 @@ function ReplyRow({
   reply,
   onReply,
   onLongPress,
+  highlightBg,
 }: {
   reply: ReplyData;
   onReply?: (name: string, userId: number) => void;
   onLongPress?: () => void;
+  /** 外部定位高亮（点赞列表跳入）：命中该回复时传入渐隐背景色 */
+  highlightBg?: Animated.AnimatedInterpolation<string>;
 }) {
-  console.log('ReplyRow reply', reply.avatar);
-  return (
+  const row = (
     <TouchableOpacity
       activeOpacity={1}
       onLongPress={onLongPress}
@@ -413,6 +415,12 @@ function ReplyRow({
       </View>
     </TouchableOpacity>
   );
+  // 小红书式定位高亮：整行底色渐隐；padding 撑底色 + 等量负 margin 抵消，渐隐结束下方内容不跳动
+  return highlightBg ? (
+    <Animated.View style={{ backgroundColor: highlightBg, paddingBottom: scaleSizeH(6), marginBottom: scaleSizeH(-6) }}>{row}</Animated.View>
+  ) : (
+    row
+  );
 }
 
 function CommentItem({
@@ -421,14 +429,26 @@ function CommentItem({
   onLongPress,
   onLongPressReply,
   onExpandReplies,
+  forceExpanded,
+  highlightKey,
+  highlightBg,
 }: {
   item: CommentData;
   onReply?: (target: ReplyTarget) => void;
   onLongPress?: (item: CommentData) => void;
   onLongPressReply?: (reply: ReplyData) => void;
   onExpandReplies?: (item: CommentData) => void;
+  /** 外部定位（点赞列表跳入）：强制展开二级回复 */
+  forceExpanded?: boolean;
+  /** 高亮目标：c-<id>=一级评论 r-<id>=二级回复 */
+  highlightKey?: string | null;
+  highlightBg?: Animated.AnimatedInterpolation<string>;
 }) {
   const [expanded, setExpanded] = useState(false);
+  // 外部定位跳入时强制展开一次，之后用户可正常收起/展开
+  useEffect(() => {
+    if (forceExpanded) setExpanded(true);
+  }, [forceExpanded]);
   // 折叠规则（1000735）：第一条回复是作者时才内联展示该条，其余情况全部折叠
   const firstReply = item.replies[0];
   const showFirstReply = !!firstReply && !!firstReply.isAuthor;
@@ -443,7 +463,7 @@ function CommentItem({
     setExpanded(v => !v);
   };
 
-  return (
+  const row = (
     <TouchableOpacity
       activeOpacity={1}
       style={styles.commentRow}
@@ -496,6 +516,7 @@ function CommentItem({
             reply={r}
             onReply={(name, userId) => onReply?.({ name, commentId: item.id, replyToUserId: userId, replyToName: name })}
             onLongPress={() => onLongPressReply?.(r)}
+            highlightBg={highlightKey === `r-${r.id}` ? highlightBg : undefined}
           />
         ))}
         {item.replyCount > 0 && (expanded || hiddenCount > 0) && (
@@ -506,6 +527,12 @@ function CommentItem({
         )}
       </View>
     </TouchableOpacity>
+  );
+  return highlightKey === `c-${item.id}` && highlightBg ? (
+    // 底色带向下延伸：padding 撑底色 + 等量负 margin 抵消，布局高度不变，渐隐结束下方评论不跳动
+    <Animated.View style={{ backgroundColor: highlightBg, paddingBottom: scaleSizeH(10), marginBottom: scaleSizeH(-10) }}>{row}</Animated.View>
+  ) : (
+    row
   );
 }
 
@@ -662,6 +689,45 @@ export default function BbsDetail() {
   const [comments, setComments] = useState<CommentData[]>([]);
   const [commentPage, setCommentPage] = useState(1);
   const [commentPages, setCommentPages] = useState(1);
+  /** 外部跳转评论定位（点赞列表点入）：目标一级评论临时置顶 + 小红书式高亮 2s 渐隐 */
+  const highlightCommentId = route.params.highlightCommentId;
+  const highlightParentId = route.params.highlightParentId;
+  const listRef = useRef<FlatList<CommentData>>(null);
+  const highlightAnim = useRef(new Animated.Value(0)).current;
+  const [highlightKey, setHighlightKey] = useState<string | null>(null);
+  const highlightHandledRef = useRef(false);
+  const [forceExpandId, setForceExpandId] = useState<string | null>(null);
+  const highlightBg = useMemo(
+    () =>
+      highlightAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: ['rgba(41, 98, 212, 0)', 'rgba(41, 98, 212, 0.10)'],
+      }),
+    [highlightAnim],
+  );
+
+  /** 启动高亮渐隐：全亮 0.8s 后 2s 淡出（小红书定位效果），结束后清 key */
+  const startHighlight = useCallback(
+    (key: string) => {
+      setHighlightKey(key);
+      highlightAnim.stopAnimation();
+      highlightAnim.setValue(1);
+      Animated.timing(highlightAnim, {
+        toValue: 0,
+        duration: 2000,
+        delay: 800,
+        useNativeDriver: false,
+      }).start(({ finished }) => {
+        if (finished) setHighlightKey(null);
+      });
+    },
+    [highlightAnim],
+  );
+
+  /** 目标评论已置顶为第 0 条：滚到评论区顶部（header 较高时首帧未测量会失败，由 onScrollToIndexFailed 兜底重试） */
+  const scrollToCommentTop = useCallback(() => {
+    setTimeout(() => listRef.current?.scrollToIndex({ index: 0, animated: true, viewPosition: 0 }), 250);
+  }, []);
   const [liked, setLiked] = useState(false);
   const [faved, setFaved] = useState(false);
   const [likeCount, setLikeCount] = useState(0);
@@ -728,8 +794,15 @@ export default function BbsDetail() {
       return API.bbsComment
         .list({ bbsId: Number(route.params.id), pageNum: page, pageSize })
         .then(res => {
-          console.log(res)
-          const mapped = fillAuthorFlag((res.data?.list ?? []).map(transformComment), authorIdRef.current);
+          let mapped = fillAuthorFlag((res.data?.list ?? []).map(transformComment), authorIdRef.current);
+          if (page === 1 && highlightCommentId && !highlightHandledRef.current) {
+            highlightHandledRef.current = true;
+            mapped = applyHighlightRef.current(mapped);
+          } else if (page > 1 && highlightHandledRef.current && highlightCommentId) {
+            // 高亮目标已临时置顶：过滤后续分页中重复出现的同一评论/父评论
+            const dup = new Set([highlightCommentId, highlightParentId]);
+            mapped = mapped.filter(c => !dup.has(c.id));
+          }
           setComments(prev => (page === 1 ? mapped : [...prev, ...mapped]));
           setCommentPage(page);
           setCommentPages(res.data?.pages || 1);
@@ -737,7 +810,7 @@ export default function BbsDetail() {
         })
         .catch(() => { });
     },
-    [route.params.id, token],
+    [route.params.id, token, highlightCommentId, highlightParentId],
   );
 
   const fetchReplies = useCallback(async (commentId: string, commentUserId: number): Promise<ReplyData[]> => {
@@ -747,10 +820,10 @@ export default function BbsDetail() {
 
   const expandingRef = useRef<Set<string>>(new Set());
   const expandReplies = useCallback(
-    (item: CommentData) => {
-      if (expandingRef.current.has(item.id)) return;
+    (item: CommentData): Promise<void> => {
+      if (expandingRef.current.has(item.id)) return Promise.resolve();
       expandingRef.current.add(item.id);
-      fetchReplies(item.id, item.userId)
+      return fetchReplies(item.id, item.userId)
         .then(list => {
           const bbsAuthorId = authorIdRef.current;
           const filled =
@@ -764,6 +837,77 @@ export default function BbsDetail() {
     },
     [fetchReplies],
   );
+
+  /** 展开父评论并高亮目标二级回复：回复已在本地直接高亮，否则拉全量后再启动淡出 */
+  const revealReplyHighlight = useCallback(
+    (parent: CommentData) => {
+      setForceExpandId(parent.id);
+      const targetLocal = parent.replies.some(r => r.id === highlightCommentId);
+      if (targetLocal || parent.replyCount <= parent.replies.length) {
+        startHighlight(`r-${highlightCommentId}`);
+      } else {
+        expandReplies(parent).finally(() => startHighlight(`r-${highlightCommentId}`));
+      }
+    },
+    [highlightCommentId, expandReplies, startHighlight],
+  );
+
+  /** 点赞列表点入定位：目标一级评论临时移到/插入首位并高亮；二级回复展开父评论 */
+  const applyHighlight = useCallback(
+    (mapped: CommentData[]): CommentData[] => {
+      if (!highlightCommentId) return mapped;
+      if (highlightParentId) {
+        const idx = mapped.findIndex(c => c.id === highlightParentId);
+        if (idx >= 0) {
+          const next = [...mapped];
+          const [parent] = next.splice(idx, 1);
+          next.unshift(parent);
+          revealReplyHighlight(parent);
+          scrollToCommentTop();
+          return next;
+        }
+        // 父评论不在第一页：单条查询（带 parent）插入首位
+        API.bbsComment
+          .detail({ commentId: Number(highlightCommentId) })
+          .then(res => {
+            const p = res.data?.parent;
+            if (!p) return;
+            const parentVo = fillAuthorFlag([transformComment(p)], authorIdRef.current)[0];
+            setComments(prev => (prev.some(c => c.id === parentVo.id) ? prev : [parentVo, ...prev]));
+            revealReplyHighlight(parentVo);
+            scrollToCommentTop();
+          })
+          .catch(() => { });
+        return mapped;
+      }
+      const idx = mapped.findIndex(c => c.id === highlightCommentId);
+      if (idx >= 0) {
+        const next = [...mapped];
+        const [target] = next.splice(idx, 1);
+        next.unshift(target);
+        startHighlight(`c-${target.id}`);
+        scrollToCommentTop();
+        return next;
+      }
+      // 目标评论不在第一页：单条查询后插入首位
+      API.bbsComment
+        .detail({ commentId: Number(highlightCommentId) })
+        .then(res => {
+          const vo = res.data?.comment;
+          if (!vo) return;
+          const target = fillAuthorFlag([transformComment(vo)], authorIdRef.current)[0];
+          setComments(prev => (prev.some(c => c.id === target.id) ? prev : [target, ...prev]));
+          startHighlight(`c-${target.id}`);
+          scrollToCommentTop();
+        })
+        .catch(() => { });
+      return mapped;
+    },
+    [highlightCommentId, highlightParentId, revealReplyHighlight, scrollToCommentTop, startHighlight],
+  );
+  /** 经 ref 调用避免 loadComments 依赖抖动（高亮只处理一次，见 highlightHandledRef） */
+  const applyHighlightRef = useRef(applyHighlight);
+  applyHighlightRef.current = applyHighlight;
 
   const openCommentInput = useCallback(async (target?: ReplyTarget) => {
     if (commentRestricted) {
@@ -1615,6 +1759,7 @@ export default function BbsDetail() {
           <DetailSkeleton />
         ) : (
           <FlatList
+            ref={listRef}
             data={comments}
             keyExtractor={item => item.id}
             renderItem={({ item }) => (
@@ -1624,8 +1769,15 @@ export default function BbsDetail() {
                 onLongPress={openCommentActions}
                 onLongPressReply={openReplyActions}
                 onExpandReplies={expandReplies}
+                forceExpanded={forceExpandId === item.id}
+                highlightKey={highlightKey}
+                highlightBg={highlightBg}
               />
             )}
+            onScrollToIndexFailed={({ index }) => {
+              // 高亮目标刚插入尚未测量：延迟重试滚动
+              setTimeout(() => listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 }), 300);
+            }}
             ListHeaderComponent={renderHeader()}
             ListEmptyComponent={
               <EmptyState variant="comment" title="暂无评论" style={styles.emptyComment} />

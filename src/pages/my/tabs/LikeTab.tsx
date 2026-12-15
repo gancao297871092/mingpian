@@ -3,6 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import Toast from 'react-native-toast-message';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import EmptyState from '@/components/EmptyState';
 import ListFooter from '@/components/ListFooter';
@@ -72,6 +73,39 @@ export default forwardRef<TabHandle, Props>(function LikeTab({ myId, targetUserI
   const ensureCommentsLoaded = useCallback(() => {
     if (!commentStateRef.current.loaded) fetchComments(1);
   }, [fetchComments]);
+
+  /** 取消点赞：成功后从列表移除该条（列表语义=我点赞过的评论） */
+  const onUnlikeComment = useCallback((item: LikedCommentData) => {
+    API.bbsComment
+      .like({ commentId: Number(item.id), status: 0 })
+      .then(() => {
+        setCommentState(prev => ({ ...prev, list: prev.list.filter(c => c.id !== item.id) }));
+        setCommentTotal(t => (t != null ? Math.max(0, t - 1) : t));
+        Toast.show({ type: 'success', text1: '已取消点赞' });
+      })
+      .catch(() => Toast.show({ type: 'error', text1: '操作失败，请重试' }));
+  }, []);
+
+  /** 点头像/昵称跳评论者主页 */
+  const onPressCommenter = useCallback(
+    (item: LikedCommentData) => {
+      if (item.commenterUserId) navigation.navigate('userHome', { userId: item.commenterUserId });
+    },
+    [navigation],
+  );
+
+  /** 点评论/动态标题区域：跳原动态并高亮定位该评论（二级评论展开父评论） */
+  const onPressComment = useCallback(
+    (item: LikedCommentData) => {
+      if (item.bbsStatus !== 1 || !item.bbsId) return;
+      navigation.navigate('bbsDetail', {
+        id: String(item.bbsId),
+        highlightCommentId: item.commentStatus === 1 ? item.id : undefined,
+        highlightParentId: item.commentStatus === 1 ? item.parentId : undefined,
+      });
+    },
+    [navigation],
+  );
 
   const forwardHeight = useCallback(
     (sub: SubTab, h: number) => {
@@ -159,7 +193,9 @@ export default forwardRef<TabHandle, Props>(function LikeTab({ myId, targetUserI
             renderItem={({ item }: { item: LikedCommentData }) => (
               <LikedCommentCard
                 item={item}
-                onPress={() => item.bbsStatus === 1 && item.bbsId && navigation.navigate('bbsDetail', { id: String(item.bbsId) })}
+                onPress={() => onPressComment(item)}
+                onPressUser={item.commenterUserId ? () => onPressCommenter(item) : undefined}
+                onUnlike={item.commentStatus === 1 ? () => onUnlikeComment(item) : undefined}
               />
             )}
             showsVerticalScrollIndicator={false}

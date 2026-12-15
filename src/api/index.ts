@@ -634,6 +634,10 @@ export namespace API {
         { params },
       );
     }
+    /** 单条评论查询（外部位跳详情高亮定位用）：一级返回 comment；二级附带 parent（一级父评论） */
+    export function detail(params: { commentId: number }) {
+      return request.get<{ comment: any; parent?: any }>('/bbs/comment/detail', { params });
+    }
     /** 二级回复分页（时间正序） */
     export function replyList(params: { commentId: number; pageNum?: number; pageSize?: number }) {
       return request.get<{ list: any[]; total: number; pageNum: number; pages: number }>(
