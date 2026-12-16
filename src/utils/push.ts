@@ -3,6 +3,7 @@ import { AppState, Platform } from 'react-native';
 import { getAppChannelInfo } from '@/native/AppChannel';
 import { showInAppPush } from '@/components/PushBanner';
 import {
+  addCustomPushMessageListener,
   addPushNotificationListener,
   clearTrayNotifications,
   getRegistrationId,
@@ -13,6 +14,7 @@ import {
   type JPushNotificationEvent,
 } from '@/native/JPush';
 import { goUserHome, navigationRef } from '@/route/navigationRef';
+import { useMessageUnreadStore } from '@/store/message';
 import { useUserStore } from '@/store/user';
 
 /**
@@ -181,6 +183,8 @@ function routeByParams(params: Record<string, any> | null): void {
 function handleNotificationEvent(e: JPushNotificationEvent): void {
   if (e.notificationEventType === 'notificationArrived') {
     if (AppState.currentState !== 'active') return;
+    // 前台收到新消息：刷新未读与桌面角标（服务端推送的角标是发送时刻快照，以接口为准）
+    useMessageUnreadStore.getState().fetchUnread();
     const params = extractPushParams(e.extras);
     showInAppPush({
       title: e.title || '联诚采信',
@@ -243,6 +247,10 @@ export function setupPush(): void {
       requestPushPermission();
       bindPush();
     });
+  // Android badgeSync 静默校准走自定义消息通道：收到只刷新未读，不弹窗不跳页（iOS 静默推送角标由系统直接应用）
+  addCustomPushMessageListener(() => {
+    useMessageUnreadStore.getState().fetchUnread();
+  });
   // 登录成功（token 由无到有）后重新绑定，回填 userId
   useUserStore.subscribe((state, prev) => {
     if (state.token && !prev.token) bindPush();

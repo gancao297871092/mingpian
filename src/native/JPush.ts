@@ -67,6 +67,32 @@ export function addPushNotificationListener(cb: (e: JPushNotificationEvent) => v
   JPush.addNotificationListener(cb as any);
 }
 
+/**
+ * 设置桌面角标（本地即时生效，0 清除）。
+ * iOS：appBadge 设图标数字，badge 同步极光服务端（服务端推送的绝对角标以此为准，防漂移）；
+ * Android：走极光厂商通道角标（badge_set_num 同键值）。
+ */
+export function setIconBadge(count: number): void {
+  if (!pushSupported) return;
+  const badge = Math.max(0, Math.min(99, Math.floor(count)));
+  try {
+    JPush.setBadge({ badge, appBadge: badge });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Android 自定义消息（透传）监听：后端 badgeSync 静默校准走这个通道（iOS 静默推送的角标由系统直接应用）。
+ * 收到后只需重新拉取未读，不要弹窗/响铃/跳页。
+ */
+export function addCustomPushMessageListener(
+  cb: (e: { content?: string; extras?: Record<string, any> }) => void,
+): void {
+  if (!pushSupported) return;
+  (JPush as any).addCustomMessageListener?.(cb);
+}
+
 /** 查询系统通知开关是否开启（双端；Android 返回 0/1 归一为 boolean，查询失败按已开启处理避免误弹引导） */
 export function isPushNotificationEnabled(): Promise<boolean> {
   return new Promise(resolve => {

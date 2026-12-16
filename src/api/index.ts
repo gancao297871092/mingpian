@@ -102,6 +102,18 @@ export namespace API {
     export function count() {
       return request.get<number>('/message/count');
     }
+    /**
+     * 角标快照（JPUSH-BADGE-GUIDE）：badgeCount 桌面角标（账号组=个人号+有效运营号求和）、
+     * currentUnreadCount 当前身份未读（底部消息 tab）、otherUnreadCount 切号入口、accounts 逐账号（切号弹窗行）。
+     */
+    export function badge() {
+      return request.get<{
+        badgeCount: number;
+        currentUnreadCount: number;
+        otherUnreadCount: number;
+        accounts: { userId: number; unreadCount: number }[];
+      }>('/message/badge');
+    }
     /** 系统消息未读数+最后一条 */
     export function sys() {
       return request.get<{ sysCount: number; lastMsg: SysMessage | null }>('/message/sys');

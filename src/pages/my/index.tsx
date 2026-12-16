@@ -30,6 +30,8 @@ import SafeView from '@/components/SafeView';
 import ShareSheet, { type ShareSheetHandle } from '@/components/ShareSheet';
 import { API } from '@/api';
 import { openSwitchAccount } from '@/components/SwitchAccountSheet';
+import { UnreadBadge } from '@/pages/message/common';
+import { useMessageUnreadStore } from '@/store/message';
 import { selectIsOperator, useUserStore } from '@/store/user';
 import { selectCompanyPendingCount, useCompanyStore } from '@/store/company';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
@@ -94,6 +96,8 @@ export default function My() {
   })();
   /** 切号入口可见：运营号身份（切回个人号）或个人号有可切换运营号 */
   const canSwitchAccount = !!token && (isOperator || switchList.length > 0);
+  /** 切号入口角标：账号组其余账号未读合计（/message/badge otherUnreadCount） */
+  const otherUnreadCount = useMessageUnreadStore(s => s.otherUnreadCount);
   /** 分享主页：落地页与「他人主页」共用（H5 user.html），userId 为当前登录账号 */
   const shareSheetRef = useRef<ShareSheetHandle>(null);
   const shareUrl = `https://company.lccxin.com/user.html?userId=${myId || ''}`;
@@ -402,6 +406,7 @@ export default function My() {
         {canSwitchAccount && (
           <TouchableOpacity activeOpacity={0.7} style={styles.headerIconBtn} onPress={openSwitchAccount} accessibilityRole="button" accessibilityLabel="切换账号">
             <SwitchAccountIcon size={20} />
+            <UnreadBadge count={otherUnreadCount} style={styles.switchBadge} />
           </TouchableOpacity>
         )}
         {canShareHome && (
@@ -520,6 +525,7 @@ export default function My() {
                     {canSwitchAccount && (
                       <TouchableOpacity activeOpacity={0.7} hitSlop={8} onPress={openSwitchAccount} accessibilityRole="button" accessibilityLabel="切换账号">
                         <SwitchAccountIcon size={20} color="#000000" />
+                        <UnreadBadge count={otherUnreadCount} style={styles.switchBadge} />
                       </TouchableOpacity>
                     )}
                     {canShareHome && (
@@ -673,6 +679,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.1)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  /** 切号入口未读角标：吸在图标右上角 */
+  switchBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -6,
   },
 
   entryCards: {
