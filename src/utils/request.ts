@@ -31,6 +31,32 @@ export interface ResponseResult<T = any> {
   data: T;
 }
 
+/** 传输层失败（无响应）：连接失败/被重置，axios 原生 message 为英文 "Network Error" */
+export function isNetworkError(e: any): boolean {
+  if (!e || e.response) return false;
+  const code = e.code ?? '';
+  return code === 'ERR_NETWORK' || /network error/i.test(e.message ?? '');
+}
+
+/** 请求超时（无响应）："timeout of xxxms exceeded" */
+export function isTimeoutError(e: any): boolean {
+  if (!e || e.response) return false;
+  const code = e.code ?? '';
+  return code === 'ECONNABORTED' || /timeout of/i.test(e.message ?? '');
+}
+
+/**
+ * 登录等弹窗文案清洗：业务失败带 msg 原样展示；网络/超时翻成中文；
+ * 拦截器已全局弹过的（errorPresented）返回 null，调用方不再弹。
+ */
+export function friendlyErrorMsg(e: any, fallback: string): string | null {
+  if (e?.errorPresented) return null;
+  if (typeof e?.msg === 'string' && e.msg) return e.msg;
+  if (isNetworkError(e)) return '网络异常，请检查网络后重试';
+  if (isTimeoutError(e)) return '请求超时，请稍后重试';
+  return fallback;
+}
+
 const AUTH_ERROR_CODES = ['401', '10001', '10002', '10003'];
 
 let authAlertShowing = false;

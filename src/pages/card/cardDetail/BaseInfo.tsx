@@ -1,6 +1,7 @@
 import React from 'react';
 import { Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AppImage from '@/components/AppImage';
+import EmptyState from '@/components/EmptyState';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { scaleSizeW, setSpText } from '@/utils/screenUtils';
@@ -28,6 +29,11 @@ export default function BaseInfo({ userCard, userInfo }: BaseInfoProps) {
     { label: '邮箱', value: userCard?.email || '' },
     { label: '地址', value: address },
   ].filter((c) => !!c.value);
+
+  // 无公司且无任何联系方式：展示缺省图（对齐价值亮点 tab）
+  if (!userInfo?.cpId && contacts.length === 0) {
+    return <EmptyState variant="content" title="暂无内容" />;
+  }
 
   return (
     <View style={styles.container}>

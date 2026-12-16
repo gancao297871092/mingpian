@@ -20,6 +20,7 @@ import type { RootStackParamList } from '@/route/map';
 import { CheckIcon } from '@/assets/login/icons';
 import { API } from '@/api';
 import { useUserStore } from '@/store/user';
+import { friendlyErrorMsg, isNetworkError, isTimeoutError } from '@/utils/request';
 import {
   checkPhoneLoginSupport,
   closePhoneLogin,
@@ -81,10 +82,19 @@ export default function LoginHome({ navigation }: Props) {
       if (!auth?.token) {
         throw new Error('未获取到登录凭证，请重试');
       }
-      const res = await API.auth.oneclick({
+      const payload = {
         token: auth.token,
         ...(auth.userAuthorization ? { userAuthorization: auth.userAuthorization } : {}),
-      });
+      };
+      let res;
+      try {
+        res = await API.auth.oneclick(payload);
+      } catch (firstErr: any) {
+        // 运营商授权页关闭瞬间网络可能在蜂窝/Wi-Fi 间切换，换票请求偶发失败：自动重试一次
+        if (!isNetworkError(firstErr) && !isTimeoutError(firstErr)) throw firstErr;
+        await new Promise<void>(r => setTimeout(r, 800));
+        res = await API.auth.oneclick(payload);
+      }
       if (res.code !== '200' || !res.data?.token) {
         throw new Error(res.msg || '登录失败，请重试');
       }
@@ -111,7 +121,8 @@ export default function LoginHome({ navigation }: Props) {
         navigation.navigate('agreement', { type: e?.message === 'privates' ? 'privates' : 'userSure' });
         return;
       }
-      AppAlert.alert('登录失败', e?.msg ?? e?.message ?? '一键登录失败，请重试');
+      const msg = friendlyErrorMsg(e, '一键登录失败，请重试');
+      if (msg) AppAlert.alert('登录失败', msg);
     } finally {
       closePhoneLogin();
       phonePending.current = false;
@@ -163,7 +174,8 @@ export default function LoginHome({ navigation }: Props) {
       }
     } catch (e: any) {
       if (e?.code === -2) return;
-      AppAlert.alert('登录失败', e?.message ?? '微信登录失败');
+      const msg = friendlyErrorMsg(e, '微信登录失败');
+      if (msg) AppAlert.alert('登录失败', msg);
     } finally {
       wechatPending.current = false;
       setWechatLoading(false);

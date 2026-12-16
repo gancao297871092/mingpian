@@ -20,14 +20,15 @@ import Toast from 'react-native-toast-message';
 import { useTheme } from '@/theme';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { useUserStore } from '@/store/user';
+import { friendlyErrorMsg } from '@/utils/request';
 import type { RootStackParamList } from '@/route/map';
 
 const COUNTDOWN_SECONDS = 60;
 
 /** 业务错误（{code,msg}）已由请求拦截层按 msg 统一弹窗，这里只兜底真实网络/HTTP 异常 */
 function alertRequestError(e: any) {
-  if (e?.msg) return;
-  AppAlert.alert('提示', e?.message || '网络错误，请稍后重试');
+  const msg = friendlyErrorMsg(e, '网络错误，请稍后重试');
+  if (msg && msg !== e?.msg) AppAlert.alert('提示', msg);
 }
 
 type Props = NativeStackScreenProps<RootStackParamList, 'otherLogin'>;
