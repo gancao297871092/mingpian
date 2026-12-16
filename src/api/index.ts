@@ -20,19 +20,21 @@ export namespace API {
       return request.post<{ token: string; userId: number }>('/auth/login', data);
     }
 
-    /** 阿里云一键登录：客户端 SDK 取到的认证 token 换登录态（后端 GetMobile 换手机号并自动注册） */
+    /** 阿里云一键登录：客户端 SDK 取到的认证 token 换登录态（后端 GetMobile 换手机号并自动注册）。
+     *  后端需取号+登录/注册+写库，超时固定 15s（不随全局配置收紧），避免客户端先于后端超时 */
     export function oneclick(data: { token: string; userAuthorization?: string }) {
-      return request.post<LoginResult>('/auth/oneclick', data);
+      return request.post<LoginResult>('/auth/oneclick', data, { timeout: 15000 });
     }
 
     /**
      * 首次绑定手机号（合规要求：未实名且未绑手机时，私信/评论/发布前引导绑定）
      * - 一键绑定：传 { token }（一键登录运营商 token，后端 GetMobile 换号，免短信）
      * - 短信绑定：传 { phone, authCode, code }（authCode 来自 /auth/sms/send）
-     * 仅当前账号未绑定手机号时可用；已绑定/手机号被占用由后端 msg 提示
+     * 仅当前账号未绑定手机号时可用；已绑定/手机号被占用由后端 msg 提示。
+     * 一键绑定同样涉及取号+写库，超时固定 15s（不随全局配置收紧），避免客户端先于后端超时
      */
     export function mobileBind(data: { token?: string; phone?: string; authCode?: string; code?: string }) {
-      return request.post<any>('/auth/mobile/bind', data);
+      return request.post<any>('/auth/mobile/bind', data, { timeout: 15000 });
     }
 
     /** 我可切换的企业运营号列表（切号弹窗数据源；list 为空=没有可切换的运营号） */
