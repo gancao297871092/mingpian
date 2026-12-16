@@ -127,6 +127,10 @@ export namespace API {
     export interface SysMessage {
       id: number;
       msgCode?: string;
+      /** 系统消息展示分类（枚举名，如 COMPANY_AUTH；旧消息按 msgCode 动态解析） */
+      category?: string;
+      /** 分类中文名（企业认证中心/企业管理/账号安全中心/内容管理/平台治理/意见反馈/供需通/商机中心/业务员工作台/系统通知） */
+      categoryName?: string;
       msgTitle?: string;
       msgContent?: string;
       recipientId?: number;

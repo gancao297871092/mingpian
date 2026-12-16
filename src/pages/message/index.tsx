@@ -43,6 +43,7 @@ import {
   TEXT_SUB,
   UnreadBadge,
   formatListTime,
+  sysSenderOf,
 } from './common';
 
 type TabKey = 'private' | 'interaction' | 'system';
@@ -72,14 +73,6 @@ const TABS: { key: TabKey; label: string }[] = [
 /** 推送引导横幅关闭冷却：点关闭后 14 天内不再出现（figma 批注 2） */
 const PUSH_BANNER_DISMISS_KEY = 'message.pushBannerDismissAt';
 const PUSH_BANNER_COOLDOWN = 14 * 24 * 60 * 60 * 1000;
-
-/** 系统消息来源图标（按 senderName/msgCode 映射颜色，figma 31：联诚助手蓝/企业认证中心绿/账号安全中心橙） */
-function sysIconOf(item: API.message.SysMessage): { bg: string; icon: number } {
-  const key = `${item.senderName ?? ''}${item.msgCode ?? ''}`;
-  if (/认证|CERT/i.test(key)) return { bg: '#36BE69', icon: require('@/assets/message/icon_sys_cert.png') };
-  if (/安全|SECURITY|ACCOUNT/i.test(key)) return { bg: '#F2722C', icon: require('@/assets/message/icon_sys_security.png') };
-  return { bg: PRIMARY, icon: require('@/assets/message/icon_sys_assist.png') };
-}
 
 /** 29.消息（私信/互动/系统）：自定义头部压在渐变上，上滑时头部变白底（figma 29.页面上画效果） */
 export default function MessagePage() {
@@ -351,14 +344,14 @@ export default function MessagePage() {
   // ===== 系统 tab（figma 31）=====
   const renderSysItem = useCallback(
     ({ item }: { item: API.message.SysMessage }) => {
-      const { bg, icon } = sysIconOf(item);
+      const sender = sysSenderOf(item);
       return (
         <View style={styles.sysCard}>
           <View style={styles.sysHeadRow}>
-            <View style={[styles.sysIconBox, { backgroundColor: bg }]}>
-              <AppImage source={icon} style={styles.sysIcon} contentFit="contain" />
+            <View style={[styles.sysIconBox, { backgroundColor: sender.bg }]}>
+              <AppImage source={sender.icon} style={styles.sysIcon} contentFit="contain" />
             </View>
-            <Text style={styles.sysSender}>{item.senderName || '联诚助手'}</Text>
+            <Text style={styles.sysSender}>{sender.label}</Text>
             {item.readStatus === 0 ? <View style={styles.sysDot} /> : null}
             <Text style={styles.sysTime}>{formatListTime(item.createTime || item.sendTime)}</Text>
           </View>

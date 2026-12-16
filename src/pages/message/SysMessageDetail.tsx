@@ -9,7 +9,7 @@ import { API } from '@/api';
 import { useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
-import { DIVIDER, PRIMARY, TEXT_DESC, TEXT_MAIN, TEXT_SUB, parseMsgTime } from './common';
+import { DIVIDER, PRIMARY, TEXT_DESC, TEXT_MAIN, TEXT_SUB, parseMsgTime, sysSenderOf } from './common';
 
 /**
  * 系统消息详情（figma 31 卡片「查看详情」；设计稿无此页，按纯文本详情实现）
@@ -82,7 +82,7 @@ export default function SysMessageDetail() {
           <>
             <Text style={styles.title}>{msg.msgTitle || '系统消息'}</Text>
             <Text style={styles.meta}>
-              {msg.senderName || '联诚助手'}
+              {sysSenderOf(msg).label}
               {messageTime ? ` · ${messageTime}` : ''}
             </Text>
             <View style={styles.divider} />
