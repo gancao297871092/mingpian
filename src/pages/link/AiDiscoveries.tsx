@@ -319,7 +319,8 @@ export default function AiDiscoveries() {
               </View>
             </View>
             <View style={styles.divider} />
-            <Text style={styles.cardDesc}>{item.desc}</Text>
+            {/* AI 分析内容只显示两行，超出省略，完整内容进详情页查看 */}
+            <Text style={styles.cardDesc} numberOfLines={2}>{item.desc}</Text>
             <View style={styles.tagRow}>
               <View style={styles.evidencePill}>
                 <Text style={styles.evidenceText} numberOfLines={1}>{item.evidence}</Text>

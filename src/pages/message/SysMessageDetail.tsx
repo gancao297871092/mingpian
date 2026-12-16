@@ -46,6 +46,8 @@ export default function SysMessageDetail() {
     if (msgCode === 'COMPANY_CHECK_REJECT') {
       return { label: '重新提交认证', onPress: () => navigation.navigate('companyCert') };
     }
+    // 企业解散相关消息（即将解散/已解散）：企业主页已不可用，不提供「查看相关企业」入口
+    if (msgCode === 'COMPANY_DISSOLVE_COOLING' || msgCode === 'COMPANY_DISSOLVE_DONE') return null;
     if (!msg?.businessId || !msg.businessType) return null;
     // 企业员工审核（加入企业/职位变更/审批结果）：相关企业就是用户自己的企业，没必要再跳企业主页
     if (msgCode === 'MSG_CODE_COMPANY_USER_CHECK') return null;

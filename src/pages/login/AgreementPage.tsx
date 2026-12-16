@@ -46,7 +46,8 @@ function AgreementContent({ type }: { type: DocumentType }) {
     <AppWebView
       html={documentPage(html)}
       javaScriptEnabled={false}
-      dataDetectorTypes="none"
+      // 必须传数组：传字符串在新架构 Android 上会触发 RNCWebViewProps 原生断言崩溃
+      dataDetectorTypes={['none']}
       originWhitelist={['*']}
       onShouldStartLoadWithRequest={({ url }) => {
         if (url === 'about:blank' || url.startsWith('data:text/html')) return true;
