@@ -30,6 +30,9 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
 import ShareSheet, { type ShareSheetHandle } from '@/components/ShareSheet';
+import { type BottomSheetModal } from '@gorhom/bottom-sheet';
+import { UserIdentityBadges, identityOf, type BadgeUser } from '@/components/badge/UserBadge';
+import { CertAccountSheet } from '@/components/badge/CertSheets';
 import { API } from '@/api';
 import { useUserStore, type UserInfo, type WqUser } from '@/store/user';
 import { toggleFollow, useFollowStore, setFollow } from '@/store/follow';
@@ -83,6 +86,15 @@ export default function UserHome() {
   const wqUser: WqUser | undefined = profile?.wqUser;
   /** 企业 ID 可能在 wqUser 或用户聚合信息顶层 */
   const companyCpId = wqUser?.cpId ?? profile?.cpId;
+  /** 昵称后身份标识（V标+企业Logo）与「认证账号」弹窗 */
+  const badgeUser: BadgeUser = {
+    userType: wqUser?.userType ?? null,
+    authRealCard: wqUser?.authRealCard ? 1 : null,
+    cpId: companyCpId ?? null,
+    cpAvatar: profile?.cpAvatar ?? null,
+    cpLocationVerified: profile?.cpLocationVerified ?? null,
+  };
+  const certSheetRef = useRef<BottomSheetModal>(null);
   const listUserId = isSelf ? undefined : targetUserId;
   /** 分享落地页：H5 他人主页（与动态详情分享同域部署） */
   const shareUserId = targetUserId ?? myId;
@@ -470,8 +482,8 @@ export default function UserHome() {
               <View style={{ marginTop: profileRowMT }}>
                 <ProfileIdentity
                   user={wqUser}
-                  companyName={profile?.cpName || wqUser?.cpName}
-                  onCompanyPress={companyCpId ? () => navigation.navigate('companyPage', { id: companyCpId, userId: targetUserId ?? myId }) : undefined}
+                  badgeUser={badgeUser}
+                  onNamePress={() => certSheetRef.current?.present()}
                 />
               </View>
               <View style={styles.profileCard}>
@@ -545,6 +557,7 @@ export default function UserHome() {
                   <Text style={styles.stickyName} numberOfLines={1}>
                     {wqUser?.username || wqUser?.nickname || ''}
                   </Text>
+                  <UserIdentityBadges user={badgeUser} />
                 </View>
               </Reanimated.View>
               <Reanimated.View
@@ -665,6 +678,23 @@ export default function UserHome() {
         title={`${shareName}的主页`}
         description={profile?.cpName || wqUser?.des || '来万企佳联查看 Ta 的动态'}
         coverUrl={wqUser?.avatar}
+      />
+      {/* 「认证账号」弹窗：预览/自己主页显示「前往认证中心」条；员工时间行用入企时间 */}
+      <CertAccountSheet
+        ref={certSheetRef}
+        variant={identityOf(badgeUser) === 'none' ? 'realname' : (identityOf(badgeUser) as 'operator' | 'staff' | 'realname')}
+        cpName={profile?.cpName || wqUser?.cpName}
+        position={profile?.position || ''}
+        since={identityOf(badgeUser) === 'staff' ? profile?.cpJoinTime : wqUser?.authRealTime}
+        isSelf={isSelf}
+        onPressCompany={companyCpId ? () => {
+          certSheetRef.current?.dismiss();
+          navigation.navigate('companyPage', { id: companyCpId, userId: targetUserId ?? myId });
+        } : undefined}
+        onPressCertCenter={() => {
+          certSheetRef.current?.dismiss();
+          navigation.navigate('certificationCenter');
+        }}
       />
     </SafeView>
   );

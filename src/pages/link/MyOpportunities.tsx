@@ -12,7 +12,8 @@ import type { LinkLead, LinkLeadItem, LinkLeadPoolItem } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import { formatRelativeTime } from './linkFormat';
-import { InfoIcon, VerifiedBadgeIcon } from './icons';
+import { InfoIcon } from './icons';
+import { CompanyVBadge, companyBadgeOf } from '@/components/badge/UserBadge';
 
 const PRIMARY = '#2962D4';
 const ORANGE = '#F2722C';
@@ -27,6 +28,8 @@ interface OpportunityItem {
   id: string;
   company: string;
   logo?: string;
+  /** 企业 V 标：gold=已实地核查 blue=正常企业 none=采集/影子/脱敏（无标） */
+  badge?: 'gold' | 'blue' | 'none';
   sub: string;
   statusTag: string;
   statusTone: 'blue' | 'orange';
@@ -70,6 +73,7 @@ function toPoolItem(item: LinkLeadPoolItem, sub: PoolSub): OpportunityItem {
     leadId: lead.id,
     company: item.targetCompanyName || lead.title || '合作企业',
     logo: item.targetCompanyLogo || undefined,
+    badge: companyBadgeOf(item.targetCompanyKind, item.targetCompanyLocationVerified),
     sub: item.targetCompanyTypes || '',
     statusTag: sub === 'docked' ? (item.ownerUserName ? `${item.ownerUserName}负责` : '已对接') : '待接手',
     statusTone: 'blue',
@@ -110,6 +114,7 @@ function toMineItem(item: LinkLeadItem, sub: MineSub): OpportunityItem {
     leadId: lead.id,
     company: item.targetCompanyName || lead.title || '合作企业',
     logo: item.targetCompanyLogo || undefined,
+    badge: companyBadgeOf(item.targetCompanyKind, item.targetCompanyLocationVerified),
     sub: isConnected ? `${stage ?? '待联系'}` : item.targetCompanyTypes || '',
     statusTag: sub === 'waiting' ? '等待对方' : '沟通中',
     statusTone: 'blue',
@@ -157,7 +162,8 @@ function OpportunityCard({ item }: { item: OpportunityItem }) {
         <View style={styles.companyInfo}>
           <View style={styles.companyNameRow}>
             <Text style={styles.companyName} numberOfLines={1}>{item.company}</Text>
-            <VerifiedBadgeIcon size={13} />
+            {/* 写死蓝标 → 动态 V 标（金=实地核查/蓝=正常企业；采集/影子/脱敏无标） */}
+            {item.badge !== 'none' && <CompanyVBadge gold={item.badge === 'gold'} size={13} />}
           </View>
           <Text style={styles.companySub}>{item.sub}</Text>
         </View>

@@ -21,7 +21,8 @@ import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import { splitAnalysis } from './linkFormat';
 import { canOpenBasis, openBasis } from './linkNavigation';
-import { AnalysisIcon, ChevronLeftIcon, ChevronRightIcon, ShareNodesIcon, VerifiedBadgeIcon } from './icons';
+import { AnalysisIcon, ChevronLeftIcon, ChevronRightIcon, ShareNodesIcon } from './icons';
+import { CompanyVBadge, companyBadgeOf } from '@/components/badge/UserBadge';
 
 const TEXT_SUB = '#6C6C6C';
 
@@ -33,6 +34,8 @@ interface OpportunityView {
   companyName: string;
   companyLogo?: string;
   companyId?: number;
+  /** 企业 V 标：gold=已实地核查 blue=正常企业 none=采集/影子（无标） */
+  companyBadge?: 'gold' | 'blue' | 'none';
   authorUserId?: number;
 }
 
@@ -70,6 +73,7 @@ export default function OpportunityDetail() {
         companyName: detail.company?.name ?? '',
         companyLogo: detail.company?.avatar || undefined,
         companyId: detail.company?.id ?? opp.cpId ?? undefined,
+        companyBadge: companyBadgeOf(detail.companyKind, detail.companyLocationVerified),
         authorUserId: detail.author?.userId ?? opp.userId ?? undefined,
       });
     } catch {
@@ -160,7 +164,8 @@ export default function OpportunityDetail() {
             <View style={styles.companyInfo}>
               <View style={styles.companyNameRow}>
                 <Text style={styles.companyName}>{data.companyName}</Text>
-                <VerifiedBadgeIcon size={14} />
+                {/* 写死蓝标 → 动态 V 标（金=实地核查/蓝=正常企业；采集/影子无标） */}
+                {data.companyBadge !== 'none' && <CompanyVBadge gold={data.companyBadge === 'gold'} size={14} />}
               </View>
               <Text style={styles.companySub}>企业认证 · 信息已核验</Text>
             </View>

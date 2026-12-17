@@ -14,8 +14,8 @@ import QRCode from 'react-native-qrcode-svg';
 import Toast from 'react-native-toast-message';
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { shareImage } from 'native-wechat';
-import Svg, { Path } from 'react-native-svg';
 import SafeView from '@/components/SafeView';
+import { CompanyVBadge, UserVBadge } from '@/components/badge/UserBadge';
 import LongHtmlView from '@/components/LongHtmlView';
 import { API } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText, SCREEN_WIDTH } from '@/utils/screenUtils';
@@ -23,7 +23,7 @@ import { getDetailCache } from '@/utils/detailCache';
 import { saveToGallery } from '@/components/capabilities/Gallery';
 import { isWechatAvailable } from '@/utils/wechat';
 import { MomentsIcon, SaveIcon, WechatIcon } from '../bbsDetail/sheetIcons';
-import { VERIFIED_PATH, transformDetail, type DetailData } from '../bbsDetail/detailTransform';
+import { transformDetail, type DetailData } from '../bbsDetail/detailTransform';
 import type { RootStackParamList } from '@/route/map';
 
 const CARD_W = SCREEN_WIDTH - scaleSizeW(32);
@@ -144,18 +144,23 @@ export default function BbsShareImage() {
                     transition={150}
                   />
                   <View style={styles.authorCol}>
-                    <Text style={styles.authorName} numberOfLines={1}>
-                      {detail.authorName}
-                    </Text>
+                    {/* 昵称后个人 V 标（运营号蓝/员工·实名绿；身份标识体系统一） */}
+                    <View style={styles.authorNameRow}>
+                      <Text style={styles.authorName} numberOfLines={1}>
+                        {detail.authorName}
+                      </Text>
+                      <UserVBadge user={detail.authorBadge} size={12} />
+                    </View>
                     <View style={styles.companyRow}>
                       {!!detail.authorCompany && (
                         <Text style={styles.authorCompany} numberOfLines={1}>
                           {detail.authorCompany}
                         </Text>
                       )}
-                      <Svg width={scaleSizeW(12)} height={scaleSizeW(12)} viewBox="0 0 12 12">
-                        <Path d={VERIFIED_PATH} fill="#2962D4" />
-                      </Svg>
+                      {/* 企业名后 V 标：金=实地核查/蓝=正常企业（替换写死蓝标） */}
+                      {!!detail.authorCompany && (
+                        <CompanyVBadge gold={Number(detail.authorBadge?.cpLocationVerified) === 1} size={12} />
+                      )}
                     </View>
                   </View>
                 </View>
@@ -288,12 +293,19 @@ const styles = StyleSheet.create({
   authorCol: {
     marginLeft: scaleSizeW(10),
     gap: scaleSizeH(5),
+    flexShrink: 1,
+  },
+  authorNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSizeW(3),
   },
   authorName: {
     fontSize: setSpText(12),
     fontWeight: '500',
     color: '#000000',
     lineHeight: scaleSizeH(12),
+    flexShrink: 1,
   },
   companyRow: {
     flexDirection: 'row',

@@ -8,7 +8,8 @@ import Svg, { Path } from 'react-native-svg';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import type { SignalIntentAbility } from './signalDraft';
-import { ChevronRightIcon, VerifiedBadgeIcon } from './icons';
+import { ChevronRightIcon } from './icons';
+import { CompanyVBadge } from '@/components/badge/UserBadge';
 
 const PRIMARY = '#2962D4';
 const TEXT_SUB = '#6C6C6C';
@@ -46,6 +47,8 @@ export interface IntentContentViewProps {
   companySub: string;
   companyId?: number;
   companyLogo?: string;
+  /** 企业金V：已实地核查 */
+  companyGold?: boolean;
   abilities: SignalIntentAbility[];
   feeds: IntentFeedItem[];
   contact: { name: string; title: string };
@@ -62,6 +65,7 @@ export default function IntentContentView({
   companySub,
   companyId,
   companyLogo,
+  companyGold,
   abilities,
   feeds,
   contact,
@@ -111,7 +115,8 @@ export default function IntentContentView({
         <View style={styles.companyInfo}>
           <View style={styles.companyNameRow}>
             <Text style={styles.companyName} numberOfLines={1}>{companyName}</Text>
-            <VerifiedBadgeIcon size={14} />
+            {/* 写死蓝标 → 动态 V 标（金=实地核查/蓝=基础认证） */}
+            <CompanyVBadge gold={companyGold} size={14} />
           </View>
           <Text style={styles.companySub}>{companySub}</Text>
         </View>

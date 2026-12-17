@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AppImage from '@/components/AppImage';
 import LinearGradient from 'react-native-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
@@ -22,21 +22,6 @@ interface CompanyGalleryProps {
   onHeight?: (h: number) => void;
 }
 
-/** 核验条对勾图标：棕色粗对勾（figma 企业主页2 1722:5113） */
-function CheckMarkIcon() {
-  return (
-    <Svg width={scaleSizeW(15)} height={scaleSizeW(15)} viewBox="0 0 15 15" fill="none">
-      <Path
-        d="M6.11847 12.8478C5.9024 12.8478 5.68512 12.7733 5.50836 12.6215L0.740536 8.52334C0.348446 8.18618 0.303769 7.59487 0.640683 7.20278C0.977841 6.81069 1.56915 6.76601 1.96124 7.10293L6.72906 11.2011C7.12115 11.5382 7.16583 12.1295 6.82891 12.5216C6.64386 12.7372 6.38189 12.8478 6.11847 12.8478Z"
-        fill={BROWN}
-      />
-      <Path
-        d="M6.47167 12.8478C6.2639 12.8478 6.05492 12.779 5.88133 12.6378C5.48021 12.3114 5.41942 11.7216 5.74584 11.3205L12.9221 2.49795C13.2485 2.09658 13.8384 2.03603 14.2395 2.36245C14.6406 2.68887 14.7014 3.27871 14.375 3.67983L7.19872 12.5023C7.01366 12.7296 6.74364 12.8478 6.47167 12.8478Z"
-        fill={BROWN}
-      />
-    </Svg>
-  );
-}
 
 /** 「已核验」徽标：绿色圆形对勾 + 文案（figma 企业主页2 1205:4959） */
 function VerifiedBadge() {
@@ -120,9 +105,10 @@ export default function CompanyGallery({ main, groups, groupsLoaded, onHeight }:
           end={{ x: 1, y: 0 }}
           style={styles.verifyBar}
         >
+          {/* 身份标识体系：「企核·实地核查」更名为「高级实地认证」，图标换金V */}
           <View style={styles.verifyLeft}>
-            <CheckMarkIcon />
-            <Text style={styles.verifyTitle}>企核·实地核查</Text>
+            <Image source={require('@/assets/badge/v_gold.png')} style={styles.verifyBadge} />
+            <Text style={styles.verifyTitle}>高级实地认证</Text>
           </View>
           <Text style={styles.verifyTime}>核验时间：{formatVerifyTime(verifyDate)}</Text>
         </LinearGradient>
@@ -218,6 +204,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: scaleSizeW(6),
+  },
+  verifyBadge: {
+    width: scaleSizeW(15),
+    height: scaleSizeW(15),
   },
   verifyTitle: {
     fontSize: setSpText(14),

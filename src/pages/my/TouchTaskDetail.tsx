@@ -11,7 +11,8 @@ import LongHtmlView from '@/components/LongHtmlView';
 import { API } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText, SCREEN_WIDTH } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
-import { BlueBadgeIcon, CapPuzzleIcon } from './myIcons';
+import { CapPuzzleIcon } from './myIcons';
+import { CompanyVBadge, companyBadgeOf } from '@/components/badge/UserBadge';
 import { parseAbilityContent } from '../link/signalDraft';
 
 const PRIMARY = '#2962D4';
@@ -22,7 +23,8 @@ const CARD_BG = 'rgba(255, 255, 255, 0.8)';
 interface TaskDetail {
   avatar: string;
   company: string;
-  verified: boolean;
+  /** 企业 V 标：gold=已实地核查 blue=正常企业 none=采集/影子（无标） */
+  badge: 'gold' | 'blue' | 'none';
   companyTags: string;
   analysis: string;
   /** 推荐内容形态：意向书（signal.abilityContent 到位）/ 能力卡（历史任务回退） */
@@ -38,7 +40,7 @@ interface TaskDetail {
 const EMPTY_DETAIL: TaskDetail = {
   avatar: '',
   company: '',
-  verified: true,
+  badge: 'none',
   companyTags: '',
   analysis: '',
   capType: 'card',
@@ -67,10 +69,12 @@ export default function TouchTaskDetail() {
         const signal = res.data.signal;
         const intentDraft = signal?.abilityContent ? parseAbilityContent(signal.abilityContent) : null;
         setCardId(intentDraft ? undefined : card?.id);
+        // 目标企业（后端 /sales/task/detail 补 targetCompany：名称/Logo/V标口径）
+        const target = res.data.targetCompany;
         const next: TaskDetail = {
-          avatar: '',
-          company: t.targetName || '目标客户',
-          verified: true,
+          avatar: target?.avatar || '',
+          company: target?.name || t.targetName || '目标客户',
+          badge: companyBadgeOf(target?.kind, target?.locationVerified),
           companyTags: res.data.opportunity?.region || '',
           analysis: t.matchAnalysis || t.aiJudgement || '',
           capType: intentDraft ? 'intent' : 'card',
@@ -139,7 +143,8 @@ export default function TouchTaskDetail() {
           <View style={styles.companyText}>
             <View style={styles.companyRow}>
               <Text style={styles.company} numberOfLines={1}>{detail?.company || ''}</Text>
-              {detail?.verified && <BlueBadgeIcon />}
+              {/* 写死蓝标 → 动态 V 标（金=实地核查/蓝=正常企业；采集/影子无标） */}
+              {detail?.badge !== 'none' && <CompanyVBadge gold={detail?.badge === 'gold'} />}
             </View>
             {!!detail?.companyTags && <Text style={styles.companyTags} numberOfLines={1}>{detail.companyTags}</Text>}
           </View>

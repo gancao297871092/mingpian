@@ -14,7 +14,8 @@ import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import { splitAnalysis } from './linkFormat';
 import { canOpenBasis, openBasis } from './linkNavigation';
-import { AnalysisIcon, ChevronLeftIcon, ChevronRightIcon, VerifiedBadgeIcon } from './icons';
+import { AnalysisIcon, ChevronLeftIcon, ChevronRightIcon } from './icons';
+import { CompanyVBadge, companyBadgeOf } from '@/components/badge/UserBadge';
 
 const TEXT_SUB = '#6C6C6C';
 
@@ -24,6 +25,8 @@ interface DirectionCompanyItem {
   name: string;
   sub: string;
   logo?: string;
+  /** 企业 V 标：gold=已实地核查 blue=正常企业 none=采集/影子（无标） */
+  badge?: 'gold' | 'blue' | 'none';
 }
 
 interface DirectionData {
@@ -82,6 +85,7 @@ export default function DirectionDetail() {
           name: c.companyName ?? '',
           sub: c.companyTypes || c.matchReason || '',
           logo: c.companyLogo || undefined,
+          badge: companyBadgeOf(c.companyKind, c.companyLocationVerified),
         })),
         canConfirm: direction.canConfirm !== false,
       });
@@ -229,7 +233,8 @@ export default function DirectionDetail() {
                     />
                     <View style={styles.companyNameRow}>
                       <Text style={styles.companyName} numberOfLines={1}>{item.name}</Text>
-                      <VerifiedBadgeIcon size={14} />
+                      {/* 写死蓝标 → 动态 V 标（金=实地核查/蓝=正常企业；采集/影子无标） */}
+                      {item.badge !== 'none' && <CompanyVBadge gold={item.badge === 'gold'} size={14} />}
                     </View>
                     <ChevronRightIcon size={12} />
                   </TouchableOpacity>

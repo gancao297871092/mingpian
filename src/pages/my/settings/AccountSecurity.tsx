@@ -30,7 +30,7 @@ export default function AccountSecurity() {
       phone: userInfo?.wqUser?.mobile,
       hasPassword: false,
       wechatBound: !!userInfo?.wqUser?.xcxOpenid,
-      authReal: userInfo?.wqUser?.authRealCard,
+      authReal: !!userInfo?.wqUser?.authRealCard,
       authPosition: userInfo?.wqUser?.authPosition,
       authCompany: userInfo?.wqUser?.authCompany,
     });

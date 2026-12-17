@@ -6,6 +6,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { API } from '@/api';
 import WaterfallCard, { WaterfallItem } from '@/components/WaterfallCard';
+import { badgeUserFromVo } from '@/components/badge/UserBadge';
 import GoSquareCard from '@/components/GoSquareCard';
 import ListFooter from '@/components/ListFooter';
 import { useBbsInteractionStore } from '@/store/bbsInteraction';
@@ -66,7 +67,7 @@ function transformBbsToItem(bbs: any, cardWidth: number): WaterfallItem {
     title: bbs.title || '',
     avatarUrl: bbs.userInfoVo?.avatar ||  bbs.avatar || '',
     userName: bbs.userInfoVo?.nickname || bbs.userInfoVo?.username || bbs.nickname || bbs.username  || '',
-    companyName: bbs.userInfoVo?.cpName || bbs.cpName || '',
+    badgeUser: badgeUserFromVo(bbs.userInfoVo ?? bbs),
     likeCount: bbs.countLike || 0,
     isLiked: bbs.userIsZan === 1,
     hasVideo: isVideo,

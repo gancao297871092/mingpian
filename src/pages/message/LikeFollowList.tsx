@@ -7,6 +7,7 @@ import Svg, { Path, Rect } from 'react-native-svg';
 import SafeView from '@/components/SafeView';
 import EmptyState from '@/components/EmptyState';
 import AppImage from '@/components/AppImage';
+import { UserIdentityBadges, badgeUserFromVo } from '@/components/badge/UserBadge';
 import { useMessageUnreadStore } from '@/store/message';
 import { API } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
@@ -128,9 +129,12 @@ export default function LikeFollowList() {
                 onPress={goUserHome}
                 disabled={!targetUserId}
               >
-                <Text style={styles.name} numberOfLines={1}>
-                  {name}
-                </Text>
+                <View style={styles.nameRow}>
+                  <Text style={styles.name} numberOfLines={1}>
+                    {name}
+                  </Text>
+                  <UserIdentityBadges user={badgeUserFromVo(item.userInfoVo)} />
+                </View>
               </TouchableOpacity>
               <Text style={styles.content} numberOfLines={2}>
                 {kind === KIND_COMMENT_LIKE ? (
@@ -213,9 +217,14 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     maxWidth: '100%',
   },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   name: {
     fontSize: setSpText(15),
     color: TEXT_MAIN,
+    flexShrink: 1,
   },
   content: {
     marginTop: scaleSizeH(5),

@@ -6,7 +6,7 @@ import SafeView from '@/components/SafeView';
 import { API } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
-import { BlueBadgeIcon, SignalTaskIcon } from './myIcons';
+import { SignalTaskIcon } from './myIcons';
 
 const PRIMARY = '#2962D4';
 const TEXT_SUB = '#6C6C6C';

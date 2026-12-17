@@ -15,7 +15,10 @@ export interface WqUser {
   nickname?: string;
   avatar?: string;
   des?: string;
-  authRealCard?: boolean;
+  /** 后端实为 Integer（0/1），历史类型写成 boolean；判定请用真值（!!x 或 Number(x)===1） */
+  authRealCard?: number | boolean;
+  /** 实名认证通过时间（身份标识「认证账号」弹窗用；sql/54 起后端下发，历史数据为空） */
+  authRealTime?: string;
   /** 后端实为 Integer（0/1），历史类型写成 boolean；判定请用真值（!!x），不要用 === true */
   authCompany?: number | boolean;
   authPosition?: boolean;
@@ -85,8 +88,12 @@ export interface UserInfo {
   totalFavoriteCount?: number;
   cpId?: number;
   cpName?: string;
-  /** 所属企业 Logo（待后端在用户聚合信息中补充） */
+  /** 所属企业 Logo */
   cpAvatar?: string;
+  /** 所属企业已通过实地核查=1（金V判定） */
+  cpLocationVerified?: number;
+  /** 员工加入企业时间（wq_company_user.create_time，「认证账号」弹窗员工变体用） */
+  cpJoinTime?: string;
   /** 企业认证状态（1已认证；后端 UserInfoVo 已补，Redis 缓存最长 12h 生效） */
   cpCheckStatus?: number;
   /** 是否企业管理员（1是 0否） */

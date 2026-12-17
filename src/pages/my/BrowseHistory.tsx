@@ -9,6 +9,7 @@ import SafeView from '@/components/SafeView';
 import EmptyState from '@/components/EmptyState';
 import ListFooter from '@/components/ListFooter';
 import WaterfallCard, { type WaterfallItem } from '@/components/WaterfallCard';
+import { badgeUserFromVo } from '@/components/badge/UserBadge';
 import { API } from '@/api';
 import { setDetailCache } from '@/utils/detailCache';
 import { useBbsInteractionStore } from '@/store/bbsInteraction';
@@ -39,7 +40,7 @@ function toWaterfallItem(item: HistoryItem, likeMap: LikeMap): WaterfallItem {
       title: post.title,
       avatarUrl: info.avatar || item.authorAvatar || '',
       userName: info.nickname || info.username || item.authorName || '',
-      companyName: info.cpName || '',
+      badgeUser: badgeUserFromVo(info),
       likeCount: like?.likeCount ?? post.likeCount,
       isLiked: like?.isLiked ?? item.bbs.userIsZan === 1,
       hasVideo: item.bbs.mediaLinkList?.[0]?.media?.fileType === 'video',
@@ -53,7 +54,6 @@ function toWaterfallItem(item: HistoryItem, likeMap: LikeMap): WaterfallItem {
     title: item.targetTitle || '',
     avatarUrl: item.authorAvatar || '',
     userName: item.authorName || '',
-    companyName: '',
     likeCount: like?.likeCount ?? item.countLike ?? 0,
     isLiked: like?.isLiked ?? false,
     hasVideo: false,

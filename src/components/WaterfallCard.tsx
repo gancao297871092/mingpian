@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import AppImage from '@/components/AppImage';
+import { UserIdentityBadges, type BadgeUser } from '@/components/badge/UserBadge';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { formatLikeCount } from '@/utils/format';
 import Svg, { Path } from 'react-native-svg';
@@ -18,7 +19,10 @@ export interface WaterfallItem {
   title: string;
   avatarUrl: string;
   userName: string;
-  companyName: string;
+  /** @deprecated 全站身份标识改造：卡片不再展示企业名文字，保留仅为兼容旧赋值 */
+  companyName?: string;
+  /** 昵称后身份标识（V标+企业Logo），badgeUserFromVo(userInfoVo) 生成 */
+  badgeUser?: BadgeUser;
   likeCount: number;
   isLiked: boolean;
   hasVideo?: boolean;
@@ -102,12 +106,13 @@ export default function WaterfallCard({
             recyclingKey={item.avatarUrl}
           />
           <View style={styles.metaText}>
-            <Text style={styles.userName} numberOfLines={1}>
-              {item.userName}
-            </Text>
-            <Text style={styles.companyName} numberOfLines={1}>
-              {item.companyName}
-            </Text>
+            <View style={styles.nameRow}>
+              {/* 空间不足优先级：点赞数 > Logo > V > 昵称（昵称收缩省略） */}
+              <Text style={styles.userName} numberOfLines={1}>
+                {item.userName}
+              </Text>
+              <UserIdentityBadges user={item.badgeUser} />
+            </View>
           </View>
           <TouchableOpacity activeOpacity={0.7} style={styles.likeBtn} onPress={() => onToggleLike(item.id)}>
             <Image
@@ -189,13 +194,12 @@ const styles = StyleSheet.create({
     // 行高不能等于字号：1.0× 行高会裁切 g/y/p 等拉丁字母降部（"Ying" 的 g 底部缺一块）；
     // 17（≈1.4×）与 my/tabs/common.tsx 对齐设计稿的 authorName 一致
     lineHeight: scaleSizeH(17),
+    // 空间不足时昵称收缩省略，优先保住 点赞数 > Logo > V标
+    flexShrink: 1,
   },
-  companyName: {
-    fontSize: setSpText(10),
-    fontWeight: '400',
-    color: '#6c6c6c',
-    lineHeight: scaleSizeH(12),
-    marginTop: scaleSizeH(5),
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   likeBtn: {
     flexDirection: 'row',

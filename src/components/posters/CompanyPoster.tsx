@@ -4,7 +4,7 @@ import AppImage from '@/components/AppImage';
 import LinearGradient from 'react-native-linear-gradient';
 
 import { scaleSizeW, setSpText } from '@/utils/screenUtils';
-import { CardVerifiedIcon } from '@/components/cards/cardIcons';
+import CardCompanyV from '@/components/cards/CardCompanyV';
 import type { CompanyCardData } from '@/components/cards/CompanyCard';
 
 interface CompanyPosterProps {
@@ -35,7 +35,7 @@ export default function CompanyPoster({ data, width }: CompanyPosterProps) {
           <Text style={styles.name} numberOfLines={2}>
             {data.cpName || '企业名称'}
           </Text>
-          <CardVerifiedIcon size={13} />
+          <CardCompanyV data={data} size={13} />
         </View>
       </View>
       <View style={styles.qrBox}>

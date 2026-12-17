@@ -18,7 +18,7 @@ import { useUserStore } from '@/store/user';
 import { setFollow } from '@/store/follow';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
-import { BlueBadgeIcon } from '../myIcons';
+import { UserIdentityBadges, badgeUserFromVo, type BadgeUser } from '@/components/badge/UserBadge';
 
 const PRIMARY = '#2962D4';
 const TEXT_SUB = '#6C6C6C';
@@ -49,9 +49,12 @@ interface FollowUser {
   id: string;
   avatar: string;
   name: string;
-  company: string;
-  /** 企业/实名认证徽章 */
-  verified: boolean;
+  /** @deprecated 全站身份标识改造：不再展示企业名文字 */
+  company?: string;
+  /** @deprecated 写死蓝标由 UserIdentityBadges 取代 */
+  verified?: boolean;
+  /** 昵称后身份标识（V标+企业Logo） */
+  badgeUser?: BadgeUser;
   isFollow: boolean;
   isMutual: boolean;
 }
@@ -72,16 +75,10 @@ const mapUser = (u: any): FollowUser => ({
   id: String(u.id ?? u.userId ?? ''),
   avatar: u.avatar ?? '',
   name: u.username ?? u.nickname ?? '',
-  company: u.cpName ?? u.companyName ?? '',
-  verified: !!(u.authCompany || u.authRealCard || u.isAuth),
   isFollow: Number(u.currentUserIsFollow ?? u.isFollow ?? 0) === 1,
   isMutual: Number(u.isMutual ?? 0) === 1,
+  badgeUser: badgeUserFromVo(u),
 });
-
-/** 昵称旁蓝色认证徽章（figma 互关/关注/粉丝列表 Vector） */
-function VerifiedBadge() {
-  return <BlueBadgeIcon size={13} />;
-}
 
 function RowSeparator() {
   return <View style={styles.separator} />;
@@ -259,11 +256,11 @@ export default function Follows() {
           <View style={[styles.avatar, styles.avatarPlaceholder]} />
         )}
         <View style={styles.rowText}>
+          {/* 去企业名文字行与写死蓝标：昵称后挂 身份V标+企业Logo */}
           <View style={styles.nameRow}>
             <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
-            {item.verified && <VerifiedBadge />}
+            <UserIdentityBadges user={item.badgeUser} />
           </View>
-          {!!item.company && <Text style={styles.company} numberOfLines={1}>{item.company}</Text>}
         </View>
         <FollowButton item={item} tab={tab} other={isOther} onToggle={onToggleFollow} />
       </TouchableOpacity>

@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import AppImage from '@/components/AppImage';
-import LinearGradient from 'react-native-linear-gradient';
+
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -26,6 +26,7 @@ import EmptyState from '@/components/EmptyState';
 import ListFooter from '@/components/ListFooter';
 import PermissionButton from '@/components/PermissionButton';
 import WaterfallCard, { type WaterfallItem } from '@/components/WaterfallCard';
+import { CompanyVBadge, UserIdentityBadges, badgeUserFromVo, type BadgeUser } from '@/components/badge/UserBadge';
 import { NavBackButton } from '@/components/NavHeader';
 import { API } from '@/api';
 import { isLongFormBbs } from '@/utils/bbsContent';
@@ -37,7 +38,7 @@ import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { storageUtils } from '@/utils/storage';
 import { goUserHome } from '@/route/navigationRef';
 import type { RootStackParamList } from '@/route/map';
-import { LocationAuthIcon, SearchBadgeIcon, SearchEyeIcon, SearchLocationIcon } from './searchIcons';
+import { SearchEyeIcon, SearchLocationIcon } from './searchIcons';
 import RegionFilterPanel from './RegionFilterPanel';
 import TreeFilterPanel, { useFilterTrees, type TreeFilterResult } from './TreeFilterPanel';
 
@@ -96,6 +97,8 @@ interface UserItem {
   official: boolean;
   fansCount: number;
   isFollow: boolean;
+  /** 昵称后身份标识（V标+企业Logo） */
+  badgeUser?: BadgeUser;
 }
 
 function ChevronDown({ up, color = '#6C6C6C' }: { up?: boolean; color?: string }) {
@@ -158,24 +161,6 @@ function LocationIcon() {
   return <SearchLocationIcon size={14} />;
 }
 
-/** 企核·实地核查（authTypeList 含 LOCATION，渐变金底，对齐设计稿）；渐变做绝对填充背景，布局走普通 View（LinearGradient 直接布局子元素会少算宽度，末字被裁） */
-function LocationAuthChip() {
-  return (
-    <View style={styles.locationChip}>
-      <LinearGradient
-        colors={['#FEF4E9', '#FFE4C1']}
-        start={{ x: 0, y: 0.5 }}
-        end={{ x: 1, y: 0.5 }}
-        style={styles.locationChipBg}
-      />
-      <LocationAuthIcon size={10} />
-      <Text style={styles.locationChipText} numberOfLines={1}>
-        企核·实地核查
-      </Text>
-    </View>
-  );
-}
-
 function ossVideoSnapshot(videoUrl: string): string {
   if (!videoUrl) return '';
   return `${videoUrl}?x-oss-process=video/snapshot,t_0,f_jpg,w_388,h_640,m_fast`;
@@ -228,6 +213,7 @@ function mapUser(u: any): UserItem {
     official: Number(u.userType) === 1,
     fansCount: Number(u.fansCount ?? 0),
     isFollow: Number(u.currentUserIsFollow ?? u.isFollow ?? 0) === 1,
+    badgeUser: badgeUserFromVo(u),
   };
 }
 
@@ -250,7 +236,7 @@ function mapBbs(bbs: any): WaterfallItem {
     title: bbs.title || (bbs.content || '').replace(/<[^>]*>/g, '').slice(0, 50),
     avatarUrl: bbs.avatar || bbs.userInfoVo?.avatar || '',
     userName: bbs.nickname || bbs.username || bbs.userInfoVo?.nickname || bbs.userInfoVo?.username || '',
-    companyName: bbs.cpName || bbs.userInfoVo?.cpName || '',
+    badgeUser: badgeUserFromVo(bbs.userInfoVo ?? bbs),
     likeCount: bbs.countLike || 0,
     isLiked: Number(bbs.userIsZan) === 1,
     hasVideo: isVideo,
@@ -666,15 +652,15 @@ export default function SearchPage() {
       <View style={styles.cpBody}>
         <View style={styles.cpNameRow}>
           <Text style={styles.cpName} numberOfLines={1}>{item.name}</Text>
-          {item.verified && <SearchBadgeIcon size={14} />}
+          {/* 企业名后 V 标：实地核查金V > 基础认证蓝V；未认证企业无标（取代原写死蓝标与「企核·实地核查」标签） */}
+          {item.hasLocationAuth ? <CompanyVBadge gold /> : item.verified ? <CompanyVBadge /> : null}
           <View style={styles.cpBrowseRow}>
             <EyeIcon />
             <Text style={styles.cpBrowseText}>{item.browse}</Text>
           </View>
         </View>
-        {(item.hasLocationAuth || item.honors.length > 0 || item.tags.length > 0) && (
+        {(item.honors.length > 0 || item.tags.length > 0) && (
           <View style={styles.cpChipsRow}>
-            {item.hasLocationAuth && <LocationAuthChip />}
             {item.honors.map(h => (
               <View key={`h-${h}`} style={styles.cpChip}>
                 <Text style={styles.cpChipText} numberOfLines={1}>{h}</Text>
@@ -711,10 +697,13 @@ export default function SearchPage() {
         <View style={[styles.userAvatar, styles.logoPlaceholder]} />
       )}
       <View style={styles.userBody}>
-        <Text style={styles.userName} numberOfLines={1}>
-          {item.name}
-          {item.official ? '（官方账号）' : ''}
-        </Text>
+        {/* 身份标识：「（官方账号）」文字后缀由 蓝V+Logo 取代 */}
+        <View style={styles.userNameRow}>
+          <Text style={styles.userName} numberOfLines={1}>
+            {item.name}
+          </Text>
+          <UserIdentityBadges user={item.badgeUser} />
+        </View>
         <Text style={styles.userMeta}>粉丝 {item.fansCount}</Text>
         {!!item.lcNo && <Text style={styles.userMeta} numberOfLines={1}>联诚号：{item.lcNo}</Text>}
       </View>
@@ -1192,28 +1181,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: scaleSizeW(5),
     paddingVertical: scaleSizeH(2),
   },
-  locationChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scaleSizeW(3),
-    borderRadius: scaleSizeW(5),
-    overflow: 'hidden',
-    paddingHorizontal: scaleSizeW(5),
-    paddingVertical: scaleSizeH(2),
-  },
-  locationChipBg: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderRadius: scaleSizeW(5),
-  },
-  locationChipText: {
-    fontSize: setSpText(10),
-    lineHeight: setSpText(14),
-    color: '#4C3416',
-  },
   cpChipText: {
     fontSize: setSpText(10),
     lineHeight: setSpText(14),
@@ -1333,9 +1300,14 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: scaleSizeH(5),
   },
+  userNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   userName: {
     fontSize: setSpText(15),
     color: '#000000',
+    flexShrink: 1,
   },
   userMeta: {
     fontSize: setSpText(13),

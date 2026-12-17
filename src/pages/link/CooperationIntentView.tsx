@@ -27,6 +27,8 @@ interface IntentViewData {
   companySub: string;
   companyId?: number;
   companyLogo?: string;
+  /** 企业金V：已实地核查 */
+  companyGold?: boolean;
   abilities: SignalIntentAbility[];
   feeds: IntentFeedItem[];
   contact: { name: string; title: string };
@@ -153,6 +155,7 @@ export default function CooperationIntentView() {
           companySub: companySubText(detail.senderCompany),
           companyId: detail.senderCompany?.id,
           companyLogo: detail.senderCompany?.avatar || undefined,
+          companyGold: Number(detail.senderCompanyLocationVerified) === 1,
           abilities,
           feeds,
           contact,
@@ -199,6 +202,7 @@ export default function CooperationIntentView() {
           companySub: companySubText(res.data.company),
           companyId: res.data.company?.id,
           companyLogo: res.data.company?.avatar || undefined,
+          companyGold: Number(res.data.companyLocationVerified) === 1,
           abilities: await resolveAbilities(draft.cardId, draft.abilities ?? []),
           feeds,
           contact: { name: draft.contactName || '', title: draft.contactTitle || '' },
@@ -348,6 +352,7 @@ export default function CooperationIntentView() {
           companySub={data.companySub}
           companyId={data.companyId}
           companyLogo={data.companyLogo}
+          companyGold={data.companyGold}
           abilities={data.abilities}
           feeds={data.feeds}
           contact={data.contact}

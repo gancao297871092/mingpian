@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { AppAlert } from '@/components/AppAlert';
 import AppImage from '@/components/AppImage';
+import { UserIdentityBadges, badgeUserFromVo } from '@/components/badge/UserBadge';
 import { Carousel } from 'react-native-reanimated-carousel';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -57,7 +58,6 @@ import PermissionSheet, {
   type VisibilityKey,
 } from './PermissionSheet';
 import {
-  VERIFIED_PATH,
   declarationLabel,
   formatPushTime,
   transformDetail,
@@ -116,7 +116,10 @@ interface ReplyData {
   userId: number;
   avatar: string;
   userName: string;
+  /** 昵称后身份标识（V标+企业Logo） */
+  badgeUser?: import('@/components/badge/UserBadge').BadgeUser;
   isAuthor?: boolean;
+  /** 二级回复被回复人：纯昵称，不加任何标识 */
   replyTo?: string;
   replyToUserId: number;
   isLike: boolean;
@@ -149,7 +152,9 @@ function transformReply(c: any): ReplyData {
     id: String(c.id),
     userId: c.userId,
     avatar: info.avatar || '',
-    userName: [info.nickname || info.username, info.cpName].filter(Boolean).join('·'),
+    // 去「昵称·企业名」拼接：企业名由昵称后的身份V标+Logo表达
+    userName: info.nickname || info.username || '',
+    badgeUser: badgeUserFromVo(info),
     isAuthor: !!c.isAuthor,
     replyTo: c.replyToNickname || '',
     replyToUserId: c.replyToUserId || 0,
@@ -300,13 +305,6 @@ const VideoCoverPlayer = React.memo(function VideoCoverPlayerInner({
   );
 });
 
-function VerifiedBadge() {
-  return (
-    <Svg width={scaleSizeW(12)} height={scaleSizeW(12)} viewBox="0 0 12 12">
-      <Path d={VERIFIED_PATH} fill={BLUE} />
-    </Svg>
-  );
-}
 
 interface TapViewProps extends ViewProps {
   onPress?: () => void;
@@ -393,6 +391,7 @@ function ReplyRow({
         <View style={styles.replyBody}>
           <View style={styles.replyNameRow}>
             <Text style={styles.commentName} numberOfLines={1}>{reply.userName}</Text>
+            <UserIdentityBadges user={reply.badgeUser} />
             {reply.isAuthor && (
               <View style={styles.authorBadge}>
                 <Text style={styles.authorBadgeText}>作者</Text>
@@ -476,6 +475,7 @@ function CommentItem({
       <View style={styles.commentBody}>
         <View style={styles.replyNameRow}>
           <Text style={styles.commentName} numberOfLines={1}>{item.userName}</Text>
+          <UserIdentityBadges user={item.badgeUser} />
           {item.isAuthor && (
             <View style={styles.authorBadge}>
               <Text style={styles.authorBadgeText}>作者</Text>
@@ -1704,21 +1704,11 @@ export default function BbsDetail() {
             >
               <AppImage source={detail.authorAvatar ? { uri: detail.authorAvatar } : DEFAULT_AVATAR} style={styles.headerAvatar} contentFit="cover" transition={150} />
               <View style={styles.headerAuthorText}>
-                <Text style={styles.headerName} numberOfLines={1}>{detail.authorName}</Text>
-                {detail.authorCompany && (
-                  <TouchableOpacity
-                    activeOpacity={0.7}
-                    disabled={!detail.authorCpId}
-                    onPress={() =>
-                      navigation.navigate('companyPage', { id: detail.authorCpId, userId: detail.authorId })
-                    }
-                  >
-                    <View style={styles.headerCompanyRow}>
-                      <Text style={styles.headerCompany} numberOfLines={1}>{detail.authorCompany}</Text>
-                      <VerifiedBadge />
-                    </View>
-                  </TouchableOpacity>
-                )}
+                {/* 去企业名文字行：昵称后挂 身份V标+企业Logo */}
+                <View style={styles.headerNameRow}>
+                  <Text style={styles.headerName} numberOfLines={1}>{detail.authorName}</Text>
+                  <UserIdentityBadges user={detail.authorBadge} />
+                </View>
               </View>
             </TouchableOpacity>
           ) : null
@@ -2029,22 +2019,14 @@ const styles = StyleSheet.create({
     marginLeft: scaleSizeW(10),
     flexShrink: 1,
   },
+  headerNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   headerName: {
     fontSize: setSpText(12),
     fontWeight: '400',
     color: '#333333',
-    lineHeight: scaleSizeH(12),
-  },
-  headerCompanyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: scaleSizeH(5),
-    gap: scaleSizeW(2),
-  },
-  headerCompany: {
-    fontSize: setSpText(10),
-    fontWeight: '400',
-    color: '#6C6C6C',
     lineHeight: scaleSizeH(12),
     flexShrink: 1,
   },

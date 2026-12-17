@@ -31,6 +31,8 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
+import { CompanyVBadge } from '@/components/badge/UserBadge';
+import { CertCompanySheet } from '@/components/badge/CertSheets';
 import SafeView from '@/components/SafeView';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
@@ -41,7 +43,6 @@ import {
   AlbumItem,
   BackCircle,
   ContactPill,
-  GoldBadge,
   mediaUrl,
   ModuleHtml,
   NavPill,
@@ -58,7 +59,7 @@ import {
 
 import WebsiteShare from './WebsiteShare';
 
-const VERIFIED_BADGE = require('@/assets/company-website/verified-badge.png');
+
 
 /** 企业简介收起时展示 5 行（与富文本基础行高 setSpText(24) 对齐） */
 const INTRO_MAX_LINES = 5;
@@ -197,6 +198,9 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
   }, [data]);
 
   const auths: string[] = (data?.authTypeList || []).map((o: any) => o.authTypeCode);
+  /** 金V判定：已通过实地核查（authTypeList 含 LOCATION）；「认证企业」弹窗 */
+  const locationVerified = auths.includes('LOCATION');
+  const certSheetRef = useRef<BottomSheetModal>(null);
   const contacts = data?.contactList || [];
   const introHtml = data?.des || (data?.desTxt ? `<p>${data.desTxt}</p>` : '');
   const medias: any[] = useMemo(() => data?.mediaLinkList || [], [data]);
@@ -599,28 +603,23 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
                 ) : (
                   <View style={[styles.logo, styles.logoEmpty]} />
                 )}
-                {/* 认证徽章：贴在头像 62x62 右下角（figma 10 官网：18x18 蓝底徽章）；点击提示认证来源 */}
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  hitSlop={6}
-                  style={styles.logoBadgeImg}
-                  onPress={() => Toast.show({ type: 'info', text1: '由阿里云企业四要素认证' })}
-                >
-                  <AppImage
-                    source={VERIFIED_BADGE}
-                    style={StyleSheet.absoluteFill}
-                    contentFit="contain"
-                    pointerEvents="none"
-                  />
-                </TouchableOpacity>
               </View>
               <View style={styles.nameCol}>
+                {/* 企业名后 V 标（金=实地核查/蓝=基础认证），点击弹「认证企业」（金=高级实地认证/蓝=基础认证）；头像右下角写死蓝徽章已并入 V 标 */}
                 {data ? (
-                  <Text style={styles.name}>{data.name || ''}</Text>
+                  <TouchableOpacity
+                    style={styles.nameRow}
+                    activeOpacity={0.7}
+                    onPress={() => certSheetRef.current?.present()}
+                    accessibilityRole="button"
+                    accessibilityLabel="查看企业认证信息"
+                  >
+                    <Text style={styles.name}>{data.name || ''}</Text>
+                    <CompanyVBadge gold={locationVerified} size={16} />
+                  </TouchableOpacity>
                 ) : (
                   <View style={styles.skeletonName} />
                 )}
-                {auths.includes('LOCATION') && <GoldBadge />}
               </View>
             </View>
 
@@ -699,6 +698,12 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
           </View>
         )}
       </Modal>
+      {/* 「认证企业」弹窗：金V=高级实地认证（时间=实地认证通过时间）/ 蓝V=基础认证（时间=企业认证通过 checkTime）；空则该行隐藏 */}
+      <CertCompanySheet
+        ref={certSheetRef}
+        gold={locationVerified}
+        since={locationVerified ? data?.locationAuthTime : data?.checkTime}
+      />
     </SafeView>
   );
 }
@@ -749,10 +754,16 @@ const styles = StyleSheet.create({
     marginLeft: scaleSizeW(20),
     gap: scaleSizeH(10),
   },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSizeW(4),
+  },
   name: {
     fontSize: setSpText(20),
     fontWeight: '500',
     color: '#000000',
+    flexShrink: 1,
   },
   addrCard: {
     marginTop: scaleSizeH(20),

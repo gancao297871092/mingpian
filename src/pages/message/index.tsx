@@ -15,6 +15,7 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 import AppImage from '@/components/AppImage';
+import { UserIdentityBadges } from '@/components/badge/UserBadge';
 import Svg, { Path } from 'react-native-svg';
 import { useIsFocused, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -287,9 +288,21 @@ export default function MessagePage() {
         >
           <MsgAvatar uri={item.sendUserAvatar} name={name} />
           <View style={styles.rowBody}>
-            <Text style={styles.rowTitle} numberOfLines={1}>
-              {name}
-            </Text>
+            {/* 昵称后身份标识（V标+企业Logo，后端会话接口 sendXxx 字段） */}
+            <View style={styles.rowTitleRow}>
+              <Text style={styles.rowTitle} numberOfLines={1}>
+                {name}
+              </Text>
+              <UserIdentityBadges
+                user={{
+                  userType: item.sendUserType ?? null,
+                  authRealCard: item.sendAuthRealCard ?? null,
+                  cpId: item.sendCpId ?? null,
+                  cpAvatar: item.sendCpAvatar ?? null,
+                  cpLocationVerified: item.sendCpLocationVerified ?? null,
+                }}
+              />
+            </View>
             <Text style={styles.rowDesc} numberOfLines={1}>
               {peerRead ? `已读 · ${lastContent}` : lastContent}
             </Text>
@@ -682,9 +695,14 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: scaleSizeH(5),
   },
+  rowTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   rowTitle: {
     fontSize: setSpText(14),
     color: TEXT_MAIN,
+    flexShrink: 1,
   },
   rowDesc: {
     fontSize: setSpText(14),

@@ -3,6 +3,7 @@ import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View }
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import SafeView from '@/components/SafeView';
+import { UserIdentityBadges, badgeUserFromVo } from '@/components/badge/UserBadge';
 import EmptyState from '@/components/EmptyState';
 import { useMessageUnreadStore } from '@/store/message';
 import { API } from '@/api';
@@ -99,9 +100,12 @@ export default function FollowList() {
           >
             <MsgAvatar uri={item.userInfoVo?.avatar} name={name} showDot={item.isRead === 0} />
             <View style={styles.itemBody}>
-              <Text style={styles.name} numberOfLines={1}>
-                {name}
-              </Text>
+              <View style={styles.nameRow}>
+                <Text style={styles.name} numberOfLines={1}>
+                  {name}
+                </Text>
+                <UserIdentityBadges user={badgeUserFromVo(item.userInfoVo)} />
+              </View>
               <Text style={styles.content} numberOfLines={2}>
                 关注了你
               </Text>
@@ -173,9 +177,14 @@ const styles = StyleSheet.create({
   itemBody: {
     flex: 1,
   },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   name: {
     fontSize: setSpText(15),
     color: TEXT_MAIN,
+    flexShrink: 1,
   },
   content: {
     marginTop: scaleSizeH(5),

@@ -28,6 +28,9 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
 import ShareSheet, { type ShareSheetHandle } from '@/components/ShareSheet';
+import { type BottomSheetModal } from '@gorhom/bottom-sheet';
+import { UserIdentityBadges, identityOf, type BadgeUser } from '@/components/badge/UserBadge';
+import { CertAccountSheet } from '@/components/badge/CertSheets';
 import { API } from '@/api';
 import { openSwitchAccount } from '@/components/SwitchAccountSheet';
 import { UnreadBadge } from '@/pages/message/common';
@@ -89,11 +92,19 @@ export default function My() {
   const cpName = userInfo?.cpName || wqUser?.cpName;
   const cpId = userInfo?.cpId ?? wqUser?.cpId;
   const myId = wqUser?.id ?? 0;
-  /** 运营号身份下昵称统一拼「@企业名」后缀（PRD V3.0 展示规则） */
-  const displayName = (() => {
-    const base = wqUser?.username || wqUser?.nickname || '未登录';
-    return isOperator && cpName ? `${base}@${cpName}` : base;
-  })();
+  /** 昵称：身份标识体系后不再拼「@企业名」后缀（身份由 蓝V+企业Logo 表达，企业名收进「认证账号」弹窗） */
+  const displayName = wqUser?.username || wqUser?.nickname || '未登录';
+  /** 昵称后身份标识（V标+企业Logo） */
+  const badgeUser: BadgeUser = {
+    userType: wqUser?.userType ?? null,
+    authRealCard: wqUser?.authRealCard ? 1 : null,
+    cpId: cpId ?? null,
+    cpAvatar: userInfo?.cpAvatar ?? null,
+    cpLocationVerified: userInfo?.cpLocationVerified ?? null,
+  };
+  /** 「认证账号」弹窗 */
+  const certSheetRef = useRef<BottomSheetModal>(null);
+  const openCertSheet = () => certSheetRef.current?.present();
   /** 切号入口可见：运营号身份（切回个人号）或个人号有可切换运营号 */
   const canSwitchAccount = !!token && (isOperator || switchList.length > 0);
   /** 切号入口角标：账号组其余账号未读合计（/message/badge otherUnreadCount） */
@@ -452,8 +463,8 @@ export default function My() {
               <ProfileIdentity
                 user={wqUser}
                 displayName={displayName}
-                companyName={cpName}
-                onCompanyPress={cpId ? () => navigation.navigate('companyPage', { id: cpId, userId: myId }) : undefined}
+                badgeUser={badgeUser}
+                onNamePress={openCertSheet}
               />
               <View style={styles.statsRow}>
                 {stats.map(s => (
@@ -521,6 +532,7 @@ export default function My() {
                   <Text style={styles.stickyName} numberOfLines={1}>
                     {displayName === '未登录' ? '' : displayName}
                   </Text>
+                  {displayName !== '未登录' && <UserIdentityBadges user={badgeUser} />}
                   <View style={styles.stickyIcons}>
                     {canSwitchAccount && (
                       <TouchableOpacity activeOpacity={0.7} hitSlop={8} onPress={openSwitchAccount} accessibilityRole="button" accessibilityLabel="切换账号">
@@ -631,6 +643,23 @@ export default function My() {
         title={`${shareName}的主页`}
         description={cpName || wqUser?.des || '来万企佳联查看 Ta 的动态'}
         coverUrl={wqUser?.avatar}
+      />
+      {/* 「认证账号」弹窗：员工时间行用入企时间，运营号/实名用实名通过时间；空则该行隐藏 */}
+      <CertAccountSheet
+        ref={certSheetRef}
+        variant={identityOf(badgeUser) === 'none' ? 'realname' : (identityOf(badgeUser) as 'operator' | 'staff' | 'realname')}
+        cpName={cpName}
+        position={userInfo?.position || ''}
+        since={identityOf(badgeUser) === 'staff' ? userInfo?.cpJoinTime : wqUser?.authRealTime}
+        isSelf
+        onPressCompany={cpId ? () => {
+          certSheetRef.current?.dismiss();
+          navigation.navigate('companyPage', { id: cpId, userId: myId });
+        } : undefined}
+        onPressCertCenter={() => {
+          certSheetRef.current?.dismiss();
+          navigation.navigate('certificationCenter');
+        }}
       />
     </SafeView>
   );

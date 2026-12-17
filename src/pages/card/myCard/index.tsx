@@ -17,6 +17,7 @@ import PersonalCard from '@/components/cards/PersonalCard';
 import CompanyCard from '@/components/cards/CompanyCard';
 import CardShareSheet from '@/components/cards/CardShareSheet';
 import { normalizeCardStyle, type CardData } from '@/components/cards/types';
+import { useUserStore } from '@/store/user';
 import { API } from '@/api';
 import { scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
@@ -73,14 +74,17 @@ export default function MyCard() {
       const res = await API.card.list();
       if (res.code === '200') {
         const rawList: any[] = res.data?.cardsList || [];
+        // 身份标识：缓存表无 V 标字段，本企业名片/个人卡统一用 user store 的 cpLocationVerified 补充（本企业必为正常企业 kind=0）
+        const { cpLocationVerified } = useUserStore.getState().userInfo ?? {};
+        const badgeFields = { cpKind: 0, cpLocationVerified: Number(cpLocationVerified) === 1 ? 1 : 0 };
         // card/list 含企业名片（isCp=1）：个人名片页只展示个人名片，企业名片单独取 isCp=1 项（对齐小程序字段）
         const list: CardData[] = rawList
           .filter((c: any) => !c.isCp)
-          .map((c: any) => ({ ...c, id: c.cardId ?? c.id }));
+          .map((c: any) => ({ ...c, id: c.cardId ?? c.id, ...badgeFields }));
         setCards(list);
         setSelectedId(prev => (list.some(c => c.id === prev) ? prev : (list[0]?.id ?? null)));
         const cp = rawList.find((c: any) => c.isCp);
-        setCompanyCard(cp ? { ...cp, id: cp.cardId ?? cp.id } : null);
+        setCompanyCard(cp ? { ...cp, id: cp.cardId ?? cp.id, ...badgeFields } : null);
       }
     } catch {
       // ignore

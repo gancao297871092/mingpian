@@ -17,7 +17,6 @@ import { NoteDotIcon } from './icons';
 import IntentContentView from './IntentContentView';
 
 const PRIMARY = '#2962D4';
-const GREEN = '#36BE69';
 const ORANGE = '#F2722C';
 const TEXT_SUB = '#6C6C6C';
 
@@ -68,7 +67,7 @@ function ReachContent({
 
       {/* <View style={styles.card}>
         <View style={styles.cardTitleRow}>
-          <SectionDot color={GREEN} />
+          <SectionDot color={'#36BE69'} />
           <Text style={styles.cardTitle}>平台如何触达</Text>
         </View>
         <View style={styles.reachItem}>
@@ -110,6 +109,7 @@ function CustomerContent({
   companyLogo,
   companyId,
   companyCity,
+  companyGold,
   intent,
 }: {
   note: string;
@@ -117,6 +117,8 @@ function CustomerContent({
   companyLogo?: string;
   companyId?: number;
   companyCity: string;
+  /** 本企业金V：已实地核查 */
+  companyGold?: boolean;
   intent?: SignalIntentDraft;
 }) {
   return (
@@ -126,6 +128,7 @@ function CustomerContent({
       companySub={companyCity || '企业认证 · 信息已核验'}
       companyId={companyId}
       companyLogo={companyLogo}
+      companyGold={companyGold}
       abilities={intent?.abilities ?? []}
       feeds={(intent?.feedTitles ?? []).map((title, i) => ({
         id: String(intent?.relBbs?.[i] ?? i),
@@ -153,6 +156,8 @@ export default function CooperationSignalPreview() {
   /** 发送企业卡：企业主页跳转 id / 城市副标题（与详情页 companySub 位置一致；行业暂无数据字段，先展示城市） */
   const companyId = useUserStore(s => s.userInfo?.cpId ?? s.userInfo?.wqUser?.cpId);
   const companyCity = useUserStore(s => s.userInfo?.wqUser?.city ?? '');
+  /** 本企业金V：已实地核查（user store 的 cpLocationVerified） */
+  const myCompanyGold = useUserStore(s => Number(s.userInfo?.cpLocationVerified) === 1);
   const [tab, setTab] = useState<PreviewTab>('customer');
   const [summaryOverride, setSummaryOverride] = useState<SummaryRow[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -262,6 +267,7 @@ export default function CooperationSignalPreview() {
             companyLogo={companyLogo || undefined}
             companyId={companyId}
             companyCity={companyCity}
+            companyGold={myCompanyGold}
             intent={intent}
           />
         )}

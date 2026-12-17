@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View 
 import { AppAlert } from '@/components/AppAlert';
 import { FlashList } from '@shopify/flash-list';
 import AppImage from '@/components/AppImage';
+import { UserIdentityBadges, badgeUserFromVo, type BadgeUser } from '@/components/badge/UserBadge';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Svg, { Path } from 'react-native-svg';
@@ -36,6 +37,8 @@ interface CardDisplay {
   title: string;
   avatar: string;
   name: string;
+  /** 昵称后身份标识（V标+企业Logo） */
+  badgeUser?: BadgeUser;
   likeCount: number | null;
   isVideo: boolean;
 }
@@ -51,6 +54,7 @@ function displayOf(item: HistoryItem): CardDisplay {
       title: post.title,
       avatar: info.avatar || item.authorAvatar || '',
       name: info.nickname || info.username || item.authorName || '',
+      badgeUser: badgeUserFromVo(info),
       likeCount: post.likeCount,
       isVideo: item.bbs.mediaLinkList?.[0]?.media?.fileType === 'video',
     };
@@ -223,7 +227,10 @@ export default function BrowseHistorySearch() {
                 <View style={[styles.footAvatar, styles.footAvatarPlaceholder]} />
               )}
               <View style={styles.footText}>
-                <Text style={styles.footName} numberOfLines={1}>{d.name}</Text>
+                <View style={styles.footNameRow}>
+                  <Text style={styles.footName} numberOfLines={1}>{d.name}</Text>
+                  <UserIdentityBadges user={d.badgeUser} />
+                </View>
               </View>
               {likeCount != null && (
                 <TouchableOpacity activeOpacity={0.7} hitSlop={8} style={styles.footLike} onPress={() => onToggleLike(item)}>
@@ -510,10 +517,15 @@ const styles = StyleSheet.create({
     marginLeft: scaleSizeW(5),
     gap: scaleSizeH(3),
   },
+  footNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   footName: {
     fontSize: setSpText(12),
     lineHeight: setSpText(12),
     color: '#333333',
+    flexShrink: 1,
   },
   footLike: {
     flexDirection: 'row',

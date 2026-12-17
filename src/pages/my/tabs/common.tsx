@@ -1,6 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AppImage from '@/components/AppImage';
+import { UserIdentityBadges, badgeUserFromVo, type BadgeUser } from '@/components/badge/UserBadge';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { formatLikeCount } from '@/utils/format';
 import { formatPushTime } from '@/pages/square/bbsDetail/detailTransform';
@@ -54,10 +55,13 @@ export interface PostCardData {
   isLiked?: boolean;
   /** 1已发布 3待审核 4未通过（沿用老项目 pageItem 语义；2草稿已改本地存储，不会出现） */
   status?: number;
-  /** 作者头像/昵称/企业名（收藏、点赞 tab 展示他人动态时用，与广场卡片一致） */
+  /** 作者头像/昵称（收藏、点赞 tab 展示他人动态时用，与广场卡片一致） */
   avatar?: string;
   userName?: string;
+  /** @deprecated 全站身份标识改造：不再展示企业名文字 */
   companyName?: string;
+  /** 昵称后身份标识（V标+企业Logo） */
+  badgeUser?: BadgeUser;
   raw?: any;
 }
 
@@ -66,7 +70,10 @@ export interface CommentCardData {
   bbsId: number;
   avatar: string;
   name: string;
-  company: string;
+  /** @deprecated 全站身份标识改造：不再展示企业名文字 */
+  company?: string;
+  /** 昵称后身份标识（V标+企业Logo） */
+  badgeUser?: BadgeUser;
   content: string;
   time: string;
   bbsTitle: string;
@@ -134,7 +141,7 @@ export function mapPost(bbs: any): PostCardData {
     status: bbs.status,
     avatar: bbs.userInfoVo?.avatar || '',
     userName: bbs.userInfoVo?.nickname || bbs.userInfoVo?.username || '',
-    companyName: bbs.userInfoVo?.cpName || '',
+    badgeUser: badgeUserFromVo(bbs.userInfoVo),
     raw: bbs,
   };
 }
@@ -146,7 +153,7 @@ export function mapComment(c: any): CommentCardData {
     bbsId: c.bbsId,
     avatar: info.avatar || '',
     name: info.nickname || info.username || '',
-    company: info.cpName || '',
+    badgeUser: badgeUserFromVo(info),
     content: c.content || '',
     time: formatPushTime(c.createTime),
     bbsTitle: c.bbsTitle || '',
@@ -204,8 +211,11 @@ export function PostCard({ item, onPress, onToggleLike, showAuthor }: { item: Po
               recyclingKey={item.avatar}
             />
             <View style={tabStyles.authorText}>
-              <Text style={tabStyles.authorName} numberOfLines={1}>{item.userName}</Text>
-              {!!item.companyName && <Text style={tabStyles.authorCompany} numberOfLines={1}>{item.companyName}</Text>}
+              {/* 去企业名文字行：昵称后挂 身份V标+企业Logo（空间不足昵称收缩） */}
+              <View style={tabStyles.authorNameRow}>
+                <Text style={tabStyles.authorName} numberOfLines={1}>{item.userName}</Text>
+                <UserIdentityBadges user={item.badgeUser} />
+              </View>
             </View>
             {likeBtn}
           </View>
@@ -226,8 +236,11 @@ export function CommentCard({ item, onPress }: { item: CommentCardData; onPress:
       <View style={tabStyles.commentHead}>
         <AppImage source={{ uri: item.avatar }} style={tabStyles.commentAvatar} contentFit="cover" transition={150} />
         <View style={tabStyles.commentHeadText}>
-          <Text style={tabStyles.commentName} numberOfLines={1}>{item.name}</Text>
-          {!!item.company && <Text style={tabStyles.commentCompany} numberOfLines={1}>{item.company}</Text>}
+          {/* 去企业名文字行：昵称后挂 身份V标+企业Logo */}
+          <View style={tabStyles.commentNameRow}>
+            <Text style={tabStyles.commentName} numberOfLines={1}>{item.name}</Text>
+            <UserIdentityBadges user={item.badgeUser} />
+          </View>
         </View>
         <Text style={tabStyles.commentTime}>{item.time}</Text>
       </View>
@@ -399,16 +412,15 @@ export const tabStyles = StyleSheet.create({
     marginLeft: scaleSizeW(5),
     justifyContent: 'center',
   },
+  authorNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   authorName: {
     fontSize: setSpText(12),
     color: '#333333',
     lineHeight: scaleSizeH(17),
-  },
-  authorCompany: {
-    fontSize: setSpText(10),
-    color: '#6C6C6C',
-    lineHeight: scaleSizeH(12),
-    marginTop: scaleSizeH(3),
+    flexShrink: 1,
   },
   postDateLiked: {
     color: '#FE2B55',
@@ -477,15 +489,15 @@ export const tabStyles = StyleSheet.create({
     flex: 1,
     marginLeft: scaleSizeW(8),
   },
+  commentNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   commentName: {
     fontSize: setSpText(14),
     fontWeight: '500',
     color: '#000000',
-  },
-  commentCompany: {
-    fontSize: setSpText(11),
-    color: '#6C6C6C',
-    marginTop: scaleSizeH(2),
+    flexShrink: 1,
   },
   commentTime: {
     fontSize: setSpText(12),

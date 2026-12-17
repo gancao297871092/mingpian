@@ -5,7 +5,8 @@ import LinearGradient from 'react-native-linear-gradient';
 import AppBlurView from '@/components/capabilities/AppBlurView';
 import { scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { formatFullAddress } from '@/utils/region';
-import { CardCompanyIcon, CardEmailIcon, CardLocationIcon, CardVerifiedIcon } from './cardIcons';
+import { CardCompanyIcon, CardEmailIcon, CardLocationIcon } from './cardIcons';
+import CardCompanyV from './CardCompanyV';
 import { getCardPhoto, normalizeCardStyle, type CardData, type CardStyle } from './types';
 
 interface PersonalCardProps {
@@ -76,8 +77,8 @@ function BusinessCard({ data, placeholder, squareBottom }: PersonalCardProps) {
               <Text style={styles.contactText} numberOfLines={1}>
                 {company}
               </Text>
-              {/* 企业名右侧认证 icon（figma 我的名片/创建名片4-1） */}
-              <CardVerifiedIcon />
+              {/* 企业名右侧 V 标：金=实地核查/蓝=正常企业；采集/影子无标（身份标识体系统一） */}
+              <CardCompanyV data={data} />
             </View>
           )}
           {!!email && (
@@ -135,8 +136,8 @@ function FashionCard({ data, fontColor = '#000000', backColor = '#FFFFFF', place
             <Text style={[styles.fashionCompany, { color: fontColor }]} numberOfLines={2}>
               {data.cpName || '企业名称'}
             </Text>
-            {/* 企业名右侧认证 icon */}
-            <CardVerifiedIcon />
+            {/* 企业名右侧 V 标：金=实地核查/蓝=正常企业；采集/影子无标 */}
+            <CardCompanyV data={data} />
           </View>
         )}
       </View>
@@ -175,8 +176,8 @@ function SimpleCard({ data, placeholder, squareBottom }: PersonalCardProps) {
                 <Text style={styles.simpleSub} numberOfLines={1}>
                   {company}
                 </Text>
-                {/* 企业名右侧认证 icon */}
-                <CardVerifiedIcon />
+                {/* 企业名右侧 V 标：金=实地核查/蓝=正常企业；采集/影子无标 */}
+                <CardCompanyV data={data} />
               </>
             )}
             {!!company && !!position && <Text style={styles.simpleSub}>·</Text>}

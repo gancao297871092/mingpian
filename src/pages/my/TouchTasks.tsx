@@ -11,7 +11,7 @@ import { API } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import { formatRelativeTime } from '@/pages/link/linkFormat';
-import { BlueBadgeIcon } from './myIcons';
+import { CompanyVBadge, companyBadgeOf } from '@/components/badge/UserBadge';
 
 const PRIMARY = '#2962D4';
 const TEXT_SUB = '#6C6C6C';
@@ -37,7 +37,8 @@ export interface TouchTask {
   id: string;
   avatar: string;
   company: string;
-  verified: boolean;
+  /** 企业 V 标：gold=已实地核查 blue=正常企业 none=采集/影子（无标） */
+  badge: 'gold' | 'blue' | 'none';
   tag: string;
   source: string;
   time: string;
@@ -51,7 +52,7 @@ function toTask(item: any): TouchTask {
     id: String(t.id),
     avatar: item?.targetCompanyLogo || '',
     company: item?.targetCompanyName || t.targetName || '目标客户',
-    verified: true,
+    badge: companyBadgeOf(item?.targetCompanyKind, item?.targetCompanyLocationVerified),
     tag: t.opportunityName || '',
     source: SOURCE_LABEL[t.taskSource] ?? '合作信号',
     time: formatRelativeTime(t.createTime),
@@ -133,7 +134,8 @@ export default function TouchTasks() {
             <View style={[styles.avatar, styles.avatarPlaceholder]} />
           )}
           <Text style={styles.company} numberOfLines={1}>{item.company}</Text>
-          {item.verified && <BlueBadgeIcon />}
+          {/* 写死蓝标 → 动态 V 标（金=实地核查/蓝=正常企业；采集/影子无标） */}
+          {item.badge !== 'none' && <CompanyVBadge gold={item.badge === 'gold'} />}
         </View>
         {!!item.tag && (
           <View style={styles.tagBox}>

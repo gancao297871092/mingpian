@@ -27,7 +27,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
 import NavHeader from '@/components/NavHeader';
-import { CardVerifiedIcon } from '@/components/cards/cardIcons';
+import { UserIdentityBadges, type BadgeUser } from '@/components/badge/UserBadge';
 import AppBottomSheet from '@/components/AppBottomSheet';
 import PersonalPoster from '@/components/posters/PersonalPoster';
 import { getCardPhoto, normalizeCardStyle } from '@/components/cards/types';
@@ -187,6 +187,8 @@ export default function MessageChat() {
     /** 企业认证状态（1/true 已认证，头部公司名后展示认证标识；接口字段 wqUser.authCompany，兼容旧 cpCheckStatus） */
     cpCheckStatus?: number;
     authCompany?: number | boolean;
+    /** 昵称后身份标识（V标+企业Logo，取代企业名文字行与「（官方账号）」后缀） */
+    badgeUser?: BadgeUser;
   }>({
     name: route.params?.name || '',
     avatar: route.params?.avatar || '',
@@ -371,6 +373,13 @@ export default function MessageChat() {
           userType: ui.wqUser?.userType,
           cpCheckStatus: ui.cpCheckStatus,
           authCompany: ui.wqUser?.authCompany,
+          badgeUser: {
+            userType: ui.wqUser?.userType ?? null,
+            authRealCard: ui.wqUser?.authRealCard ?? null,
+            cpId: ui.cpId ?? null,
+            cpAvatar: ui.cpAvatar ?? null,
+            cpLocationVerified: ui.cpLocationVerified ?? null,
+          },
         });
         const followFlag = d.isFollowed ?? ui.wqUser?.currentUserIsFollow;
         if (followFlag != null) setFollow(peerUserId, !!Number(followFlag));
@@ -773,18 +782,13 @@ export default function MessageChat() {
               </View>
             )}
             <View style={styles.headerPeerText}>
-              <Text style={styles.headerName} numberOfLines={1}>
-                {peer.name}
-                {peer.userType === 1 ? '（官方账号）' : ''}
-              </Text>
-              {!!peer.cpName && (
-                <View style={styles.headerCpRow}>
-                  <Text style={styles.headerCp} numberOfLines={1}>{peer.cpName}</Text>
-                  {(peer.cpCheckStatus === 1 || peer.authCompany === 1 || peer.authCompany === true) && (
-                    <CardVerifiedIcon size={10} />
-                  )}
-                </View>
-              )}
+              {/* 去企业名文字行与「（官方账号）」后缀：昵称后挂 身份V标+企业Logo */}
+              <View style={styles.headerNameRow}>
+                <Text style={styles.headerName} numberOfLines={1}>
+                  {peer.name}
+                </Text>
+                <UserIdentityBadges user={peer.badgeUser} />
+              </View>
             </View>
           </TouchableOpacity>
         }
@@ -1024,22 +1028,16 @@ const styles = StyleSheet.create({
     gap: scaleSizeH(2),
     flexShrink: 1,
   },
+  headerNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   headerName: {
     fontSize: setSpText(12),
     fontWeight: '500',
     lineHeight: setSpText(12),
     color: '#333333',
     minHeight:setSpText(12),
-  },
-  headerCpRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scaleSizeW(3),
-  },
-  headerCp: {
-    fontSize: setSpText(10),
-    lineHeight: setSpText(12),
-    color: '#6C6C6C',
     flexShrink: 1,
   },
   headerRight: {

@@ -7,6 +7,10 @@ export interface CardData {
   nameEn?: string;
   position?: string;
   cpName?: string;
+  /** 所属企业种类：0正常（挂蓝V/金V） 1采集/2影子（无标；/card/detail 或页面用 user store 补充） */
+  cpKind?: number;
+  /** 所属企业已通过实地核查=1（金V判定） */
+  cpLocationVerified?: number;
   email?: string;
   phone?: string;
   province?: string;

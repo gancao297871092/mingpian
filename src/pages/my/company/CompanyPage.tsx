@@ -32,10 +32,13 @@ import { storageUtils } from '@/utils/storage';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import type { TabHandle } from '../tabs/common';
-import { BackArrowIcon, BlueBadgeIcon, ChatBubbleIcon } from '../myIcons';
+import { BackArrowIcon, ChatBubbleIcon } from '../myIcons';
+import { type BottomSheetModal } from '@gorhom/bottom-sheet';
+import { CompanyVBadge } from '@/components/badge/UserBadge';
+import { CertCompanySheet } from '@/components/badge/CertSheets';
 import CompanyPostList from './CompanyPostList';
 import CompanyGallery from './CompanyGallery';
-import { openNavigation, GoldBadge } from '@/pages/company/website/common';
+import { openNavigation } from '@/pages/company/website/common';
 
 const STICKY_NICK_H = 46;
 
@@ -448,8 +451,11 @@ export default function CompanyPage() {
     .map((o: any) => o?.media?.mdUrl || o?.mdUrl)
     .filter(Boolean);
   const tags: string[] = (data?.propertyTags || '').split(',').filter(Boolean);
-  /** 企业认证类型 code 列表（与小程序/官网页同口径，含 LOCATION 时显示「企核·实地核查」金标） */
+  /** 企业认证类型 code 列表（与小程序/官网页同口径） */
   const auths: string[] = (data?.authTypeList || []).map((o: any) => o?.authTypeCode);
+  /** 金V判定：已通过实地核查（authTypeList 含 LOCATION）；「认证企业」弹窗 */
+  const locationVerified = auths.includes('LOCATION');
+  const certSheetRef = useRef<BottomSheetModal>(null);
   const browseCount = data?.countBrowse ?? data?.viewCount ?? 0;
   const intro = (data?.desTxt || (data?.des || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()) ?? '';
 
@@ -608,13 +614,19 @@ export default function CompanyPage() {
                   <View style={[styles.logo, styles.logoEmpty]} />
                 )}
                 <View style={styles.nameCol}>
-                  <View style={styles.nameRow}>
+                  {/* 企业名后 V 标（金=实地核查/蓝=基础认证），点击弹「认证企业」（金=高级实地认证/蓝=基础认证） */}
+                  <TouchableOpacity
+                    style={styles.nameRow}
+                    activeOpacity={0.7}
+                    onPress={() => certSheetRef.current?.present()}
+                    accessibilityRole="button"
+                    accessibilityLabel="查看企业认证信息"
+                  >
                     <Text style={styles.name} numberOfLines={1}>
                       {data?.name || ''}
                     </Text>
-                    <BlueBadgeIcon size={16} />
-                  </View>
-                  {auths.includes('LOCATION') && <GoldBadge />}
+                    <CompanyVBadge gold={locationVerified} size={16} />
+                  </TouchableOpacity>
                 </View>
               </View>
               {!!intro && (
@@ -735,6 +747,12 @@ export default function CompanyPage() {
           </View>
         </View>
       </View>
+      {/* 「认证企业」弹窗：金V=高级实地认证（时间=实地认证通过时间）/ 蓝V=基础认证（时间=企业认证通过 checkTime）；空则该行隐藏 */}
+      <CertCompanySheet
+        ref={certSheetRef}
+        gold={locationVerified}
+        since={locationVerified ? data?.locationAuthTime : data?.checkTime}
+      />
     </SafeView>
   );
 }

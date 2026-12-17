@@ -1317,6 +1317,8 @@ export namespace API {
       return request.get<{
         signal: LinkSignal;
         company?: any;
+        /** 企业已实地核查=1（金V判定） */
+        companyLocationVerified?: number;
         feedList?: { bbsId?: number | string; title?: string; cover?: string; desc?: string }[];
       }>('/signal/detail', { params });
     }
@@ -1587,6 +1589,10 @@ export interface LinkMatchCompany {
   companyName?: string;
   companyLogo?: string;
   companyTypes?: string;
+  /** 企业种类：0正常（挂蓝V/金V） 1采集/2影子（无标） */
+  companyKind?: number;
+  /** 企业已实地核查=1（金V判定） */
+  companyLocationVerified?: number;
 }
 
 export interface LinkExternalCompany {
@@ -1611,6 +1617,10 @@ export interface LinkOpportunityDetail {
   sourceBbs?: any;
   author?: { userId: number; nickname?: string; avatar?: string };
   company?: any;
+  /** 企业种类：0正常（挂蓝V/金V） 1采集/2影子（无标） */
+  companyKind?: number;
+  /** 企业已实地核查=1（金V判定） */
+  companyLocationVerified?: number;
   myLead?: LinkLead | null;
   matchCompanies?: LinkMatchCompany[];
   stage?: string;
@@ -1646,6 +1656,10 @@ export interface LinkDirectionCompany {
   companyName?: string;
   companyLogo?: string;
   companyTypes?: string;
+  /** 企业种类：0正常（挂蓝V/金V） 1采集/2影子（无标） */
+  companyKind?: number;
+  /** 企业已实地核查=1（金V判定） */
+  companyLocationVerified?: number;
 }
 
 /** 方向详情（/ai/direction/list 传 opportunityId 时由商机组装） */
@@ -1798,6 +1812,8 @@ export interface LinkIntentDetail {
   intent: LinkIntent;
   cardSnapshot?: any;
   senderCompany?: any;
+  /** 发送方企业已实地核查=1（金V判定） */
+  senderCompanyLocationVerified?: number;
   receiverCompany?: any;
   role: 'sender' | 'receiver';
   canResponse: boolean;
@@ -1835,6 +1851,10 @@ export interface LinkLeadItem {
   targetCompanyName?: string;
   targetCompanyLogo?: string;
   targetCompanyTypes?: string;
+  /** 目标企业种类：0正常（挂蓝V/金V） 1采集/2影子（无标）；脱敏投递线索不下发 */
+  targetCompanyKind?: number;
+  /** 目标企业已实地核查=1（金V判定；脱敏投递线索不下发） */
+  targetCompanyLocationVerified?: number;
 }
 
 export interface LinkLeadDetail {
@@ -1853,6 +1873,10 @@ export interface LinkLeadPoolItem {
   targetCompanyName?: string;
   targetCompanyLogo?: string;
   targetCompanyTypes?: string;
+  /** 目标企业种类：0正常（挂蓝V/金V） 1采集/2影子（无标）；脱敏投递线索不下发 */
+  targetCompanyKind?: number;
+  /** 目标企业已实地核查=1（金V判定；脱敏投递线索不下发） */
+  targetCompanyLocationVerified?: number;
 }
 
 export interface LinkLeadPoolPage extends LinkPageResult<LinkLeadPoolItem> {

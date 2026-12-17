@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AppImage from '@/components/AppImage';
+import { UserIdentityBadges, badgeUserFromVo } from '@/components/badge/UserBadge';
 import Toast from 'react-native-toast-message';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import Svg, { Path, SvgXml } from 'react-native-svg';
@@ -219,9 +220,12 @@ export default function CommentReplyList() {
           <TouchableOpacity activeOpacity={0.75} style={styles.itemRow} onPress={() => goBbs(item)}>
             <MsgAvatar uri={item.userInfoVo?.avatar} name={name} showDot={!invisible && item.isRead === 0} />
             <View style={styles.itemBody}>
-              <Text style={styles.name} numberOfLines={1}>
-                {name}
-              </Text>
+              <View style={styles.nameRow}>
+                <Text style={styles.name} numberOfLines={1}>
+                  {name}
+                </Text>
+                <UserIdentityBadges user={badgeUserFromVo(item.userInfoVo)} />
+              </View>
               {invisible ? (
                 <View style={styles.unavailableContent}>
                   <Text style={styles.unavailablePrefix}>{isReply ? '回复: ' : '评论了你: '}</Text>
@@ -377,9 +381,14 @@ const styles = StyleSheet.create({
   itemBody: {
     flex: 1,
   },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   name: {
     fontSize: setSpText(15),
     color: TEXT_MAIN,
+    flexShrink: 1,
   },
   content: {
     marginTop: scaleSizeH(6),

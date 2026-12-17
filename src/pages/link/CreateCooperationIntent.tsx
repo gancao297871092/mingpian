@@ -15,7 +15,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
 import { KAV_BEHAVIOR } from '@/utils/keyboard';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
-import { ChevronRightIcon, FeedDocIcon, FeedRemoveIcon, VerifiedBadgeIcon } from './icons';
+import { ChevronRightIcon, FeedDocIcon, FeedRemoveIcon } from './icons';
+import { CompanyVBadge } from '@/components/badge/UserBadge';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@/route/map';
@@ -152,6 +153,8 @@ export default function CreateCooperationIntent() {
   const myAvatar = useUserStore(s => s.userInfo?.wqUser?.avatar ?? '');
   // authCompany 后端返回 0/1（Integer），用真值判断（=== true 在拿到 1 时不成立，认证标识会丢）
   const authed = useUserStore(s => !!s.userInfo?.wqUser?.authCompany);
+  /** 本企业金V：已实地核查（user store 的 cpLocationVerified） */
+  const myCompanyGold = useUserStore(s => Number(s.userInfo?.cpLocationVerified) === 1);
   const [desc, setDesc] = useState(existingIntent?.note ?? '');
   const [picker, setPicker] = useState<PickerKind | null>(null);
   const [cards, setCards] = useState<CardItem[]>([]);
@@ -313,7 +316,8 @@ export default function CreateCooperationIntent() {
             <Text style={styles.identityName}>{myCompanyName || '本企业'}</Text>
             {authed && (
               <View style={styles.identityBadgeRow}>
-                <VerifiedBadgeIcon />
+                {/* 写死蓝标 → 动态 V 标（金=实地核查/蓝=基础认证） */}
+                <CompanyVBadge gold={myCompanyGold} size={14} />
                 <Text style={styles.identityBadgeText}>企业已认证</Text>
               </View>
             )}

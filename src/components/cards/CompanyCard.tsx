@@ -4,11 +4,16 @@ import AppImage from '@/components/AppImage';
 import LinearGradient from 'react-native-linear-gradient';
 import { numTokw } from '@/utils/format';
 import { scaleSizeW, setSpText } from '@/utils/screenUtils';
-import { CardVerifiedIcon, EyeWhiteIcon } from './cardIcons';
+import { EyeWhiteIcon } from './cardIcons';
+import CardCompanyV from './CardCompanyV';
 
 export interface CompanyCardData {
   cpId?: number | string;
   cpName?: string;
+  /** 企业种类：0正常（挂蓝V/金V） 1采集/2影子（无标） */
+  cpKind?: number;
+  /** 已通过实地核查=1（金V判定） */
+  cpLocationVerified?: number;
   /** 企业封面/海报图 */
   poster?: string;
   /** 接口返回的小程序太阳码图片 */
@@ -48,8 +53,8 @@ export default function CompanyCard({ data, showViews = true }: CompanyCardProps
             <Text style={styles.name} numberOfLines={2}>
               {data.cpName || '企业名称'}
             </Text>
-            {/* 企业名右侧认证 icon（figma 企业名片，1062:4035） */}
-            <CardVerifiedIcon size={13} />
+            {/* 企业名右侧 V 标：金=实地核查/蓝=正常企业；采集/影子无标（身份标识体系统一） */}
+            <CardCompanyV data={data} size={13} />
           </View>
           {showViews && (
             <View style={styles.viewsRow}>

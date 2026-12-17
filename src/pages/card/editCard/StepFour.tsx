@@ -19,6 +19,7 @@ import {
 } from '@/components/cards/types';
 import { scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
+import { useUserStore } from '@/store/user';
 import type { StepHandle } from './types';
 
 interface StepFourProps {
@@ -98,6 +99,9 @@ const StepFour = forwardRef<StepHandle, StepFourProps>(function StepFourForm({ c
     cpName: data.cpName || '',
     cpId: data.cpId ?? data.companyId,
     cpLogo: data.cpLogo || '',
+    // 身份标识：编辑预览用 user store 补充本企业 V 标口径（本企业必为正常企业 kind=0）
+    cpKind: 0 as const,
+    cpLocationVerified: Number(useUserStore.getState().userInfo?.cpLocationVerified) === 1 ? 1 : 0,
     phone: data.phone || '',
     email: data.email || '',
     province: data.province || '',
