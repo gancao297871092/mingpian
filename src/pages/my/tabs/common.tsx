@@ -5,7 +5,7 @@ import { UserIdentityBadges, badgeUserFromVo, type BadgeUser } from '@/component
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { formatLikeCount } from '@/utils/format';
 import { formatPushTime } from '@/pages/square/bbsDetail/detailTransform';
-import { CardLikeIcon } from '../myIcons';
+import { CardEyeIcon, CardLikeIcon } from '../myIcons';
 
 /** 列表首屏加载占位 */
 export function ListLoading() {
@@ -53,6 +53,8 @@ export interface PostCardData {
   likeCount: number;
   /** 当前用户是否已点赞（广场同源：userIsZan） */
   isLiked?: boolean;
+  /** 浏览数（我的-发布卡片底部展示，countBrowse） */
+  browseCount?: number;
   /** 1已发布 3待审核 4未通过（沿用老项目 pageItem 语义；2草稿已改本地存储，不会出现） */
   status?: number;
   /** 作者头像/昵称（收藏、点赞 tab 展示他人动态时用，与广场卡片一致） */
@@ -137,6 +139,7 @@ export function mapPost(bbs: any): PostCardData {
     title: bbs.title || (bbs.content || '').replace(/<[^>]*>/g, '').slice(0, 50),
     date: formatPushTime(bbs.pushTime || bbs.createTime).slice(0, 5),
     likeCount: bbs.countLike || 0,
+    browseCount: bbs.countBrowse || 0,
     isLiked: bbs.userIsZan === 1,
     status: bbs.status,
     avatar: bbs.userInfoVo?.avatar || '',
@@ -220,9 +223,16 @@ export function PostCard({ item, onPress, onToggleLike, showAuthor }: { item: Po
             {likeBtn}
           </View>
         ) : (
+          // 我的-发布：日期 + 点赞数 + 浏览数（figma 4439:8468 卡片底部，两组计数 gap 10）
           <View style={tabStyles.postMeta}>
             <Text style={tabStyles.postDate}>{item.date}</Text>
-            {likeBtn}
+            <View style={tabStyles.postMetaCounts}>
+              {likeBtn}
+              <View style={tabStyles.postLike}>
+                <CardEyeIcon />
+                <Text style={tabStyles.postDate}>{formatLikeCount(item.browseCount ?? 0)}</Text>
+              </View>
+            </View>
           </View>
         )}
       </View>
@@ -389,6 +399,12 @@ export const tabStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: scaleSizeH(8),
+  },
+  /** 我的-发布卡片右下：点赞 + 浏览两计数（figma 4439:8569，gap 10） */
+  postMetaCounts: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSizeW(10),
   },
   postDate: {
     fontSize: setSpText(12),

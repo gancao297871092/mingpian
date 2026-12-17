@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import ProfileIdentity from './ProfileIdentity';
-import { PROFILE_GRADIENT } from './profileStyles';
+import { PROFILE_GRADIENT, PROFILE_HEAD } from './profileStyles';
 import Reanimated, {
   Extrapolation,
   interpolate,
@@ -137,7 +137,6 @@ export default function My() {
   const [draftCover, setDraftCover] = useState('');
   const [likesVisible, setLikesVisible] = useState(false);
   const [headerH, setHeaderH] = useState(0);
-  const [gradientH, setGradientH] = useState(scaleSizeH(355));
   const [contentH, setContentH] = useState(0);
   const [tabBarH, setTabBarH] = useState(0);
   const [tabLayouts, setTabLayouts] = useState<{ x: number; w: number }[]>([]);
@@ -316,16 +315,21 @@ export default function My() {
     ),
   }));
 
-  // 下拉回弹时内容向下移动，背景同步延伸，避免名片区露出浅色底。
+  // 新版头部（figma 分组12 4439:8468）：渐变只盖工具栏区（固定高），下拉回弹时同步延伸。
+  // 注意：worklet 内不能调 JS 函数，渐变高在 JS 侧算好再捕获。
+  const gradientBgH = insets.top + scaleSizeH(PROFILE_HEAD.gradientMy);
   const headerBackgroundStyle = useAnimatedStyle(() => ({
-    height: insets.top + gradientH + Math.max(-scrollY.value, 0),
+    height: gradientBgH + Math.max(-scrollY.value, 0),
   }));
 
   // 工具栏独立覆盖在列表上：下拉固定，上滑仍按原来的距离移出顶部。
   const toolbarStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: -Math.max(scrollY.value, 0) }],
   }));
-  const toolbarHeight = TOOLBAR_TOP_PADDING + scaleSizeW(33) + scaleSizeH(20);
+  /** 头部占位高 = 渐变高（占位底即白区顶，头像负 margin 上跨渐变） */
+  const toolbarHeight = scaleSizeH(PROFILE_HEAD.gradientMy);
+  /** 工具栏覆盖层高（仅图标行，避免遮挡头像行触摸） */
+  const toolbarOverlayH = TOOLBAR_TOP_PADDING + scaleSizeW(33) + scaleSizeH(2);
 
   // ---- 下指示器与标签颜色：跟随横向滚动（跟手） ----
   const position = Animated.divide(scrollX, windowWidth);
@@ -409,10 +413,8 @@ export default function My() {
   );
 
   const renderToolbar = () => (
+    // 新版头部：工具栏只留右侧图标，「编辑主页」移到头像行右侧（黑底胶囊）
     <View style={styles.headerToolbar}>
-      <TouchableOpacity activeOpacity={0.7} style={styles.editBtn} onPress={() => navigation.navigate('editProfile')}>
-        <Text style={styles.editBtnText}>编辑主页</Text>
-      </TouchableOpacity>
       <View style={styles.headerIcons}>
         {canSwitchAccount && (
           <TouchableOpacity activeOpacity={0.7} style={styles.headerIconBtn} onPress={openSwitchAccount} accessibilityRole="button" accessibilityLabel="切换账号">
@@ -442,6 +444,8 @@ export default function My() {
             end={{ x: 0.5, y: 1 }}
             style={StyleSheet.absoluteFill}
           />
+          {/* figma 4439:8474：渐变上叠 20% 黑 */}
+          <View style={[StyleSheet.absoluteFill, styles.gradientShade]} />
         </Reanimated.View>
         <Reanimated.View style={[{ height: insets.top }, topBarStyle]} />
         <Reanimated.FlatList
@@ -460,53 +464,54 @@ export default function My() {
           renderItem={({ index }: { index: number }) => index === 0 ? (
             <View onLayout={e => setHeaderH(e.nativeEvent.layout.height)}>
               <View style={{ height: toolbarHeight }} />
-              <ProfileIdentity
-                user={wqUser}
-                displayName={displayName}
-                badgeUser={badgeUser}
-                onNamePress={openCertSheet}
-              />
-              <View style={styles.statsRow}>
-                {stats.map(s => (
-                  <TouchableOpacity
-                    key={s.label}
-                    activeOpacity={0.7}
-                    style={styles.statItem}
-                    onPress={() => (s.tab ? navigation.navigate('follows', { tab: s.tab }) : s.onPress?.())}
-                  >
-                    <Text style={styles.statNum}>{s.num}</Text>
-                    <Text style={styles.statLabel}>{s.label}</Text>
+              {/* 新版头部（figma 分组12 4439:8468）：白区从渐变底开始，含头像行/资料/数据/名片双卡/四入口 */}
+              <View style={styles.headWhite}>
+                <ProfileIdentity
+                  user={wqUser}
+                  displayName={displayName}
+                  badgeUser={badgeUser}
+                  onNamePress={openCertSheet}
+                  rightSlot={
+                    <TouchableOpacity activeOpacity={0.7} style={styles.editBtn} onPress={() => navigation.navigate('editProfile')}>
+                      <Text style={styles.editBtnText}>编辑主页</Text>
+                    </TouchableOpacity>
+                  }
+                />
+                <View style={styles.statsRow}>
+                  {stats.map(s => (
+                    <TouchableOpacity
+                      key={s.label}
+                      activeOpacity={0.7}
+                      style={styles.statItem}
+                      onPress={() => (s.tab ? navigation.navigate('follows', { tab: s.tab }) : s.onPress?.())}
+                    >
+                      <Text style={styles.statNum}>{s.num}</Text>
+                      <Text style={styles.statLabel}>{s.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <View style={styles.entryCards}>
+                  <TouchableOpacity activeOpacity={0.8} style={styles.entryCard} onPress={() => navigation.navigate('myCard')}>
+                    <View>
+                      <View style={styles.entryCardHeading}>
+                        <MyCardIcon color="#000000" />
+                        <Text style={styles.entryCardTitle}>我的名片</Text>
+                      </View>
+                      <Text style={styles.entryCardSub}>
+                        个人名片{userInfo?.cardCount ?? 0}/{userInfo?.cardMaxLimit ?? 0} · 企业名片
+                      </Text>
+                    </View>
                   </TouchableOpacity>
-                ))}
-              </View>
-              <View style={styles.entryCards}>
-                <TouchableOpacity activeOpacity={0.8} style={styles.entryCard} onPress={() => navigation.navigate('myCard')}>
-                  <View>
-                    <View style={styles.entryCardHeading}>
-                      <MyCardIcon />
-                      <Text style={styles.entryCardTitle}>我的名片</Text>
+                  <TouchableOpacity activeOpacity={0.8} style={styles.entryCard} onPress={() => navigation.navigate('cardList')}>
+                    <View>
+                      <View style={styles.entryCardHeading}>
+                        <CardBoxIcon color="#000000" />
+                        <Text style={styles.entryCardTitle}>名片夹</Text>
+                      </View>
+                      <Text style={styles.entryCardSub}>已存{userInfo?.favoriteCardCount ?? 0}张名片</Text>
                     </View>
-                    <Text style={styles.entryCardSub}>
-                      个人名片{userInfo?.cardCount ?? 0}/{userInfo?.cardMaxLimit ?? 0} · 企业名片
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-                <TouchableOpacity activeOpacity={0.8} style={styles.entryCard} onPress={() => navigation.navigate('cardList')}>
-                  <View>
-                    <View style={styles.entryCardHeading}>
-                      <CardBoxIcon />
-                      <Text style={styles.entryCardTitle}>名片夹</Text>
-                    </View>
-                    <Text style={styles.entryCardSub}>已存{userInfo?.favoriteCardCount ?? 0}张名片</Text>
-                  </View>
-                </TouchableOpacity>
-              </View>
-
-              <View
-                style={styles.profileCard}
-                // 渐变延伸到圆角管理区下方 24px，长昵称/签名时随内容增高。
-                onLayout={e => setGradientH(e.nativeEvent.layout.y + scaleSizeH(24))}
-              >
+                  </TouchableOpacity>
+                </View>
                 <View style={styles.entriesRow}>
                   {entries.map(e => (
                     <TouchableOpacity key={e.label} activeOpacity={0.7} style={styles.entryItem} onPress={e.onPress}>
@@ -623,7 +628,7 @@ export default function My() {
             />
           )}
         />
-        <View pointerEvents="box-none" style={[styles.toolbarOverlay, { top: insets.top, height: toolbarHeight }]}>
+        <View pointerEvents="box-none" style={[styles.toolbarOverlay, { top: insets.top, height: toolbarOverlayH }]}>
           <Reanimated.View pointerEvents="box-none" style={toolbarStyle}>
             {renderToolbar()}
           </Reanimated.View>
@@ -649,6 +654,7 @@ export default function My() {
         ref={certSheetRef}
         variant={identityOf(badgeUser) === 'none' ? 'realname' : (identityOf(badgeUser) as 'operator' | 'staff' | 'realname')}
         cpName={cpName}
+        cpAvatar={badgeUser.cpAvatar}
         position={userInfo?.position || ''}
         since={identityOf(badgeUser) === 'staff' ? userInfo?.cpJoinTime : wqUser?.authRealTime}
         isSelf
@@ -682,6 +688,9 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
   },
+  gradientShade: {
+    backgroundColor: 'rgba(0,0,0,0.2)',
+  },
   toolbarOverlay: {
     position: 'absolute',
     left: 0,
@@ -691,10 +700,9 @@ const styles = StyleSheet.create({
   headerToolbar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
     paddingHorizontal: scaleSizeW(16),
     paddingTop: TOOLBAR_TOP_PADDING,
-    paddingBottom: scaleSizeH(20),
   },
   headerIcons: {
     flexDirection: 'row',
@@ -716,11 +724,16 @@ const styles = StyleSheet.create({
     right: -6,
   },
 
+  /** 新版头部白区（figma 4439:8468）：渐变底以下到 tab 行 */
+  headWhite: {
+    backgroundColor: '#FFFFFF',
+    paddingBottom: scaleSizeH(30),
+  },
   entryCards: {
     flexDirection: 'row',
     gap: scaleSizeW(10),
     paddingHorizontal: scaleSizeW(16),
-    marginTop: scaleSizeH(20),
+    marginTop: scaleSizeH(10),
   },
   entryCard: {
     flex: 1,
@@ -729,58 +742,51 @@ const styles = StyleSheet.create({
     gap: scaleSizeW(10),
     height: scaleSizeH(53),
     borderRadius: scaleSizeW(10),
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: '#F6F7FB',
     paddingHorizontal: scaleSizeW(13),
   },
   entryCardTitle: {
     fontSize: setSpText(12),
     fontWeight: '500',
-    color: '#FFFFFF',
+    color: '#000000',
     marginLeft: scaleSizeW(4),
   },
   entryCardSub: {
     fontSize: setSpText(10),
-    color: 'rgba(255,255,255,0.5)',
+    color: 'rgba(0,0,0,0.5)',
     marginTop: scaleSizeH(2),
-  },
-  profileCard: {
-    backgroundColor: '#fff',
-    borderTopLeftRadius: scaleSizeW(20),
-    borderTopRightRadius: scaleSizeW(20),
-    marginTop: scaleSizeH(20),
-    paddingHorizontal: scaleSizeW(16),
-    paddingTop: scaleSizeH(18),
-    paddingBottom: scaleSizeH(16),
   },
   statsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: scaleSizeW(20),
+    gap: scaleSizeW(10),
     paddingHorizontal: scaleSizeW(16),
-    marginTop: scaleSizeH(10),
+    marginTop: scaleSizeH(12),
   },
   statItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: scaleSizeW(5),
   },
+  /** 数据行（figma 4476:10272）：数字主色蓝 500、标签灰 */
   statNum: {
-    fontSize: setSpText(17),
-    fontWeight: '600',
-    color: '#FFFFFF',
-    lineHeight: scaleSizeH(24),
+    fontSize: setSpText(14),
+    fontWeight: '500',
+    color: BLUE,
+    lineHeight: scaleSizeH(20),
   },
   statLabel: {
     fontSize: setSpText(14),
-    color: '#FFFFFF',
+    color: '#6C6C6C',
     lineHeight: scaleSizeH(20),
   },
+  /** 「编辑主页」黑底胶囊（figma 4439:8636）：头像行右侧，底与头像底对齐 */
   editBtn: {
     height: scaleSizeW(33),
     justifyContent: 'center',
     paddingHorizontal: scaleSizeW(20),
     borderRadius: scaleSizeW(90),
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: '#000000',
   },
   editBtnText: {
     fontSize: setSpText(15),
@@ -789,6 +795,8 @@ const styles = StyleSheet.create({
   },
   entriesRow: {
     flexDirection: 'row',
+    paddingHorizontal: scaleSizeW(16),
+    marginTop: scaleSizeH(25),
   },
   // 等宽分布：任意数量入口（业务员工作台显隐导致 3/4 个）都能均分撑满整行
   entryItem: {

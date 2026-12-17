@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import ProfileIdentity from './ProfileIdentity';
-import { PROFILE_GRADIENT } from './profileStyles';
+import { PROFILE_GRADIENT, PROFILE_HEAD } from './profileStyles';
 import { ShareNodesIcon } from '@/pages/link/icons';
 import Toast from 'react-native-toast-message';
 import Reanimated, {
@@ -340,8 +340,8 @@ export default function UserHome() {
     ),
   }));
 
-  // 与资料区的下拉回弹同步延伸背景，保持操作区和圆角下方始终有渐变底色。
-  const headerBackgroundHeight = Math.max(insets.top + headerH + scaleSizeH(29), scaleSizeH(417));
+  // 新版头部（figma 分组12 4476:10283）：渐变只盖导航按钮区（固定高），下拉回弹时同步延伸。
+  const headerBackgroundHeight = insets.top + scaleSizeH(PROFILE_HEAD.gradientOther);
   const headerBackgroundStyle = useAnimatedStyle(() => ({
     height: headerBackgroundHeight + Math.max(-scrollY.value, 0),
   }));
@@ -406,7 +406,6 @@ export default function UserHome() {
   const headerBtnsMT = isPreview
     ? Math.max(scaleSizeH(61) - insets.top, scaleSizeH(8))
     : Math.max(scaleSizeH(64) - insets.top, scaleSizeH(8));
-  const profileRowMT = scaleSizeH(20);
   /** 吸顶过程中，覆盖层导航按钮平移到吸顶栏内（不跟随下拉） */
   const navStyle = useAnimatedStyle(() => ({
     transform: [
@@ -458,6 +457,8 @@ export default function UserHome() {
       <View style={styles.flex1} onLayout={e => setContentH(e.nativeEvent.layout.height)}>
         <Reanimated.View pointerEvents="none" style={[styles.headerBackground, headerBackgroundStyle]}>
           <LinearGradient colors={PROFILE_GRADIENT} style={StyleSheet.absoluteFill} />
+          {/* figma 4476:10469：渐变上叠 20% 黑 */}
+          <View style={[StyleSheet.absoluteFill, styles.gradientShade]} />
         </Reanimated.View>
         <Reanimated.View style={[{ height: insets.top }, topBarStyle]} />
         <Reanimated.FlatList
@@ -478,15 +479,15 @@ export default function UserHome() {
           ListFooterComponent={<View style={styles.bottomPad} />}
           renderItem={({ index }: { index: number }) => index === 0 ? (
             <View onLayout={e => setHeaderH(e.nativeEvent.layout.height)}>
-              <View style={[styles.headerBtns, { marginTop: headerBtnsMT }]} />
-              <View style={{ marginTop: profileRowMT }}>
+              {/* 头部占位高 = 渐变高（占位底即白区顶，头像负 margin 上跨渐变） */}
+              <View style={{ height: scaleSizeH(PROFILE_HEAD.gradientOther) }} />
+              {/* 新版头部（figma 分组12 4476:10283）：白区从渐变底开始，含头像行/资料/数据/关注按钮 */}
+              <View style={styles.headWhite}>
                 <ProfileIdentity
                   user={wqUser}
                   badgeUser={badgeUser}
                   onNamePress={() => certSheetRef.current?.present()}
                 />
-              </View>
-              <View style={styles.profileCard}>
                 <View style={styles.statsRow}>
                   {stats.map(s => (
                     <TouchableOpacity
@@ -684,6 +685,7 @@ export default function UserHome() {
         ref={certSheetRef}
         variant={identityOf(badgeUser) === 'none' ? 'realname' : (identityOf(badgeUser) as 'operator' | 'staff' | 'realname')}
         cpName={profile?.cpName || wqUser?.cpName}
+        cpAvatar={badgeUser.cpAvatar}
         position={profile?.position || ''}
         since={identityOf(badgeUser) === 'staff' ? profile?.cpJoinTime : wqUser?.authRealTime}
         isSelf={isSelf}
@@ -703,13 +705,6 @@ export default function UserHome() {
 const styles = StyleSheet.create({
   flex1: {
     flex: 1,
-  },
-  headerBtns: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    height: scaleSizeH(44),
-    paddingHorizontal: scaleSizeW(15),
   },
   exitBtn: {
     width: scaleSizeW(85),
@@ -760,35 +755,42 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
   },
-  profileCard: {
-    marginTop: scaleSizeH(10),
-    paddingHorizontal: scaleSizeW(16),
-    paddingBottom: scaleSizeH(20),
+  gradientShade: {
+    backgroundColor: 'rgba(0,0,0,0.2)',
+  },
+  /** 新版头部白区（figma 4476:10283）：渐变底以下到 tab 行 */
+  headWhite: {
+    backgroundColor: '#FFFFFF',
+    paddingBottom: scaleSizeH(30),
   },
   statsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: scaleSizeW(20),
+    gap: scaleSizeW(10),
+    paddingHorizontal: scaleSizeW(16),
+    marginTop: scaleSizeH(12),
   },
   statItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: scaleSizeW(5),
   },
+  /** 数据行（figma 4476:10495）：数字主色蓝 500、标签灰 */
   statNum: {
-    fontSize: setSpText(17),
-    fontWeight: '600',
-    color: '#FFFFFF',
-    lineHeight: setSpText(24),
+    fontSize: setSpText(14),
+    fontWeight: '500',
+    color: BLUE,
+    lineHeight: setSpText(20),
   },
   statLabel: {
     fontSize: setSpText(14),
-    color: '#FFFFFF',
+    color: '#6C6C6C',
   },
   followRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: scaleSizeW(16),
     marginTop: scaleSizeH(20),
   },
   followBtn: {
@@ -815,7 +817,7 @@ const styles = StyleSheet.create({
     width: scaleSizeW(180),
     height: scaleSizeH(40),
     borderRadius: scaleSizeW(5),
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F6F7FB',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

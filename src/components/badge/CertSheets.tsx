@@ -3,6 +3,7 @@ import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { type BottomSheetModal } from '@gorhom/bottom-sheet';
 import Svg, { Path, Rect } from 'react-native-svg';
 import AppBottomSheet from '@/components/AppBottomSheet';
+import AppImage from '@/components/AppImage';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 
 /**
@@ -27,22 +28,16 @@ const ICON_CERT = {
   green: require('@/assets/badge/cert_green.png'),
   gold: require('@/assets/badge/cert_gold.png'),
 };
+const DEFAULT_LOGO = require('@/assets/badge/default_company_logo.png');
 
-/** 附属企业行图标（黑底白分支 glyph，对齐设计稿） */
-function AffiliateIcon() {
+/** 附属企业行图标：企业 Logo（灰边圆角，无 Logo 用橙底白「企」缺省图） */
+function AffiliateLogo({ cpAvatar }: { cpAvatar?: string | null }) {
   const s = scaleSizeW(26);
-  return (
-    <Svg width={s} height={s} viewBox="0 0 26 26" fill="none">
-      <Rect x={1} y={1} width={24} height={24} rx={6} fill="#1A1A1A" />
-      <Path
-        d="M8 8.5h4.2v3H18v3.2M8 8.5v6h4.2v3M12.2 11.5H18v3.2"
-        stroke="#FFFFFF"
-        strokeWidth={1.6}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
+  const style = { width: s, height: s, borderRadius: scaleSizeW(6) };
+  if (cpAvatar) {
+    return <AppImage source={{ uri: cpAvatar }} style={[styles.affiliateLogo, style]} contentFit="cover" />;
+  }
+  return <Image source={DEFAULT_LOGO} style={[styles.affiliateLogo, style]} />;
 }
 
 /** 时间行日历图标（黑线框） */
@@ -80,6 +75,8 @@ export interface AccountCertData {
   variant: AccountCertVariant;
   /** 附属企业名（operator/staff） */
   cpName?: string;
+  /** 附属企业 Logo（operator/staff，空则用缺省图） */
+  cpAvatar?: string | null;
   /** 职务（staff，拼在企业名后「· 职务」） */
   position?: string;
   /** 时间行：operator/realname 传实名通过时间，staff 传入企时间 */
@@ -121,7 +118,7 @@ export interface CertAccountSheetProps extends AccountCertData {
 }
 
 export const CertAccountSheet = forwardRef<BottomSheetModal, CertAccountSheetProps>(function Sheet(
-  { variant, cpName, position, since: sinceRaw, isSelf, onPressCompany, onPressCertCenter, onClose },
+  { variant, cpName, cpAvatar, position, since: sinceRaw, isSelf, onPressCompany, onPressCertCenter, onClose },
   ref,
 ) {
   const since = formatYearMonth(sinceRaw);
@@ -140,7 +137,7 @@ export const CertAccountSheet = forwardRef<BottomSheetModal, CertAccountSheetPro
           {accountBody(data)}
         </Row>
         {withAffiliate && (
-          <Row icon={<AffiliateIcon />}>
+          <Row icon={<AffiliateLogo cpAvatar={cpAvatar} />}>
             这个账号附属于{' '}
             <Text style={styles.link} onPress={onPressCompany}>{cpName}</Text>
             {variant === 'staff' && !!position ? ` · ${position}` : ''}
@@ -218,6 +215,7 @@ const styles = StyleSheet.create({
   rowLast: { marginBottom: 0 },
   rowIcon: { width: scaleSizeW(26), marginRight: scaleSizeW(10), marginTop: scaleSizeH(1) },
   certIcon: { width: scaleSizeW(26), height: scaleSizeW(26) },
+  affiliateLogo: { borderWidth: StyleSheet.hairlineWidth, borderColor: '#EEEEEE' },
   rowText: {
     flex: 1,
     fontSize: setSpText(15),

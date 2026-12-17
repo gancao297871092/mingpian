@@ -248,8 +248,8 @@ export default forwardRef<TabHandle, Props>(function WaterfallTab({ tab, myId, t
             </View>
           </TouchableOpacity>
         ) : (
-          // 发布 tab 是自己的动态，保持现状不展示作者行；收藏/点赞是他人动态，展示广场同款作者行
-          <PostCard item={item} showAuthor={tab !== 'post'} onPress={() => openDetail(item)} onToggleLike={() => onToggleLike(item.id)} />
+          // 我的-发布不展示作者行（日期+点赞+浏览）；他人主页-发布与收藏/点赞展示作者行（figma 4476:10283）
+          <PostCard item={item} showAuthor={tab !== 'post' || !!targetUserId} onPress={() => openDetail(item)} onToggleLike={() => onToggleLike(item.id)} />
         )
       }
       showsVerticalScrollIndicator={false}
