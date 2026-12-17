@@ -64,8 +64,9 @@ function mapOpportunity(item: LinkOpportunityItem): Opportunity {
  * - 超管 4186:14320：发合作信号 Hero + 我的信号/合作中心 + 方向推荐/企业库（裸两卡）+ 产业正在发生
  * - 普通员工 4098:7978：合作发现渐变 Hero（标题+方向推荐/企业库两卡）+ 产业正在发生
  * - 无企业人员 4102:8688：产业正在发生大标题 + Hi~气泡 + 搜索合作机会 + 富列表（描述/依据/查看详情）
- *   列表走 /ai/happening/list 分页：下拉刷新 + 上拉加载；上滑后折叠头部（4102:8868 上滑稿：
- *   居中标题 + 右侧搜索图标）
+ *   上滑后折叠头部（4102:8868 上滑稿：居中标题 + 右侧搜索图标）
+ * 「产业正在发生」列表三版式统一走 /ai/happening/list 分页（首页由 Top2 扩为首屏 10 条）：
+ *   三版式均可下拉刷新；超管/员工版首页只放首屏、更多走「查看更多」，无企业版首页即完整列表支持上拉加载
  */
 export default function LinkPage() {
   const insets = useSafeAreaInsets();
@@ -73,10 +74,10 @@ export default function LinkPage() {
   const openOpportunityDetail = useOpenOpportunityDetail();
   const companyGate = useCompanyGate();
   const [summary, setSummary] = useState<LinkHomeSummary | null>(null);
-  /** 无企业版分页列表（/ai/happening/list；超管/员工版用 summary.happening 即可） */
-  const [noneList, setNoneList] = useState<Opportunity[]>([]);
-  const [nonePage, setNonePage] = useState(1);
-  const [nonePages, setNonePages] = useState(1);
+  /** 产业正在发生分页列表（/ai/happening/list，三版式共用：超管/员工简单卡、无企业富卡） */
+  const [happenList, setHappenList] = useState<Opportunity[]>([]);
+  const [happenPage, setHappenPage] = useState(1);
+  const [happenPages, setHappenPages] = useState(1);
   const [refreshing, setRefreshing] = useState(false);
   /** 上滑折叠头部（无企业版）：大标题滚走后显示居中标题+搜索图标 */
   const [collapsed, setCollapsed] = useState(false);
@@ -93,16 +94,16 @@ export default function LinkPage() {
       });
   }, []);
 
-  const fetchNoneList = useCallback(async (pageNum: number, append: boolean, isRefresh = false) => {
+  const fetchHappenList = useCallback(async (pageNum: number, append: boolean, isRefresh = false) => {
     if (loadingRef.current) return;
     loadingRef.current = true;
     if (isRefresh) setRefreshing(true);
     try {
       const res = await API.aiDiscovery.happening({ pageNum, pageSize: PAGE_SIZE });
       const items = (res.data.list ?? []).map(mapOpportunity);
-      setNoneList(prev => (append ? [...prev, ...items] : items));
-      setNonePage(res.data.pageNum || pageNum);
-      setNonePages(Math.max(res.data.pages || 1, 1));
+      setHappenList(prev => (append ? [...prev, ...items] : items));
+      setHappenPage(res.data.pageNum || pageNum);
+      setHappenPages(Math.max(res.data.pages || 1, 1));
     } catch {
       // 拦截器已提示错误
     } finally {
@@ -114,24 +115,21 @@ export default function LinkPage() {
   useFocusEffect(
     useCallback(() => {
       loadSummary();
-      // 本地身份兜底为无企业（非运营号且无 cpId，含游客）时预拉分页列表；
-      // 若 homeSummary 返回 STAFF/OPERATOR，该列表不渲染，仅多一次请求无害
-      const s = useUserStore.getState();
-      const localNone = !(s.currentAccount === 'operator' || s.userInfo?.wqUser?.userType === 1) && !s.userInfo?.cpId;
-      if (localNone) fetchNoneList(1, false);
-    }, [loadSummary, fetchNoneList]),
+      // 三版式首页都渲染分页列表（超管/员工版由 Top2 预览扩为整页），每次入页回第一页
+      fetchHappenList(1, false);
+    }, [loadSummary, fetchHappenList]),
   );
 
-  /** 下拉刷新（无企业版）：分页回第一页 + 刷新 summary 计数 */
+  /** 下拉刷新：分页回第一页 + 刷新 summary 计数 */
   const onRefresh = useCallback(() => {
     loadSummary();
-    fetchNoneList(1, false, true);
-  }, [loadSummary, fetchNoneList]);
+    fetchHappenList(1, false, true);
+  }, [loadSummary, fetchHappenList]);
 
   /** 上拉加载更多 */
   const loadMore = useCallback(() => {
-    if (nonePage < nonePages) fetchNoneList(nonePage + 1, true);
-  }, [fetchNoneList, nonePage, nonePages]);
+    if (happenPage < happenPages) fetchHappenList(happenPage + 1, true);
+  }, [fetchHappenList, happenPage, happenPages]);
   const expressCount = summary?.directionCounts?.confirmed ?? 0;
   const aiCount = summary?.directionCounts?.pending ?? 0;
 
@@ -148,8 +146,13 @@ export default function LinkPage() {
   })();
   const isOperator = linkRole === 'OPERATOR';
   const isStaff = linkRole === 'STAFF';
-  /** 超管/员工版简单列表取 summary.happening；无企业版富列表取分页接口 */
-  const opportunities: Opportunity[] = isStaff || isOperator ? (summary?.happening ?? []).map(mapOpportunity) : noneList;
+  /** 超管/员工版：分页首屏未返回前先用 summary.happening Top2 兜底（避免空白），返回后整页滚动加载 */
+  const opportunities: Opportunity[] =
+    isStaff || isOperator
+      ? happenList.length > 0
+        ? happenList
+        : (summary?.happening ?? []).map(mapOpportunity)
+      : happenList;
 
   /** 产业正在发生标题行（17px Demibold + 查看更多） */
   const renderSectionHeader = () => (
@@ -305,27 +308,25 @@ export default function LinkPage() {
         scrollEventThrottle={16}
         onScroll={({ nativeEvent }) => {
           const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
-          // 无企业版：大标题滚走后切折叠头部；距底 200 触发加载更多
-          if (linkRole === 'NONE') {
-            // iOS 带 contentInset 时静止 y=-insets.top，补上后再比较阈值
-            setCollapsed(contentOffset.y + (isIOS ? insets.top : 0) > scaleSizeH(90));
-            if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 200) {
-              loadMore();
-            }
+          if (linkRole !== 'NONE') return;
+          // 无企业版：大标题滚走后切折叠头部
+          // iOS 带 contentInset 时静止 y=-insets.top，补上后再比较阈值
+          setCollapsed(contentOffset.y + (isIOS ? insets.top : 0) > scaleSizeH(90));
+          // 仅无企业版上拉加载（其首页即完整列表）；超管/员工版只放首屏，更多走「查看更多」
+          if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 200) {
+            loadMore();
           }
         }}
         refreshControl={
-          linkRole === 'NONE' ? (
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={PRIMARY}
-              // 安卓菊花颜色走 colors（tintColor 仅 iOS 有效，缺省浅色在浅底上不可见）
-              colors={[PRIMARY]}
-              // 安卓菊花默认从 y=0（状态栏后）弹出，下移避开
-              progressViewOffset={isIOS ? 0 : insets.top + scaleSizeH(10)}
-            />
-          ) : undefined
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={PRIMARY}
+            // 安卓菊花颜色走 colors（tintColor 仅 iOS 有效，缺省浅色在浅底上不可见）
+            colors={[PRIMARY]}
+            // 安卓菊花默认从 y=0（状态栏后）弹出，下移避开
+            progressViewOffset={isIOS ? 0 : insets.top + scaleSizeH(10)}
+          />
         }
       >
         {/* ============ 超管版：发合作信号 Hero ============ */}
