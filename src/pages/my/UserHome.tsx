@@ -320,17 +320,6 @@ export default function UserHome() {
       Extrapolation.CLAMP,
     ),
   }));
-  const tabCornerRadius = scaleSizeW(20);
-  // 昵称栏展开时同步收起标签栏圆角，吸顶后与导航栏连成完整白底。
-  const tabCardStyle = useAnimatedStyle(() => {
-    const radius = interpolate(
-      scrollY.value,
-      [Math.max(headerHSV.value - STICKY_NICK_H, 0), Math.max(headerHSV.value, 1)],
-      [tabCornerRadius, 0],
-      Extrapolation.CLAMP,
-    );
-    return { borderTopLeftRadius: radius, borderTopRightRadius: radius };
-  });
   /** 吸顶途中背景由透明渐变为白色（状态栏占位 + 昵称栏共用） */
   const topBarStyle = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(
@@ -562,7 +551,7 @@ export default function UserHome() {
                 </View>
               </Reanimated.View>
               <Reanimated.View
-                style={[styles.tabCard, tabCardStyle]}
+                style={styles.tabCard}
                 onLayout={e => setTabBarH(e.nativeEvent.layout.height)}
               >
                 <View style={styles.tabBar}>
@@ -758,10 +747,11 @@ const styles = StyleSheet.create({
   gradientShade: {
     backgroundColor: 'rgba(0,0,0,0.2)',
   },
-  /** 新版头部白区（figma 4476:10283）：渐变底以下到 tab 行 */
+  /** 新版头部白区（figma 4476:10283）：渐变底以下到 tab 行。
+   *  figma 关注按钮底→tab 文字顶 20，tabItem 自带 12 上 padding，此处补余量 8 */
   headWhite: {
     backgroundColor: '#FFFFFF',
-    paddingBottom: scaleSizeH(30),
+    paddingBottom: scaleSizeH(8),
   },
   statsRow: {
     flexDirection: 'row',
@@ -775,11 +765,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: scaleSizeW(5),
   },
-  /** 数据行（figma 4476:10495）：数字主色蓝 500、标签灰 */
+  /** 数据行（figma 4476:10495）：数字黑色 Demibold、标签灰 */
   statNum: {
     fontSize: setSpText(14),
     fontWeight: '500',
-    color: BLUE,
+    color: '#000000',
     lineHeight: setSpText(20),
   },
   statLabel: {
@@ -833,20 +823,21 @@ const styles = StyleSheet.create({
   },
   stickyNickInner: {
     height: STICKY_NICK_H,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: scaleSizeW(85),
   },
+  /** 吸顶栏昵称：一行显示，过长省略；徽标（不缩）优先于昵称 */
   stickyName: {
     fontSize: setSpText(17),
     fontWeight: '500',
     color: '#000000',
-    textAlign: 'center',
+    flexShrink: 1,
   },
+  /** tab 行白底卡片（figma 他人主页：平直无圆角，与「我的」一致） */
   tabCard: {
     backgroundColor: '#fff',
-    borderTopLeftRadius: scaleSizeW(20),
-    borderTopRightRadius: scaleSizeW(20),
     overflow: 'hidden',
   },
   tabBar: {

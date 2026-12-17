@@ -534,10 +534,12 @@ export default function My() {
             <Animated.View>
               <Reanimated.View style={[styles.stickyNick, nickStyle]}>
                 <View style={styles.stickyNickInner}>
-                  <Text style={styles.stickyName} numberOfLines={1}>
-                    {displayName === '未登录' ? '' : displayName}
-                  </Text>
-                  {displayName !== '未登录' && <UserIdentityBadges user={badgeUser} />}
+                  <View style={styles.stickyNameGroup}>
+                    <Text style={styles.stickyName} numberOfLines={1}>
+                      {displayName === '未登录' ? '' : displayName}
+                    </Text>
+                    {displayName !== '未登录' && <UserIdentityBadges user={badgeUser} />}
+                  </View>
                   <View style={styles.stickyIcons}>
                     {canSwitchAccount && (
                       <TouchableOpacity activeOpacity={0.7} hitSlop={8} onPress={openSwitchAccount} accessibilityRole="button" accessibilityLabel="切换账号">
@@ -724,16 +726,17 @@ const styles = StyleSheet.create({
     right: -6,
   },
 
-  /** 新版头部白区（figma 4439:8468）：渐变底以下到 tab 行 */
+  /** 新版头部白区（figma 4439:8468）：渐变底以下到 tab 行。
+   *  figma 工具行底→tab 文字顶 30，tabItem 自带 12 上 padding，此处补余量 18 */
   headWhite: {
     backgroundColor: '#FFFFFF',
-    paddingBottom: scaleSizeH(30),
+    paddingBottom: scaleSizeH(18),
   },
   entryCards: {
     flexDirection: 'row',
     gap: scaleSizeW(10),
     paddingHorizontal: scaleSizeW(16),
-    marginTop: scaleSizeH(10),
+    marginTop: scaleSizeH(13),
   },
   entryCard: {
     flex: 1,
@@ -754,7 +757,7 @@ const styles = StyleSheet.create({
   entryCardSub: {
     fontSize: setSpText(10),
     color: 'rgba(0,0,0,0.5)',
-    marginTop: scaleSizeH(2),
+    marginTop: scaleSizeH(4),
   },
   statsRow: {
     flexDirection: 'row',
@@ -768,11 +771,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: scaleSizeW(5),
   },
-  /** 数据行（figma 4476:10272）：数字主色蓝 500、标签灰 */
+  /** 数据行（figma 4476:10272）：数字黑色 Demibold、标签灰 */
   statNum: {
     fontSize: setSpText(14),
     fontWeight: '500',
-    color: BLUE,
+    color: '#000000',
     lineHeight: scaleSizeH(20),
   },
   statLabel: {
@@ -795,12 +798,13 @@ const styles = StyleSheet.create({
   },
   entriesRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSizeW(28),
     paddingHorizontal: scaleSizeW(16),
     marginTop: scaleSizeH(25),
   },
-  // 等宽分布：任意数量入口（业务员工作台显隐导致 3/4 个）都能均分撑满整行
+  /** 入口项（figma 4439:8496）：图标 24 上、文字 12 下，纵向 gap 2，左对齐 hug */
   entryItem: {
-    flex: 1,
     alignItems: 'center',
     gap: scaleSizeH(2),
   },
@@ -837,12 +841,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: scaleSizeW(16),
   },
+  /** 吸顶栏左组：昵称 + 徽标紧跟（徽标不被图标组挤到右侧） */
+  stickyNameGroup: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginRight: scaleSizeW(12),
+  },
   stickyName: {
     fontSize: setSpText(17),
     fontWeight: '500',
     color: '#000000',
-    flex: 1,
-    marginRight: scaleSizeW(12),
+    flexShrink: 1,
   },
   stickyIcons: {
     flexDirection: 'row',

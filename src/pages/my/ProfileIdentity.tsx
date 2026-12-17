@@ -56,7 +56,7 @@ export default function ProfileIdentity({ user, displayName, badgeUser, onNamePr
         <View style={styles.accountRow}>
           {!!account && (
             <TouchableOpacity
-              style={styles.accountCopy}
+              style={styles.accountChip}
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel={`复制联诚号 ${account}`}
@@ -72,8 +72,11 @@ export default function ProfileIdentity({ user, displayName, badgeUser, onNamePr
               </Svg>
             </TouchableOpacity>
           )}
-          {!!account && !!region && <View style={styles.accountDivider} />}
-          {!!region && <Text style={styles.account} numberOfLines={1}>IP: {region}</Text>}
+          {!!region && (
+            <View style={styles.accountChip}>
+              <Text style={styles.account} numberOfLines={1}>IP: {region}</Text>
+            </View>
+          )}
         </View>
       )}
       {!!user?.des && <Text style={styles.signature}>{user.des}</Text>}
@@ -89,7 +92,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     marginTop: -scaleSizeH(PROFILE_HEAD.avatarOverlap),
-    height: scaleSizeH(PROFILE_HEAD.avatarSize - PROFILE_HEAD.avatarOverlap),
+    // 行高由头像（90）自然撑开：行底 = 白区顶 +59（= 头像底，figma 189），
+    // 右槽按钮 flex-end 底与头像底对齐；此前写死 59 高会把整体抬高 31px。
   },
   avatar: {
     width: AVATAR,
@@ -107,9 +111,18 @@ const styles = StyleSheet.create({
     marginTop: scaleSizeH(20),
   },
   nickname: { flexShrink: 1, fontSize: setSpText(20), lineHeight: setSpText(24), fontWeight: '600', color: '#000000' },
-  accountRow: { flexDirection: 'row', alignItems: 'center', gap: scaleSizeW(6), marginTop: scaleSizeH(10) },
-  accountCopy: { flexDirection: 'row', alignItems: 'center', gap: scaleSizeW(4), flexShrink: 1 },
-  account: { flexShrink: 1, fontSize: setSpText(12), color: '#6C6C6C' },
-  accountDivider: { width: 1, height: scaleSizeH(10), backgroundColor: '#D9D9D9' },
+  accountRow: { flexDirection: 'row', alignItems: 'center', gap: scaleSizeW(5), marginTop: scaleSizeH(10) },
+  /** 账号/IP 灰底胶囊（figma 4476:10279）：高 20、圆角 5、横向 padding 5，文字→复制图标 gap 3 */
+  accountChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSizeW(3),
+    height: scaleSizeH(20),
+    paddingHorizontal: scaleSizeW(5),
+    borderRadius: scaleSizeW(5),
+    backgroundColor: '#F6F7FB',
+    flexShrink: 1,
+  },
+  account: { flexShrink: 1, fontSize: setSpText(12), lineHeight: setSpText(20), color: '#6C6C6C' },
   signature: { fontSize: setSpText(14), lineHeight: setSpText(24), color: '#6C6C6C', marginTop: scaleSizeH(20) },
 });
