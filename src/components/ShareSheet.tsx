@@ -5,6 +5,7 @@ import { shareWebpage } from 'native-wechat';
 import Toast from 'react-native-toast-message';
 import AppBottomSheet from '@/components/AppBottomSheet';
 import { initWechat, isWechatAvailable } from '@/utils/wechat';
+import { markSelfCopiedLink } from '@/utils/clipboardLink';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { LinkIcon, MomentsIcon, WechatIcon } from '@/pages/square/bbsDetail/sheetIcons';
 
@@ -86,6 +87,8 @@ const ShareSheet = forwardRef<ShareSheetHandle, ShareSheetProps>(function ShareS
   const copyLink = useCallback(() => {
     sheetRef.current?.dismiss();
     Clipboard.setString(url);
+    // 规则6：登记自己复制的链接，回到前台剪贴板识别不弹提示
+    markSelfCopiedLink(url);
     Toast.show({ type: 'success', text1: '链接已复制' });
   }, [url]);
 

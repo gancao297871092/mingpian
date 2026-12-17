@@ -15,6 +15,7 @@ import {
 import { AppAlert } from '@/components/AppAlert';
 import AppImage from '@/components/AppImage';
 import { UserIdentityBadges, badgeUserFromVo } from '@/components/badge/UserBadge';
+import { markSelfCopiedLink } from '@/utils/clipboardLink';
 import { Carousel } from 'react-native-reanimated-carousel';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -1315,6 +1316,8 @@ export default function BbsDetail() {
         shareBbsToWechat(0);
       } else if (action === 'link') {
         Clipboard.setString(bbsShareUrl);
+        // 规则6：登记自己复制的链接，回到前台剪贴板识别不弹提示
+        markSelfCopiedLink(bbsShareUrl);
         Toast.show({ type: 'success', text1: '链接已复制' });
       } else if (action === 'shareImage') {
         navigation.navigate('bbsShareImage', { id: route.params.id });

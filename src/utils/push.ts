@@ -14,6 +14,7 @@ import {
   type JPushNotificationEvent,
 } from '@/native/JPush';
 import { goUserHome, navigationRef } from '@/route/navigationRef';
+import { markBbsLinkOpened } from '@/utils/clipboardLink';
 import { useMessageUnreadStore } from '@/store/message';
 import { useUserStore } from '@/store/user';
 
@@ -74,12 +75,17 @@ function routeNotice(p: Record<string, any>): void {
       break;
     case 2: // 动态被评论
     case 3: // 动态/评论被点赞
-      if (bizId) navigationRef.navigate('bbsDetail', { id: String(bizId) });
-      else openMessageCenter('interaction');
+      if (bizId) {
+        // 与剪贴板弹窗互斥：经 Push 进入详情的动态不再重复提示
+        markBbsLinkOpened(String(bizId));
+        navigationRef.navigate('bbsDetail', { id: String(bizId) });
+      } else openMessageCenter('interaction');
       break;
     case 4: // 动态管理员审核通知
-      if (bizId) navigationRef.navigate('bbsDetail', { id: String(bizId) });
-      else openMessageCenter('system');
+      if (bizId) {
+        markBbsLinkOpened(String(bizId));
+        navigationRef.navigate('bbsDetail', { id: String(bizId) });
+      } else openMessageCenter('system');
       break;
     case 5: // 商机更新
       if (bizId) navigationRef.navigate('opportunityDetail', { opportunityId: bizId });

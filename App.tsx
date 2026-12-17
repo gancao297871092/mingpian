@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Image, Platform, StatusBar, StyleSheet } from 'react-native';
+import { Animated, AppState, Image, Linking, Platform, StatusBar, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -14,6 +14,8 @@ import { BindPhoneSheetHost } from '@/components/BindPhoneSheet';
 import { OperatorSessionExpiredHost, SwitchAccountSheetHost } from '@/components/SwitchAccountSheet';
 import { PushBannerHost } from '@/components/PushBanner';
 import { AppUpdateDialogHost } from '@/components/AppUpdateDialog';
+import { BbsLinkPromptHost, checkClipboardBbsLink } from '@/components/BbsLinkPromptDialog';
+import { extractBbsId, isClipPromptEnabled, markBbsLinkOpened } from '@/utils/clipboardLink';
 import { checkAppUpdate } from '@/utils/appUpdate';
 import { initWechat } from '@/utils/wechat';
 import { initPhoneLogin } from '@/native/PhoneLogin';
@@ -114,6 +116,52 @@ function Root() {
     return () => subscription.remove();
   }, [consented]);
 
+  // 规则4 + 链接直达互斥：App 经链接（深链/universal link）唤起时，
+  // 登记该动态 id 不再重复弹，且屏蔽本次启动的剪贴板检测（避免刚进详情页头顶又盖同内容弹窗）
+  const coldStartViaLink = useRef(false);
+  const [initialUrlChecked, setInitialUrlChecked] = useState(false);
+  useEffect(() => {
+    if (!consented) return;
+    const markFromUrl = (url?: string | null) => {
+      const id = extractBbsId(url);
+      if (id) markBbsLinkOpened(id);
+    };
+    Linking.getInitialURL()
+      .then(url => {
+        if (url) coldStartViaLink.current = true;
+        markFromUrl(url);
+      })
+      .catch(() => {})
+      .finally(() => setInitialUrlChecked(true));
+    const subscription = Linking.addEventListener('url', ({ url }) => markFromUrl(url));
+    return () => subscription.remove();
+  }, [consented]);
+
+  // 剪贴板动态识别（规则5：启动屏消失即首页已就绪后再提示，不在启动页弹）：
+  // 启动检测一次 + 每次回前台检测（iOS 先 URL 预检，内容变化才真正校验，同内容零开销）
+  useEffect(() => {
+    console.log('[clipLink] 检测挂载 consented=' + consented + ' splashHidden=' + splashHidden + ' initialUrlChecked=' + initialUrlChecked);
+    if (!consented || !splashHidden || !initialUrlChecked) return;
+    if (!isClipPromptEnabled()) return;
+    // 本次系链接直达唤起：跳过启动检测（后续回前台仍正常检测）
+    if (coldStartViaLink.current) {
+      console.log('[clipLink] 跳过本次启动检测（链接直达唤起互斥）');
+      coldStartViaLink.current = false;
+    } else {
+      checkClipboardBbsLink();
+    }
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') return;
+      // Android 10+ 回前台瞬间窗口未获焦会读到空：延迟 300ms 再读（小红书 100ms 轮询的 JS 近似）
+      if (Platform.OS === 'android') {
+        setTimeout(() => checkClipboardBbsLink(), 300);
+      } else {
+        checkClipboardBbsLink();
+      }
+    });
+    return () => subscription.remove();
+  }, [consented, splashHidden, initialUrlChecked]);
+
   // iOS：原生启动屏独立隐藏，不能依赖 consented——首次启动未同意时若启动屏不消失，会一直盖住隐私弹窗导致协议点不到
   useEffect(() => {
     if (Platform.OS === 'android') return;
@@ -139,6 +187,7 @@ function Root() {
       <Toast config={toastConfig} topOffset={80} />
       <PushBannerHost />
       <AppUpdateDialogHost />
+      <BbsLinkPromptHost />
       {!consented && splashHidden && (
         <PrivacyConsentGate
           onAgree={() => {
