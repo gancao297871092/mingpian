@@ -14,7 +14,7 @@ const RED = '#EF4444';
 
 /** 与账号注销须知同步区分个人号及企业运营号。 */
 const CANCEL_NOTES = [
-  '个人号无法恢复，联诚号永久作废，不再分配',
+  '个人号无法恢复，万企号永久作废，不再分配',
   '普通运营号自动解绑，运营号及其业务数据归企业所有。绑定超管运营号的，请先移交超管或解散企业',
   '个人实名认证、职位认证及企业成员关系将解除，认证材料按法规处理',
   '动态、关系、名片及分享链等将删除、解除或失效',
@@ -91,7 +91,7 @@ export default function AccountCancelWarning() {
               style={styles.agreeLink}
               onPress={() => navigation.navigate('agreement', { type: 'cancelNotice', title: '账号注销须知' })}
             >
-              《联诚采信账号注销须知》
+              《万企佳连账号注销须知》
             </Text>
           </Text>
         </View>

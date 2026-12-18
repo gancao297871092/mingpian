@@ -1298,7 +1298,7 @@ export default function Publish() {
         <View style={styles.aiCard}>
           <Text style={styles.aiTitle}>AI产业连接说明</Text>
           <Text style={styles.aiBody}>
-            开启后，AI会分析你公开发布的内容，识别需求/能力并同步到联诚链接，同时为你推荐潜在合作。
+            开启后，AI会分析你公开发布的内容，识别需求/能力并同步到链接，同时为你推荐潜在合作。
           </Text>
           <Text style={styles.aiList}>
             {'  - 不会根据推测替你发布采购需求\n  - 不会自动联系其他企业\n  - 本页开关仅对本条动态生效，不会改设置里的默认值\n  - 修改默认值请到：我的 > 设置 > 隐私与权限 > AI产业连接'}

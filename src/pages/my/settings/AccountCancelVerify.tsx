@@ -99,7 +99,7 @@ export default function AccountCancelVerify() {
           <Text style={styles.sheetDesc}>账号注销后不可恢复，请确认你已了解以下影响：</Text>
           <View style={styles.sheetCard}>
             <Text style={styles.sheetCardText}>
-              {'  - 个人号无法恢复，联诚号永久作废，不再分配\n  - 普通运营号自动解绑，运营号及业务数据归企业所有\n  - 个人动态、关系、合作权限等将按规则删除、匿名或关闭，请提前完成交接\n  - 同手机号重新注册不会恢复原账号任何数据与权益'}
+              {'  - 个人号无法恢复，万企号永久作废，不再分配\n  - 普通运营号自动解绑，运营号及业务数据归企业所有\n  - 个人动态、关系、合作权限等将按规则删除、匿名或关闭，请提前完成交接\n  - 同手机号重新注册不会恢复原账号任何数据与权益'}
             </Text>
           </View>
           <View style={styles.sheetBtnRow}>

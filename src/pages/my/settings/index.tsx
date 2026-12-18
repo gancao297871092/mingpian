@@ -124,7 +124,7 @@ export default function Settings() {
           title="关于"
           rows={[
             { label: '帮助与客服', icon: <SettingHelpIcon />, onPress: () => navigation.navigate('helpCenter') },
-            { label: '关于联诚采信', icon: <SettingAboutIcon />, onPress: () => navigation.navigate('aboutUs') },
+            { label: '关于万企佳连', icon: <SettingAboutIcon />, onPress: () => navigation.navigate('aboutUs') },
           ]}
         />
         <Section
@@ -141,8 +141,8 @@ export default function Settings() {
             <Text accessibilityRole="link" style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'thirdInfoShare' })}>《第三方信息共享清单》</Text>
           </View>
           <View style={styles.footerRow}>
-            <Text accessibilityRole="link" style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'userSure' })}>《联诚采信用户服务协议》</Text>
-            <Text accessibilityRole="link" style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'privates' })}>《联诚采信隐私政策》</Text>
+            <Text accessibilityRole="link" style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'userSure' })}>《万企佳连用户服务协议》</Text>
+            <Text accessibilityRole="link" style={styles.footerLink} onPress={() => navigation.navigate('agreement', { type: 'privates' })}>《万企佳连隐私政策》</Text>
           </View>
         </View>
       </ScrollView>

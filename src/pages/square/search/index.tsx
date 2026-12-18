@@ -327,7 +327,7 @@ export default function SearchPage() {
           const list = userPick.list.map(mapUser);
           setUsers(prev => {
             if (pageNum === 1) return list;
-            // 完整联诚号命中时，接口会在每一页置顶同一个用户。
+            // 完整万企号命中时，接口会在每一页置顶同一个用户。
             const seen = new Set(prev.map(user => user.id));
             return [...prev, ...list.filter(user => !seen.has(user.id))];
           });
@@ -705,7 +705,7 @@ export default function SearchPage() {
           <UserIdentityBadges user={item.badgeUser} />
         </View>
         <Text style={styles.userMeta}>粉丝 {item.fansCount}</Text>
-        {!!item.lcNo && <Text style={styles.userMeta} numberOfLines={1}>联诚号：{item.lcNo}</Text>}
+        {!!item.lcNo && <Text style={styles.userMeta} numberOfLines={1}>万企号：{item.lcNo}</Text>}
       </View>
       <PermissionButton
         activeOpacity={0.8}

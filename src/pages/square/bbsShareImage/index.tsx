@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Image as RNImage,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -200,11 +201,16 @@ export default function BbsShareImage() {
                   <View style={styles.divider} />
                   <View style={styles.footerRow}>
                     <View style={styles.footerLeft}>
-                      <RNImage
-                        source={require('@/assets/share/logo.png')}
-                        style={styles.logo}
-                        resizeMode="contain"
-                      />
+                      {/* 品牌行：渐变 LC 图标 + 宋体品牌名（figma 4560:10459） */}
+                      <View style={styles.brandRow}>
+                        <RNImage
+                          source={require('@/assets/share/lc-logo.png')}
+                          style={styles.brandIcon}
+                          resizeMode="contain"
+                        />
+                        <Text style={styles.brandName}>万企佳连</Text>
+                      </View>
+                      {/* slogan 与图标左缘对齐（footerLeft 从卡片 padding 边起排） */}
                       <Text style={styles.slogan}>让真实产业动态，连接可信合作。</Text>
                     </View>
                     <QRCode
@@ -368,9 +374,21 @@ const styles = StyleSheet.create({
   footerLeft: {
     flexShrink: 1,
   },
-  logo: {
-    width: scaleSizeW(119),
-    height: scaleSizeW(38),
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSizeW(3),
+  },
+  brandIcon: {
+    width: scaleSizeW(30),
+    height: scaleSizeW(30),
+  },
+  brandName: {
+    fontSize: setSpText(20),
+    color: '#000000',
+    // 设计为方正大标宋（FZDaBiaoSong），RN 用系统宋体近似
+    fontFamily: Platform.OS === 'ios' ? 'Songti SC' : 'serif',
+    fontWeight: '600',
   },
   slogan: {
     fontSize: setSpText(10),

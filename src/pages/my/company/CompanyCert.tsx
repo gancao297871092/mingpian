@@ -482,7 +482,7 @@ function Step1({ onNext }: { onNext: (d: CertBase) => void }) {
         </TouchableOpacity>
         <Text style={styles.agreeNote}>
           点击下一步，即同意
-          <Text style={styles.noteLink} onPress={() => navigation.navigate('agreement', { type: 'cpSure', title: '服务协议' })}>《联诚采信企业认证服务协议》</Text>
+          <Text style={styles.noteLink} onPress={() => navigation.navigate('agreement', { type: 'cpSure', title: '服务协议' })}>《万企佳连企业认证服务协议》</Text>
         </Text>
       </BottomBar>
       <LicenseSampleModal visible={sampleVisible} onClose={() => setSampleVisible(false)} />

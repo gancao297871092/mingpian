@@ -57,7 +57,7 @@ export const COMPANY_MENUS: CompanyMenu[] = [
   {
     id: 'm1',
     name: '平台概览',
-    content: '一、核心资源\n联诚采信聚焦产业融通与数字信用，为企业提供可展示、可触达、可转化的数字化经营能力。',
+    content: '一、核心资源\n万企佳连聚焦产业融通与数字信用，为企业提供可展示、可触达、可转化的数字化经营能力。',
   },
   { id: 'm2', name: '功能体系', content: '' },
 ];

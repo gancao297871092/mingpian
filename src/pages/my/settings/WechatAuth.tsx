@@ -89,7 +89,7 @@ export default function WechatAuth() {
 
   return (
     <SafeView backgroundColor="#FFFFFF">
-      <WhitePageTitle title="确认微信授权" subtitle="联诚采信将获取你的微信公开身份信息，用于绑定微信账号。" />
+      <WhitePageTitle title="确认微信授权" subtitle="万企佳连将获取你的微信公开身份信息，用于绑定微信账号。" />
       <View style={styles.cardWrap}>
         <WechatAccountCard avatar={info.avatar} name={info.nickname || '微信用户'} desc="授权后可绑定至当前账号" />
       </View>

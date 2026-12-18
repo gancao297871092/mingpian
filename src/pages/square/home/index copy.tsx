@@ -383,7 +383,7 @@ export default function Home() {
         <View style={[styles.header, { paddingHorizontal: scaleSizeW(18) }]}>
           <View style={styles.logoRow}>
             <Image source={require('@/assets/ming/wanqi_logo.png')} style={styles.logo} />
-            <Text style={styles.logoText}>联诚采信</Text>
+            <Text style={styles.logoText}>万企佳连</Text>
           </View>
 
           <View style={styles.userRow}>

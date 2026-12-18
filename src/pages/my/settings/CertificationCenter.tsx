@@ -31,9 +31,9 @@ const AUTH_STATUS: Record<number, { label: string; color: string }> = {
 
 /** 各认证项的操作跳转与协议（对齐旧版 certification.vue） */
 const CERT_ACTION: Record<CertKey, { route: keyof RootStackParamList; agreement?: { type: 'cardSure' | 'cpSure'; name: string } }> = {
-  real: { route: 'companyRealName', agreement: { type: 'cardSure', name: '《联诚采信实名认证服务协议》' } },
-  position: { route: 'companyJoin', agreement: { type: 'cpSure', name: '《联诚采信企业认证服务协议》' } },
-  company: { route: 'companyCert', agreement: { type: 'cpSure', name: '《联诚采信企业认证服务协议》' } },
+  real: { route: 'companyRealName', agreement: { type: 'cardSure', name: '《万企佳连实名认证服务协议》' } },
+  position: { route: 'companyJoin', agreement: { type: 'cpSure', name: '《万企佳连企业认证服务协议》' } },
+  company: { route: 'companyCert', agreement: { type: 'cpSure', name: '《万企佳连企业认证服务协议》' } },
 };
 
 interface CertItem {

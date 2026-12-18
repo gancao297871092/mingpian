@@ -54,7 +54,7 @@ export function personalInfo(info: UserInfo | null, operator: boolean, drafts: n
       { name: '相机与麦克风', purpose: '拍摄照片、录制有声视频或通过摄像头核验人脸', scene: '拍摄、发布动态及选择人脸识别时' },
       { name: '通讯录', purpose: '写入所选名片的联系人信息', scene: '主动将名片保存到系统通讯录时' },
       { name: '消息通知', purpose: '接收互动、合作等消息提醒', scene: '推送消息时' },
-      { name: '剪贴板', purpose: '写入用户选择复制的内容', scene: '主动复制联诚号、联系方式或分享链接时' },
+      { name: '剪贴板', purpose: '写入用户选择复制的内容', scene: '主动复制万企号、联系方式或分享链接时' },
     ] },
   ];
 }

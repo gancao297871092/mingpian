@@ -13,7 +13,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme';
 import { NavBackButton } from '@/components/NavHeader';
-import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
+import { scaleSizeH, scaleSizeW, setSpText, SCREEN_WIDTH } from '@/utils/screenUtils';
 import { isWechatAvailable, isWechatConfigured, wechatLogin } from '@/utils/wechat';
 import { PhoneIcon, WechatIcon } from '@/assets/login/icons';
 import type { RootStackParamList } from '@/route/map';
@@ -199,11 +199,10 @@ export default function LoginHome({ navigation }: Props) {
           <NavBackButton onPress={() => navigation.goBack()} />
         </View>
       )}
+      {/* 品牌区：与启动页同款组合图（手写体万企佳连+slogan），figma 4560:10396 */}
       <View style={styles.brand}>
-        <Image source={require('@/assets/login/logo.png')} style={styles.logo} />
-        <Image source={require('@/assets/login/brand-title.png')} style={styles.brandName} />
+        <Image source={require('@/assets/login/brand-splash.png')} style={styles.brandImage} resizeMode="contain" />
       </View>
-      <Text style={styles.slogan}>让中国好企业被看见</Text>
 
       <View style={styles.footer}>
         <TouchableOpacity
@@ -274,28 +273,13 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   brand: {
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: scaleSizeW(10),
     marginTop: scaleSizeH(160),
   },
-  logo: {
-    width: scaleSizeW(45),
-    height: scaleSizeW(45),
-    resizeMode: 'contain',
-  },
-  brandName: {
-    // 设计稿为特殊字体（SF Pro Bold 渲染），RN 文本无法复刻，直接用 Figma 导出图（figma 3:271，1.登录首页）
-    width: scaleSizeW(128),
-    height: scaleSizeH(31),
-    resizeMode: 'contain',
-  },
-  slogan: {
-    marginTop: scaleSizeH(12),
-    fontSize: setSpText(14),
-    color: '#323232',
-    textAlign: 'center',
+  brandImage: {
+    // 组合图比例 244.4:111.77（Figma 启动页稿），宽取屏宽 60%
+    width: SCREEN_WIDTH * 0.6,
+    height: SCREEN_WIDTH * 0.6 * (111.77 / 244.4),
   },
   footer: {
     marginTop: 'auto',

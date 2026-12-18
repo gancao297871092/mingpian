@@ -648,7 +648,7 @@ export default function My() {
         ref={shareSheetRef}
         url={shareUrl}
         title={`${shareName}的主页`}
-        description={cpName || wqUser?.des || '来万企佳联查看 Ta 的动态'}
+        description={cpName || wqUser?.des || '来万企佳连查看 Ta 的动态'}
         coverUrl={wqUser?.avatar}
       />
       {/* 「认证账号」弹窗：员工时间行用入企时间，运营号/实名用实名通过时间；空则该行隐藏 */}

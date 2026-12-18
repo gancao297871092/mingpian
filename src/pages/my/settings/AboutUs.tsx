@@ -26,7 +26,7 @@ export default function AboutUs() {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         <View style={styles.brand}>
           <Image source={require('@/assets/my/settings/app-logo.png')} style={styles.logo} />
-          <Text style={styles.appName}>联诚采信</Text>
+          <Text style={styles.appName}>万企佳连</Text>
           {/* 原生版本号（项目版本号）：V1.0.1（2）；JS 版本为 package.json 版本，热更排查用 */}
           <Text style={styles.version}>
             {`V${nativeVersion}${nativeBuild ? `（${nativeBuild}）` : ''}`}

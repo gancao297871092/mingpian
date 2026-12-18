@@ -54,7 +54,7 @@ function AgreementRow({ agreed, onToggle }: { agreed: boolean; onToggle: () => v
       <Text style={styles.agreeText}>
         我已阅读并同意
         <Text style={styles.agreeLink} onPress={() => navigation.navigate('agreement', { type: 'cardSure', title: '服务协议' })}>
-          《联诚采信实名认证服务协议》
+          《万企佳连实名认证服务协议》
         </Text>
         ，并授权平台校验我的实名信息
       </Text>

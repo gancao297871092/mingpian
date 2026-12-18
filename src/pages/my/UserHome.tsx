@@ -666,7 +666,7 @@ export default function UserHome() {
         ref={shareSheetRef}
         url={shareUrl}
         title={`${shareName}的主页`}
-        description={profile?.cpName || wqUser?.des || '来万企佳联查看 Ta 的动态'}
+        description={profile?.cpName || wqUser?.des || '来万企佳连查看 Ta 的动态'}
         coverUrl={wqUser?.avatar}
       />
       {/* 「认证账号」弹窗：预览/自己主页显示「前往认证中心」条；员工时间行用入企时间 */}

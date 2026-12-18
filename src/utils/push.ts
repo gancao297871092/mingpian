@@ -193,7 +193,7 @@ function handleNotificationEvent(e: JPushNotificationEvent): void {
     useMessageUnreadStore.getState().fetchUnread();
     const params = extractPushParams(e.extras);
     showInAppPush({
-      title: e.title || '联诚采信',
+      title: e.title || '万企佳连',
       content: e.content || '',
       onPress: () => routeByParams(params),
     });

@@ -70,7 +70,7 @@ export default function PrivacyConsentGate({ onAgree }: PrivacyConsentGateProps)
             <>
               <Text style={styles.title}>用户协议与隐私政策</Text>
               <Text style={styles.body}>
-                感谢你使用联诚采信！我们非常重视你的个人信息和隐私保护。{'\n\n'}
+                感谢你使用万企佳连！我们非常重视你的个人信息和隐私保护。{'\n\n'}
                 请你仔细阅读并同意
                 <Text style={styles.link} onPress={() => openAgreement('userSure', '用户协议')}>
                   《用户协议》
