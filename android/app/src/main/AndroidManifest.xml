@@ -99,10 +99,11 @@
       android:exported="false"
       android:launchMode="singleTop"
       android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <!-- 注意：SDK 协议点击的 Intent 只有 action（协议 URL 放在 extra "url" 里，无 data），
+           此处不可加 <data> 约束，否则匹配失败点击无反应 -->
       <intent-filter>
         <action android:name="com.wqlccx.com.action.AGREEMENT" />
         <category android:name="android.intent.category.DEFAULT" />
-        <data android:scheme="lccx" android:host="agreement" />
       </intent-filter>
     </activity>
 
