@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AppImage from '@/components/AppImage';
 import LinearGradient from 'react-native-linear-gradient';
 import Toast from 'react-native-toast-message';
@@ -7,6 +7,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
+import { storageUtils } from '@/utils/storage';
 import { API } from '@/api';
 import type { LinkHomeSummary, LinkOpportunityItem } from '@/api';
 import { useUserStore } from '@/store/user';
@@ -45,6 +46,26 @@ interface Opportunity {
 
 const PAGE_SIZE = 10;
 
+type LinkRole = 'NONE' | 'STAFF' | 'OPERATOR';
+
+/**
+ * linkRole 按用户缓存（MMKV）：链接页三版式（超管/员工/无企业）由接口 linkRole 决定，
+ * 接口返回前先按本地身份兜底会出现「一版跳另一版」。缓存后再次进 tab 即刻命中正确版式；
+ * 首访（无缓存）在版式确定前显示轻加载，不渲染任何一版。
+ */
+const ROLE_CACHE_PREFIX = 'linkRoleCache:';
+function readCachedRole(userId?: number | string | null): LinkRole | null {
+  if (userId == null) return null;
+  const v = storageUtils.getString(`${ROLE_CACHE_PREFIX}${userId}`);
+  return v === 'NONE' || v === 'STAFF' || v === 'OPERATOR' ? v : null;
+}
+function writeCachedRole(userId: number | string | null | undefined, role?: string) {
+  if (userId == null) return;
+  if (role === 'NONE' || role === 'STAFF' || role === 'OPERATOR') {
+    storageUtils.set(`${ROLE_CACHE_PREFIX}${userId}`, role);
+  }
+}
+
 /** 接口 → 列表项模型（homeSummary.happening 与 /ai/happening/list 分页共用） */
 function mapOpportunity(item: LinkOpportunityItem): Opportunity {
   const opp = item.opportunity ?? ({} as typeof item.opportunity);
@@ -79,6 +100,8 @@ export default function LinkPage() {
   const [happenPage, setHappenPage] = useState(1);
   const [happenPages, setHappenPages] = useState(1);
   const [refreshing, setRefreshing] = useState(false);
+  /** homeSummary 是否已请求完成（成败都算）：版式判定的兜底锚点 */
+  const [summaryLoaded, setSummaryLoaded] = useState(false);
   /** 上滑折叠头部（无企业版）：大标题滚走后显示居中标题+搜索图标 */
   const [collapsed, setCollapsed] = useState(false);
   const loadingRef = useRef(false);
@@ -88,10 +111,15 @@ export default function LinkPage() {
     if (!useUserStore.getState().token) return;
     API.aiDiscovery
       .homeSummary()
-      .then(res => setSummary(res.data))
+      .then(res => {
+        setSummary(res.data);
+        // linkRole 按用户缓存：下次进 tab 版式即刻确定（userId 取最新值，用户信息可能晚于本请求加载）
+        writeCachedRole(useUserStore.getState().userInfo?.wqUser?.id, res.data?.linkRole);
+      })
       .catch(() => {
         // 拦截器已提示错误
-      });
+      })
+      .finally(() => setSummaryLoaded(true));
   }, []);
 
   const fetchHappenList = useCallback(async (pageNum: number, append: boolean, isRefresh = false) => {
@@ -134,16 +162,21 @@ export default function LinkPage() {
   const aiCount = summary?.directionCounts?.pending ?? 0;
 
   /**
-   * 链接页分级（PRD V3.0）：优先用接口 linkRole；未返回（老后端/游客）时按本地身份兜底——
+   * 链接页分级（PRD V3.0）：接口 linkRole > 按用户缓存 > 本地身份兜底——
    * 运营号 OPERATOR、有企业的个人号 STAFF、其余 NONE。
    */
-  const linkRole: 'NONE' | 'STAFF' | 'OPERATOR' = (() => {
+  const userId = useUserStore(s => s.userInfo?.wqUser?.id);
+  const cachedRole = readCachedRole(userId);
+  const linkRole: LinkRole = (() => {
     if (summary?.linkRole) return summary.linkRole;
+    if (cachedRole) return cachedRole;
     const s = useUserStore.getState();
     if (s.currentAccount === 'operator' || s.userInfo?.wqUser?.userType === 1) return 'OPERATOR';
     if (s.userInfo?.cpId) return 'STAFF';
     return 'NONE';
   })();
+  /** 版式是否已确定：接口已返回（成败均可）或命中缓存。未定前不渲染任何一版，避免两版式跳变 */
+  const roleSettled = summaryLoaded || cachedRole != null;
   const isOperator = linkRole === 'OPERATOR';
   const isStaff = linkRole === 'STAFF';
   /** 超管/员工版：分页首屏未返回前先用 summary.happening Top2 兜底（避免空白），返回后整页滚动加载 */
@@ -289,6 +322,22 @@ export default function LinkPage() {
       </TouchableOpacity>
     </View>
   );
+
+  // 版式未定（首访无缓存、homeSummary 未返回）：轻加载占位，不渲染任何一版，避免「从一版跳到另一版」
+  if (!roleSettled) {
+    return (
+      <SafeView backgroundColor="#F6F7FB">
+        <AppImage
+          source={require('@/assets/link/hero-bg.png')}
+          style={[styles.heroBg, { height: (SCREEN_WIDTH * 218) / 402 }]}
+          contentFit="cover"
+        />
+        <View style={styles.loadingWrap}>
+          <ActivityIndicator color={PRIMARY} />
+        </View>
+      </SafeView>
+    );
+  }
 
   return (
     <SafeView backgroundColor="#F6F7FB">
@@ -479,6 +528,11 @@ export default function LinkPage() {
 }
 
 const styles = StyleSheet.create({
+  loadingWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   heroBg: {
     position: 'absolute',
     top: 0,
