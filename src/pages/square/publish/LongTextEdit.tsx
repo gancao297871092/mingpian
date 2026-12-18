@@ -388,14 +388,37 @@ export default function LongTextEdit({ route, navigation }: Props) {
   }, [navigation, onDone, title]);
 
   useEffect(() => {
-    if (!insertOnMount) return;
-    const timer = setTimeout(() => {
-      quillRef.current?.getLength().then((len: number) => {
-        quillRef.current?.insertText(Math.max(len - 1, 0), insertOnMount);
+    // 进入页面自动聚焦弹键盘：WebView/quill 桥就绪时间不定（冷启动常 >1s），过早 focus 会被丢弃。
+    // 用 getSelection(true)（聚焦+取选区一体）带超时轮询，直到 quill 响应后停止；带 # 话题入口在聚焦成功后插入。
+    let cancelled = false;
+    let attempts = 0;
+    const tryFocus = async () => {
+      if (cancelled) return;
+      attempts += 1;
+      try {
+        await Promise.race([
+          (quillRef.current as any).getSelection(true),
+          new Promise((_, reject) => {
+            setTimeout(() => reject(new Error('quill not ready')), 500);
+          }),
+        ]);
+        if (cancelled) return;
+        if (insertOnMount) {
+          const len = await quillRef.current?.getLength().catch(() => 1);
+          quillRef.current?.insertText(Math.max((len ?? 1) - 1, 0), insertOnMount);
+        }
         quillRef.current?.focus();
-      }).catch(() => undefined);
-    }, 600);
-    return () => clearTimeout(timer);
+      } catch {
+        if (!cancelled && attempts < 8) setTimeout(tryFocus, 500);
+      }
+    };
+    const timer = setTimeout(() => {
+      void tryFocus();
+    }, 500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

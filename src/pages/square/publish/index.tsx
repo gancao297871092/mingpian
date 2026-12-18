@@ -1449,6 +1449,8 @@ export default function Publish() {
         ) : (
         <ScrollView
           style={styles.container}
+          // 底部留白：保证「立即发布」下方有可滚动空间，不贴屏幕底边
+          contentContainerStyle={{ paddingBottom: EDIT_BOTTOM_GAP }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
