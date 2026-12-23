@@ -51,7 +51,7 @@ export interface IntentContentViewProps {
   companyGold?: boolean;
   abilities: SignalIntentAbility[];
   feeds: IntentFeedItem[];
-  contact: { name: string; title: string };
+  contact: { name: string; title: string; cover?: string };
   contactCardId?: number;
 }
 
@@ -197,13 +197,14 @@ export default function IntentContentView({
           <Text style={styles.sectionCardTitle}>本次对接人</Text>
           <View style={styles.contactRow}>
             <AppImage
-              source={require('@/assets/link/mock-avatar.png')}
+              source={contact.cover ? { uri: contact.cover } : require('@/assets/link/mock-avatar.png')}
               style={styles.contactAvatar}
               contentFit="cover"
+              recyclingKey={contact.cover}
             />
             <View style={styles.contactInfo}>
-              <Text style={styles.contactName}>{contact.name}</Text>
-              <Text style={styles.contactRole}>{contact.title}</Text>
+              <Text style={styles.contactName} numberOfLines={1}>{contact.name}</Text>
+              {!!contact.title && <Text style={styles.contactRole} numberOfLines={1}>{contact.title}</Text>}
             </View>
             <ChevronRightIcon size={12} />
           </View>

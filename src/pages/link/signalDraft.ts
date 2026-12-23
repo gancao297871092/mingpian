@@ -23,9 +23,10 @@ export interface SignalIntentDraft {
   relBbs?: number[];
   /** 能力卡名称（展示冗余，避免二次查询） */
   cardName?: string;
-  /** 对接人姓名 / 职位（展示冗余） */
+  /** 对接人姓名 / 职位 / 名片封面（展示冗余） */
   contactName?: string;
   contactTitle?: string;
+  contactCover?: string;
   /** 关联动态标题（展示冗余） */
   feedTitles?: string[];
   /** 关联动态封面图（与 feedTitles 对齐，展示冗余） */
@@ -54,6 +55,7 @@ export function parseAbilityContent(raw?: string): SignalIntentDraft | null {
       cardName: typeof data.cardName === 'string' ? data.cardName : undefined,
       contactName: typeof data.contactName === 'string' ? data.contactName : undefined,
       contactTitle: typeof data.contactTitle === 'string' ? data.contactTitle : undefined,
+      contactCover: typeof data.contactCover === 'string' ? data.contactCover : undefined,
       feedTitles: Array.isArray(data.feedTitles) ? data.feedTitles.filter((s: unknown) => typeof s === 'string') : undefined,
       feedImages: Array.isArray(data.feedImages) ? data.feedImages.filter((s: unknown) => typeof s === 'string') : undefined,
       feedSubs: Array.isArray(data.feedSubs) ? data.feedSubs.filter((s: unknown) => typeof s === 'string') : undefined,

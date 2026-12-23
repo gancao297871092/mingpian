@@ -1,10 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, BackHandler, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { type BottomSheetModal } from '@gorhom/bottom-sheet';
+import {
+  ActivityIndicator,
+  Animated,
+  Dimensions,
+  Easing,
+  type LayoutChangeEvent,
+  Modal,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import Svg, { Path } from 'react-native-svg';
 import { API } from '@/api';
-import AppBottomSheet from '@/components/AppBottomSheet';
 import AppImage from '@/components/AppImage';
 import { bindPush } from '@/utils/push';
 import { resetToHome, resetToLogin } from '@/route/navigationRef';
@@ -20,11 +31,12 @@ import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
  * - 切号成功后：刷新 /user/base/info、重绑推送（设备关联到新身份 userId）。
  * - 运营号之间互切：先切回个人号再链式切入目标（同一用户的个人号 token 才有权调 switchAccount）。
  *
- * 实现要点（iOS 真机修复）：弹层采用**懒挂载**——visible 时才渲染 BottomSheetModal，
- * 挂载完成下一帧再 present。App 启动期常驻挂载的根级 gorhom 弹层在 iOS 真机上
- * 初始化时容器 layout 未就绪，后续 present 位置异常不可见（页面内弹层运行时挂载无此问题）。
- *
- * 全局仅需在 App 根节点挂一个 <SwitchAccountSheetHost />，各处通过 openSwitchAccount() 唤起。
+ * 实现要点：
+ * - 使用原生 <Modal> + Animated 面板滑入（对齐 AgreementSheet），不用 gorhom BottomSheetModal。
+ *   此前真我 GT7 Pro（Android 15）频繁来回切号偶发「全屏蒙灰无面板」：根因是 lazy mounted / rAF present /
+ *   dismiss 三套状态交错导致 gorhom Portal 的 backdrop 残留，且切号改 token 触发列表清空重拉、
+ *   resetToHome 与弹层关闭同时进行。原生 Dialog 由窗口系统整体显隐，遮罩与面板同生共灭，不会残留孤儿蒙层。
+ * - 全局仅需在 App 根节点挂一个 <SwitchAccountSheetHost />，各处通过 openSwitchAccount() 唤起。
  */
 
 interface SheetSnapshot {
@@ -41,6 +53,7 @@ const subscribe = (listener: () => void) => {
   };
 };
 const getSnapshot = () => snapshot;
+const WINDOW_HEIGHT = Dimensions.get('window').height;
 
 /** 打开切号弹窗（「我的」页头部 / 设置页「切换账号」入口调用） */
 export function openSwitchAccount() {
@@ -64,16 +77,15 @@ function CheckMarkIcon() {
 
 export function SwitchAccountSheetHost() {
   const { visible } = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  const sheetRef = useRef<BottomSheetModal>(null);
-  /** 弹层是否挂载（懒挂载：visible→挂载→下一帧 present；dismiss 完成→卸载） */
-  const [mounted, setMounted] = useState(false);
+  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [switching, setSwitching] = useState<number | null>(null);
+  /** 同步防连点锁：state 更新异步，快速连点同一 tick 内会穿透 `switching !== null` 判断 */
+  const switchingRef = useRef<number | null>(null);
+  const progress = useRef(new Animated.Value(0)).current;
+  const [sheetHeight, setSheetHeight] = useState(0);
 
-  const token = useUserStore(s => s.token);
-  const personalToken = useUserStore(s => s.personalToken);
   const personalUserInfo = useUserStore(s => s.personalUserInfo);
-  const operatorSessionExpired = useUserStore(s => s.operatorSessionExpired);
   const userInfo = useUserStore(s => s.userInfo);
   const currentAccount = useUserStore(s => s.currentAccount);
   const operatorAccount = useUserStore(s => s.operatorAccount);
@@ -88,48 +100,41 @@ export function SwitchAccountSheetHost() {
     emit();
   }, []);
 
-  // 安卓系统返回优先关闭切号弹窗，消费事件以避免底层页面返回。
+  // 面板从底部滑出；关闭直接交由原生 Modal fade 收起（原生窗口整体淡出，无 JS 卸载竞态）
   useEffect(() => {
-    if (Platform.OS !== 'android' || !visible) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      close();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [visible, close]);
-
-  // visible → 挂载/关闭；挂载完成后的下一帧 present（BottomSheetModal 需先向 provider 注册）
-  useEffect(() => {
-    if (visible) {
-      setMounted(true);
-    } else {
-      sheetRef.current?.dismiss();
-    }
-  }, [visible]);
-  useEffect(() => {
-    if (!mounted) return;
-    const raf = requestAnimationFrame(() => sheetRef.current?.present());
-    return () => cancelAnimationFrame(raf);
-  }, [mounted]);
-
-  /** 弹层关闭完成（下拉/遮罩/关闭按钮/切号成功）：卸载并同步状态 */
-  const onSheetDismiss = useCallback(() => {
-    setMounted(false);
-    if (snapshot.visible) close();
-  }, [close]);
-
-  // 始终用个人号凭证刷新，失效的运营号不能继续沿用旧列表。
-  useEffect(() => {
-    const authToken = currentAccount === 'personal' ? token : personalToken;
     if (!visible) return;
+    progress.setValue(0);
+    Animated.timing(progress, {
+      toValue: 1,
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [visible, progress]);
+
+  const translateY = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [sheetHeight || WINDOW_HEIGHT * 0.5, 0],
+  });
+
+  const onSheetLayout = (e: LayoutChangeEvent) => {
+    setSheetHeight(e.nativeEvent.layout.height);
+  };
+
+  // 仅在弹层打开时拉取切号列表；不在依赖里放 token / currentAccount，
+  // 否则切号过程中先切回个人号再切目标号会导致 token/身份连变，弹层关闭前列表被反复清空重拉。
+  useEffect(() => {
+    if (!visible) return;
+    const { token, personalToken, currentAccount: account } = useUserStore.getState();
+    const authToken = account === 'personal' ? token : personalToken;
     if (!authToken) {
       setSwitchList([]);
       return;
     }
     let cancelled = false;
     setLoading(true);
-    setSwitchList([]);
-    API.auth.switchList(authToken)
+    API.auth
+      .switchList(authToken)
       .then(res => { if (!cancelled) setSwitchList(res.data?.list ?? []); })
       .catch(error => {
         if (cancelled) return;
@@ -144,11 +149,12 @@ export function SwitchAccountSheetHost() {
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [visible, token, personalToken, currentAccount, setSwitchList, close]);
+  }, [visible, setSwitchList, close]);
 
-  /** 切号后公共收尾：刷新用户信息 + 重绑推送 */
+  /** 切号后公共收尾：先关弹层再刷新用户信息 + 重绑推送 + 回首页，避免导航重置与弹层关闭抢跑 */
   const afterSwitch = useCallback(
     async (toastText: string) => {
+      close();
       try {
         const res = await API.user.info();
         if (res.data) setUserInfo(res.data);
@@ -160,14 +166,14 @@ export function SwitchAccountSheetHost() {
       bindPush();
       resetToHome();
       Toast.show({ type: 'success', text1: toastText });
-      close();
     },
     [setUserInfo, close],
   );
 
   /** 切回个人号（不调接口，直接换 token） */
   const onSwitchToPersonal = useCallback(async () => {
-    if (currentAccount === 'personal' || switching !== null) return;
+    if (switchingRef.current !== null || useUserStore.getState().currentAccount === 'personal') return;
+    switchingRef.current = -1;
     setSwitching(-1);
     try {
       switchToPersonal();
@@ -179,15 +185,24 @@ export function SwitchAccountSheetHost() {
       }
       await afterSwitch('已切换至个人号');
     } finally {
+      switchingRef.current = null;
       setSwitching(null);
     }
-  }, [currentAccount, switching, switchToPersonal, afterSwitch, close]);
+  }, [switchToPersonal, afterSwitch, close]);
 
   /** 切入运营号（运营号身份下点其他运营号时，先切回个人号再链式切入） */
   const onSwitchToOperator = useCallback(
     async (account: OperatorAccount) => {
-      if (switching !== null) return;
-      if (!operatorSessionExpired && currentAccount === 'operator' && operatorAccount?.targetUserId === account.targetUserId) return;
+      const s = useUserStore.getState();
+      if (switchingRef.current !== null) return;
+      if (
+        !s.operatorSessionExpired &&
+        s.currentAccount === 'operator' &&
+        s.operatorAccount?.targetUserId === account.targetUserId
+      ) {
+        return;
+      }
+      switchingRef.current = account.targetUserId;
       setSwitching(account.targetUserId);
       try {
         if (useUserStore.getState().currentAccount === 'operator') {
@@ -201,10 +216,11 @@ export function SwitchAccountSheetHost() {
       } catch {
         // 失败文案由拦截器 toast；身份状态未变更
       } finally {
+        switchingRef.current = null;
         setSwitching(null);
       }
     },
-    [switching, currentAccount, operatorAccount, operatorSessionExpired, switchToPersonal, switchToOperator, afterSwitch],
+    [switchToPersonal, switchToOperator, afterSwitch],
   );
 
   const personalInfo = currentAccount === 'personal' ? userInfo : personalUserInfo;
@@ -233,7 +249,7 @@ export function SwitchAccountSheetHost() {
       key={key}
       style={[styles.row, opts.active && styles.rowActive]}
       activeOpacity={0.7}
-      disabled={opts.rowSwitching}
+      disabled={switching !== null}
       onPress={opts.onPress}
     >
       <View style={styles.avatarWrap}>
@@ -282,46 +298,64 @@ export function SwitchAccountSheetHost() {
     </TouchableOpacity>
   );
 
-  // 懒挂载：visible 时才渲染 BottomSheetModal（iOS 真机根级常驻挂载的 gorhom 弹层不可见，见文件头说明）
-  if (!mounted) return null;
-
   return (
-    <AppBottomSheet ref={sheetRef} onClose={onSheetDismiss} backgroundColor="#F6F7FB">
-      <View style={styles.header}>
-        <Text style={styles.title}>切换账号</Text>
-        <TouchableOpacity style={styles.closeBtn} activeOpacity={0.7} onPress={close} accessibilityLabel="关闭">
-          <Svg width={scaleSizeW(14)} height={scaleSizeW(14)} viewBox="0 0 14 14" fill="none">
-            <Path d="M2 2l10 10M12 2L2 12" stroke="#333333" strokeWidth={1.5} strokeLinecap="round" />
-          </Svg>
-        </TouchableOpacity>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={close}
+    >
+      <View style={styles.overlay}>
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={close}
+          accessible={false}
+        />
+        <Animated.View style={{ transform: [{ translateY }] }} onLayout={onSheetLayout}>
+          <View style={[styles.sheet, { paddingBottom: insets.bottom }]}>
+            <View style={styles.handleWrap}>
+              <View style={styles.handleBar} />
+            </View>
+            <View style={styles.header}>
+              <Text style={styles.title}>切换账号</Text>
+              <TouchableOpacity style={styles.closeBtn} activeOpacity={0.7} onPress={close} accessibilityLabel="关闭">
+                <Svg width={scaleSizeW(14)} height={scaleSizeW(14)} viewBox="0 0 14 14" fill="none">
+                  <Path d="M2 2l10 10M12 2L2 12" stroke="#333333" strokeWidth={1.5} strokeLinecap="round" />
+                </Svg>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.list}>
+              {renderRow('personal', {
+                avatar: personalAvatar,
+                name: personalName,
+                tag: '个人号',
+                tagVariant: 'personal',
+                sub: personalSub || undefined,
+                active: currentAccount === 'personal',
+                rowSwitching: switching === -1,
+                onPress: onSwitchToPersonal,
+              })}
+              {switchList.map(acc =>
+                renderRow(`op-${acc.targetUserId}`, {
+                  avatar: acc.avatar,
+                  name: acc.nickname || acc.realName || '运营号',
+                  tag: '运营号',
+                  master: acc.role === 2,
+                  sub: [acc.companyName, ...(acc.positions ?? [])].filter(Boolean).join('·'),
+                  unread: acc.unreadCount,
+                  active: currentAccount === 'operator' && operatorAccount?.targetUserId === acc.targetUserId,
+                  rowSwitching: switching === acc.targetUserId,
+                  onPress: () => onSwitchToOperator(acc),
+                }),
+              )}
+              {loading ? <ActivityIndicator style={styles.loading} size="small" color="#2962D4" /> : null}
+            </View>
+          </View>
+        </Animated.View>
       </View>
-      <View style={styles.list}>
-        {renderRow('personal', {
-          avatar: personalAvatar,
-          name: personalName,
-          tag: '个人号',
-          tagVariant: 'personal',
-          sub: personalSub || undefined,
-          active: currentAccount === 'personal',
-          rowSwitching: switching === -1,
-          onPress: onSwitchToPersonal,
-        })}
-        {switchList.map(acc =>
-          renderRow(`op-${acc.targetUserId}`, {
-            avatar: acc.avatar,
-            name: acc.nickname || acc.realName || '运营号',
-            tag: '运营号',
-            master: acc.role === 2,
-            sub: [acc.companyName, ...(acc.positions ?? [])].filter(Boolean).join('·'),
-            unread: acc.unreadCount,
-            active: currentAccount === 'operator' && operatorAccount?.targetUserId === acc.targetUserId,
-            rowSwitching: switching === acc.targetUserId,
-            onPress: () => onSwitchToOperator(acc),
-          }),
-        )}
-        {loading ? <ActivityIndicator style={styles.loading} size="small" color="#2962D4" /> : null}
-      </View>
-    </AppBottomSheet>
+    </Modal>
   );
 }
 
@@ -366,6 +400,28 @@ export function OperatorSessionExpiredHost() {
 }
 
 const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: '#F6F7FB',
+    borderTopLeftRadius: scaleSizeW(20),
+    borderTopRightRadius: scaleSizeW(20),
+    overflow: 'hidden',
+  },
+  handleWrap: {
+    alignItems: 'center',
+    paddingTop: scaleSizeH(8),
+    paddingBottom: scaleSizeH(4),
+  },
+  handleBar: {
+    width: scaleSizeW(34),
+    height: scaleSizeH(4),
+    borderRadius: scaleSizeW(10),
+    backgroundColor: '#D4D7DE',
+  },
   expiredMask: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.4)' },
   expiredCard: { width: scaleSizeW(300), padding: scaleSizeW(20), borderRadius: scaleSizeW(20), backgroundColor: '#FFFFFF' },
   expiredTitle: { fontSize: setSpText(17), fontWeight: '600', color: '#000000', textAlign: 'center' },
@@ -376,7 +432,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingTop: scaleSizeH(8),
+    paddingTop: scaleSizeH(6),
     paddingBottom: scaleSizeH(12),
   },
   title: {
@@ -387,8 +443,8 @@ const styles = StyleSheet.create({
   closeBtn: {
     position: 'absolute',
     right: scaleSizeW(16),
-    top: scaleSizeH(8),
-    padding: scaleSizeW(6),
+    top: scaleSizeH(2),
+    padding: scaleSizeW(10),
   },
   list: {
     paddingHorizontal: scaleSizeW(16),

@@ -1,4 +1,4 @@
-import React, { forwardRef, useCallback, useMemo } from 'react';
+import React, { forwardRef, useCallback, useMemo, useRef } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import {
   BottomSheetBackdrop,
@@ -10,6 +10,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { WithSpringConfig, WithTimingConfig } from 'react-native-reanimated';
 import { scaleSizeH, scaleSizeW } from '@/utils/screenUtils';
+import { useBottomSheetModalBack } from '@/utils/modalBack';
 
 export interface AppBottomSheetProps {
   onClose?: () => void;
@@ -65,6 +66,20 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
   ref,
 ) {
   const insets = useSafeAreaInsets();
+  const innerRef = useRef<BottomSheetModal>(null);
+  const setRefs = useCallback(
+    (node: BottomSheetModal | null) => {
+      innerRef.current = node;
+      if (typeof ref === 'function') {
+        ref(node);
+      } else if (ref) {
+        (ref as React.MutableRefObject<BottomSheetModal | null>).current = node;
+      }
+    },
+    [ref],
+  );
+  // 安卓返回键优先关闭当前弹层（onDismiss 走原 onClose，业务状态同步逻辑不变）
+  const sheetBack = useBottomSheetModalBack(innerRef, { onChange, onDismiss: onClose });
 
   const snapPoints = useMemo(() => [`${Math.round((heightRatio ?? 0.85) * 100)}%`], [heightRatio]);
   /** 固定高度：scrollable 或显式传了 heightRatio；否则动态高度（内容自适应） */
@@ -89,11 +104,11 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
 
   return (
     <BottomSheetModal
-      ref={ref}
+      ref={setRefs}
       enableDynamicSizing={!fixedHeight}
       snapPoints={fixedHeight ? snapPoints : undefined}
       enablePanDownToClose={enablePanDownToClose}
-      onDismiss={onClose}
+      onDismiss={sheetBack.onDismiss}
       backdropComponent={renderBackdrop}
       handleComponent={showHandle ? undefined : null}
       handleIndicatorStyle={styles.handle}
@@ -109,7 +124,7 @@ const AppBottomSheet = forwardRef<BottomSheetModal, AppBottomSheetProps>(functio
           ? 'adjustPan'
           : 'adjustResize'
       }
-      onChange={onChange}
+      onChange={sheetBack.onChange}
       onAnimate={onAnimate}
       animationConfigs={animationConfigs}
       enableContentPanningGesture={enableContentPanningGesture}

@@ -13,6 +13,7 @@ import { useUserStore } from '@/store/user';
 import { SCREEN_WIDTH, scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import { buildAbilities, parseAbilityContent, type SignalIntentAbility } from './signalDraft';
+import { fetchContactByCardId } from './contactInfo';
 import { ChevronLeftIcon, ShareIntentIcon } from './icons';
 import IntentContentView, { type IntentFeedItem } from './IntentContentView';
 
@@ -31,7 +32,7 @@ interface IntentViewData {
   companyGold?: boolean;
   abilities: SignalIntentAbility[];
   feeds: IntentFeedItem[];
-  contact: { name: string; title: string };
+  contact: { name: string; title: string; cover?: string };
   contactCardId?: number;
   canResponse: boolean;
   /** 回应状态：0待回应 1愿意沟通 2暂不考虑（决定底部条形态） */
@@ -89,13 +90,6 @@ function companySubText(company?: any): string {
   return [company?.types, companyRegion(company)].filter(Boolean).join(' · ') || '企业认证 · 信息已核验';
 }
 
-/** 对接人职位：positionList 项结构为 {id, name, isCheck}（不是 .position）；已勾选优先，其次第一条 */
-function firstPositionTitle(positionList?: any[]): string {
-  if (!positionList?.length) return '';
-  const checked = positionList.find((o: any) => o.isCheck);
-  return (checked ?? positionList[0])?.name || '';
-}
-
 /** 37.合作意向书（figma 222:1542）：浅蓝底玻璃头 + 意向书正文 + 底部操作条 */
 export default function CooperationIntentView() {
   const insets = useSafeAreaInsets();
@@ -124,17 +118,9 @@ export default function CooperationIntentView() {
         const detail = res.data;
         const intent = detail.intent;
         const card = detail.cardSnapshot ?? {};
-        let contact = { name: '', title: '' };
+        let contact = { name: '', title: '', cover: '' };
         if (intent.contactCardId) {
-          try {
-            const cardRes = await API.card.detail({ cardId: intent.contactCardId });
-            contact = {
-              name: cardRes.data.nameZh || cardRes.data.alias || '',
-              title: firstPositionTitle(cardRes.data.positionList),
-            };
-          } catch {
-            // 名片信息失败不影响正文
-          }
+          contact = (await fetchContactByCardId(intent.contactCardId)) ?? contact;
         }
         // 关联动态由后端 relBbsList 下发（含标题/封面/摘要 sub——待后端补充，见后端对齐文档）
         const feeds: IntentFeedItem[] = (detail.relBbsList ?? []).map(item => ({
@@ -196,6 +182,7 @@ export default function CooperationIntentView() {
               sub: draft.feedSubs?.[i] || '',
               cover: draft.feedImages?.[i] || undefined,
             }));
+        const freshContact = await fetchContactByCardId(draft.contactCardId);
         setData({
           quote: draft.note,
           companyName: res.data.company?.name || myCompanyName,
@@ -205,7 +192,13 @@ export default function CooperationIntentView() {
           companyGold: Number(res.data.companyLocationVerified) === 1,
           abilities: await resolveAbilities(draft.cardId, draft.abilities ?? []),
           feeds,
-          contact: { name: draft.contactName || '', title: draft.contactTitle || '' },
+          contact: freshContact
+            ? {
+                name: freshContact.name || draft.contactName || '',
+                title: freshContact.title,
+                cover: freshContact.cover || draft.contactCover || '',
+              }
+            : { name: draft.contactName || '', title: draft.contactTitle || '', cover: draft.contactCover || '' },
           contactCardId: draft.contactCardId,
           canResponse: false,
           response: 0,

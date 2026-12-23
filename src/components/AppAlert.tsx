@@ -130,7 +130,8 @@ export function AppAlertHost() {
       statusBarTranslucent
       animationType="fade"
       onRequestClose={() => {
-        if (options?.cancelable) {
+        // cancelable 默认 true（对齐系统 Alert）：显式传 false 时才禁止返回键关闭
+        if (options?.cancelable !== false) {
           close();
           options?.onDismiss?.();
         }

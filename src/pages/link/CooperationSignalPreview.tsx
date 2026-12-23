@@ -13,6 +13,7 @@ import {
   takePendingTouchSummary,
   type SignalIntentDraft,
 } from './signalDraft';
+import { fetchContactByCardId } from './contactInfo';
 import { NoteDotIcon } from './icons';
 import IntentContentView from './IntentContentView';
 
@@ -122,6 +123,36 @@ function CustomerContent({
   companyGold?: boolean;
   intent?: SignalIntentDraft;
 }) {
+  const [contact, setContact] = useState(() => ({
+    name: intent?.contactName || '',
+    title: intent?.contactTitle || '',
+    cover: intent?.contactCover || '',
+  }));
+
+  // 历史草稿可能未存名片封面或把名片别名存成了职位，按 contactCardId 拉取最新姓名/职位/名片封面覆盖
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const fallback = {
+        name: intent?.contactName || '',
+        title: intent?.contactTitle || '',
+        cover: intent?.contactCover || '',
+      };
+      setContact(fallback);
+      fetchContactByCardId(intent?.contactCardId).then(fresh => {
+        if (!active || !fresh) return;
+        setContact({
+          name: fresh.name || fallback.name,
+          title: fresh.title,
+          cover: fresh.cover || fallback.cover,
+        });
+      });
+      return () => {
+        active = false;
+      };
+    }, [intent?.contactCover, intent?.contactCardId, intent?.contactName, intent?.contactTitle]),
+  );
+
   return (
     <IntentContentView
       quote={note || '暂无合作说明'}
@@ -137,7 +168,7 @@ function CustomerContent({
         sub: '',
         cover: intent?.feedImages?.[i] || undefined,
       }))}
-      contact={{ name: intent?.contactName || '', title: intent?.contactTitle || '' }}
+      contact={contact}
       contactCardId={intent?.contactCardId}
     />
   );

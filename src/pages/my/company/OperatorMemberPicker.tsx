@@ -14,6 +14,7 @@ import AppImage from '@/components/AppImage';
 import EmptyState from '@/components/EmptyState';
 import { API } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
+import { useBottomSheetModalBack } from '@/utils/modalBack';
 import { HistorySearchIcon } from '../myIcons';
 
 const PRIMARY = '#2962D4';
@@ -75,6 +76,7 @@ const OperatorMemberPicker = forwardRef<OperatorMemberPickerHandle, Props>(funct
 ) {
   const insets = useSafeAreaInsets();
   const sheetRef = useRef<BottomSheetModal>(null);
+  const sheetBack = useBottomSheetModalBack(sheetRef);
   const inputRef = useRef<TextInput>(null);
   const [keyword, setKeyword] = useState('');
   const [list, setList] = useState<PickMember[]>([]);
@@ -134,6 +136,8 @@ const OperatorMemberPicker = forwardRef<OperatorMemberPickerHandle, Props>(funct
   return (
     <BottomSheetModal
       ref={sheetRef}
+      onChange={sheetBack.onChange}
+      onDismiss={sheetBack.onDismiss}
       snapPoints={snapPoints}
       // 关键：固定半屏高度。gorhom v5 默认动态高度（按内容撑），flex:1 列表在动态模式下量不出高度会把弹层压矮、员工被裁
       enableDynamicSizing={false}

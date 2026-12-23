@@ -1316,7 +1316,7 @@ export default function Publish() {
   );
 
   const renderEntryDialog = () => (
-    <Modal visible={entryDialog !== null} transparent animationType="fade">
+    <Modal visible={entryDialog !== null} transparent animationType="fade" onRequestClose={() => setEntryDialog(null)}>
       <View ref={overlayRef} style={styles.entryOverlay} collapsable={false}>
         {syncHole ? (
           <Svg style={StyleSheet.absoluteFill} pointerEvents="none">

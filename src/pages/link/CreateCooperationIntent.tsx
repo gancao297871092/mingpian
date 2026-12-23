@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -25,6 +25,7 @@ import { useUserStore } from '@/store/user';
 import { useSelectBbsStore } from '@/store/selectBbs';
 import { API } from '@/api';
 import { buildAbilities, setPendingIntentDraft, type SignalIntentAbility } from './signalDraft';
+import { cardPositionText, fetchContactByCardId } from './contactInfo';
 
 const PRIMARY = '#2962D4';
 const TEXT_SUB = '#6C6C6C';
@@ -38,6 +39,8 @@ interface CardItem {
   person: string;
   /** 对接人职位 */
   title: string;
+  /** 名片封面图 */
+  cover: string;
 }
 
 interface CapItem {
@@ -200,7 +203,8 @@ export default function CreateCooperationIntent() {
                 id: Number(c.cardId ?? c.id),
                 prefix: `名片${i + 1} · `,
                 person: c.nameZh || c.alias || '未命名',
-                title: c.position || c.alias || '',
+                title: cardPositionText(c),
+                cover: c.cardPoster || '',
               }));
             setCards(list);
             if (list.length) setCardId(prev => prev ?? list[0].id);
@@ -218,6 +222,23 @@ export default function CreateCooperationIntent() {
       })();
     }, [myCpId]),
   );
+
+  // /card/list 缓存表 position 可能为空，选中名片后按 /card/detail 补准确职位和封面
+  useEffect(() => {
+    let active = true;
+    if (!cardId) return;
+    fetchContactByCardId(cardId).then(fresh => {
+      if (!active || !fresh) return;
+      setCards(prev =>
+        prev.map(c =>
+          c.id === cardId ? { ...c, title: fresh.title, cover: fresh.cover || c.cover } : c,
+        ),
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [cardId]);
 
   const selectedCard = useMemo(() => cards.find(c => c.id === cardId), [cards, cardId]);
   const selectedCap = useMemo(() => caps.find(c => c.id === capId), [caps, capId]);
@@ -237,14 +258,16 @@ export default function CreateCooperationIntent() {
             // 能力卡详情失败不阻断草稿保存
           }
         }
+        const freshContact = await fetchContactByCardId(cardId);
         setPendingIntentDraft({
           note: desc.trim(),
           cardId: capId ?? undefined,
           contactCardId: cardId ?? undefined,
           relBbs: feeds.map(f => Number(f.id)).filter(n => !Number.isNaN(n)),
           cardName: selectedCap?.name,
-          contactName: selectedCard?.person,
-          contactTitle: selectedCard?.title,
+          contactName: freshContact?.name || selectedCard?.person,
+          contactTitle: freshContact ? freshContact.title || undefined : selectedCard?.title || undefined,
+          contactCover: freshContact?.cover || selectedCard?.cover || undefined,
           feedTitles: feeds.map(f => f.title),
           feedImages: feeds.map(f => f.imageUrl || ''),
           feedSubs: feeds.map(f => f.sub || ''),
@@ -277,6 +300,7 @@ export default function CreateCooperationIntent() {
     params?.opportunityId,
     params?.receiverCpId,
     selectedCap?.name,
+    selectedCard?.cover,
     selectedCard?.person,
     selectedCard?.title,
     submitting,
@@ -331,13 +355,14 @@ export default function CreateCooperationIntent() {
           {cardConfirmed && selectedCard ? (
             <>
               <AppImage
-                source={require('@/assets/link/mock-avatar.png')}
+                source={selectedCard.cover ? { uri: selectedCard.cover } : require('@/assets/link/mock-avatar.png')}
                 style={styles.contactAvatar}
                 contentFit="cover"
+                recyclingKey={selectedCard.cover}
               />
               <View style={styles.contactInfo}>
                 <Text style={styles.rowCardText}>本次对接人·{selectedCard.person}</Text>
-                <Text style={styles.contactSub}>{selectedCard.title}</Text>
+                {!!selectedCard.title && <Text style={styles.contactSub}>{selectedCard.title}</Text>}
               </View>
               <ChevronRightIcon size={12} color={TEXT_SUB} />
             </>

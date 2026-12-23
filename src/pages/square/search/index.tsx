@@ -30,6 +30,7 @@ import { CompanyVBadge, UserIdentityBadges, badgeUserFromVo, type BadgeUser } fr
 import { NavBackButton } from '@/components/NavHeader';
 import { API } from '@/api';
 import { isLongFormBbs } from '@/utils/bbsContent';
+import { useAndroidBackClose } from '@/utils/modalBack';
 import { formatLcNo, userSearchKeyword } from '@/utils/lcNo';
 import { setFollow } from '@/store/follow';
 import { useBbsInteractionStore } from '@/store/bbsInteraction';
@@ -265,6 +266,9 @@ export default function SearchPage() {
   );
   const [editing, setEditing] = useState(false);
   const [panel, setPanel] = useState<PanelState>(null);
+  const closePanel = useCallback(() => setPanel(null), []);
+  // 安卓返回键优先关闭搜索筛选下拉面板，不退出搜索页
+  useAndroidBackClose(panel !== null, closePanel);
   const [regionLabel, setRegionLabel] = useState('地区');
   const [regionNames, setRegionNames] = useState<string[]>([]);
   const [regionCodes, setRegionCodes] = useState<string[]>([]);
