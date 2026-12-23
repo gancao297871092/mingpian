@@ -187,19 +187,22 @@ export default function LinkPage() {
         : (summary?.happening ?? []).map(mapOpportunity)
       : happenList;
 
-  /** 产业正在发生标题行（17px Demibold + 查看更多） */
+  /** 产业正在发生标题行（17px Demibold + 查看更多 + AI 提示副标题） */
   const renderSectionHeader = () => (
-    <View style={styles.sectionHeader}>
-      <Text style={styles.sectionTitle}>产业正在发生</Text>
-      <TouchableOpacity
-        activeOpacity={0.7}
-        style={styles.sectionMore}
-        onPress={() => navigation.navigate('industryHappening')}
-      >
-        <Text style={styles.sectionMoreText}>查看更多</Text>
-        <ChevronRightIcon size={12} />
-      </TouchableOpacity>
-    </View>
+    <>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>产业正在发生</Text>
+        <TouchableOpacity
+          activeOpacity={0.7}
+          style={styles.sectionMore}
+          onPress={() => navigation.navigate('industryHappening')}
+        >
+          <Text style={styles.sectionMoreText}>查看更多</Text>
+          <ChevronRightIcon size={12} />
+        </TouchableOpacity>
+      </View>
+      <Text style={styles.aiSectionSub}>以下合作机会内容由AI生成，仅供参考</Text>
+    </>
   );
 
   /** 简单列表项（超管/员工版：菱形+标题+标签+城市+chevron，370×81） */
@@ -488,7 +491,7 @@ export default function LinkPage() {
                 <Text style={styles.noneBubbleText}>Hi~</Text>
               </View>
             </View>
-            <Text style={styles.noneSub}>基于产业动态与企业信息，AI识别值得关注的合作机会。</Text>
+            <Text style={styles.noneSub}>基于产业动态与企业信息，由AI生成合作机会分析，仅供参考。</Text>
             <TouchableOpacity
               activeOpacity={0.85}
               style={styles.noneSearch}
@@ -887,6 +890,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginHorizontal: scaleSizeW(16),
     marginTop: scaleSizeH(20),
+  },
+  aiSectionSub: {
+    marginHorizontal: scaleSizeW(16),
+    marginTop: scaleSizeH(4),
+    fontSize: setSpText(12),
+    lineHeight: setSpText(18),
+    color: TEXT_SUB,
   },
   sectionTitle: {
     fontSize: setSpText(17),

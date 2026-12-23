@@ -270,6 +270,10 @@ export default function AiDiscoveries() {
         </View>
       </View>
 
+      {list.length > 0 && (
+        <Text style={styles.aiListNote}>以下方向内容由AI生成，仅供参考</Text>
+      )}
+
       <FlatList
         ref={listRef}
         data={list}
@@ -381,6 +385,13 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingBottom: scaleSizeH(30),
+  },
+  aiListNote: {
+    marginHorizontal: scaleSizeW(16),
+    marginBottom: scaleSizeH(10),
+    fontSize: setSpText(12),
+    lineHeight: setSpText(16),
+    color: TEXT_SUB,
   },
   contentEmpty: {
     flexGrow: 1,

@@ -29,7 +29,7 @@ interface FeedInfo {
   cover: string;
 }
 
-/** AI洞察（新版 figma 4015:8037）：来源动态 + 机器人/绿色胶囊横幅 + 商机卡列表，点击进方向详情 */
+/** AI洞察（新版 figma 4015:8037）：来源动态 + 机器人/绿色胶囊横幅 + 商机卡列表，点击进商机详情 */
 export default function AiInsight() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -122,7 +122,7 @@ export default function AiInsight() {
               key={item.opportunityId}
               activeOpacity={0.85}
               style={styles.oppCard}
-              onPress={() => navigation.navigate('directionDetail', { opportunityId: item.opportunityId })}
+              onPress={() => navigation.navigate('opportunityDetail', { opportunityId: item.opportunityId })}
             >
               <View style={styles.oppRow}>
                 <DiamondIcon size={12} />
@@ -142,7 +142,7 @@ export default function AiInsight() {
         })}
 
         {/* 底部免责文案 */}
-        <Text style={styles.footerNote}>以上结果仅供参考，如需对接可返回动态页联系对方</Text>
+        <Text style={styles.footerNote}>以上商机内容由AI生成，仅供参考</Text>
       </ScrollView>
     </SafeView>
   );

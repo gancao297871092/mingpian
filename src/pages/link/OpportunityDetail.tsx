@@ -131,7 +131,7 @@ export default function OpportunityDetail() {
           <View style={styles.analysisHeader}>
             <AnalysisIcon />
             <Text style={styles.analysisTitle}>商机分析</Text>
-            <Text style={styles.analysisHint}>AI智能解读，仅供参考</Text>
+            <Text style={styles.analysisHint}>AI解读生成，仅供参考</Text>
           </View>
           <AppImage
             source={require('@/assets/link/analysis-mascot.png')}

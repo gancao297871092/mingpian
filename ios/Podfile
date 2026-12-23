@@ -77,6 +77,23 @@ target 'RnBaseTemplate' do
         config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = ''
       end
     end
+
+    # Xcode 27 显式模块构建（-explicit-module-build）构建 C++ std PCM 时丢失 deployment target，
+    # 导致 NitroModules / react-native-compressor 的 Swift 互操作内联展开新版 make_exception_ptr，
+    # 引用仅 iOS 18+ 才有的 std::exception_ptr::__from_native_exception_pointer，iOS 17 启动即 dyld 闪退。
+    # 关闭显式模块构建（回退传统隐式模块），不影响运行时性能。
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |config|
+        config.build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'
+      end
+    end
+    installer.aggregate_targets.each do |aggregate_target|
+      aggregate_target.user_project.native_targets.each do |target|
+        target.build_configurations.each do |config|
+          config.build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'
+        end
+      end
+    end
     Dir.glob(File.join(installer.sandbox.root, 'Target Support Files/Pods-*/Pods-*.xcconfig')).each do |xcconfig|
       content = File.read(xcconfig)
       next unless content.include?('EXCLUDED_ARCHS[sdk=iphonesimulator*] = arm64')

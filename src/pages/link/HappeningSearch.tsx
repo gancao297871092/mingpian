@@ -239,6 +239,9 @@ export default function HappeningSearch({ route, navigation }: Props) {
           contentContainerStyle={styles.listContent}
           onEndReached={onEndReached}
           onEndReachedThreshold={0.3}
+          ListHeaderComponent={
+            list.length > 0 ? <Text style={styles.aiListNote}>以下商机内容由AI生成，仅供参考</Text> : null
+          }
           ListEmptyComponent={
             loading ? (
               <ActivityIndicator style={styles.loadingPad} size="small" color={PURPLE} />
@@ -348,6 +351,13 @@ const styles = StyleSheet.create({
     paddingTop: scaleSizeH(12),
     paddingBottom: scaleSizeH(24),
     flexGrow: 1,
+  },
+  aiListNote: {
+    marginHorizontal: scaleSizeW(16),
+    marginBottom: scaleSizeH(10),
+    fontSize: setSpText(12),
+    lineHeight: setSpText(16),
+    color: TEXT_SUB,
   },
   loadingPad: {
     paddingVertical: scaleSizeH(60),

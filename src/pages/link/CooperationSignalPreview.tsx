@@ -51,6 +51,7 @@ function ReachContent({
         <View style={styles.cardTitleRow}>
           <SectionDot color={PRIMARY} />
           <Text style={styles.cardTitle}>触达摘要</Text>
+          <Text style={styles.titleHint}>AI生成，可修改</Text>
         </View>
         <View style={styles.summaryRows}>
           {summary.map(row => (
@@ -351,6 +352,12 @@ const styles = StyleSheet.create({
     lineHeight: setSpText(18),
     fontWeight: '500',
     color: '#000000',
+  },
+  titleHint: {
+    marginLeft: 'auto',
+    fontSize: setSpText(12),
+    lineHeight: setSpText(18),
+    color: TEXT_SUB,
   },
   summaryRows: {
     marginTop: scaleSizeH(20),

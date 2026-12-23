@@ -77,7 +77,7 @@ export interface AccountCertData {
   cpName?: string;
   /** 附属企业 Logo（operator/staff，空则用缺省图） */
   cpAvatar?: string | null;
-  /** 职务（staff，拼在企业名后「· 职务」） */
+  /** 职务（staff，保留传参；2026-12-21 设计稿更新后附属行不再拼接职务） */
   position?: string;
   /** 时间行：operator/realname 传实名通过时间，staff 传入企时间 */
   since?: string | null;
@@ -88,26 +88,11 @@ export interface AccountCertData {
 function accountBody(d: AccountCertData): React.ReactNode {
   switch (d.variant) {
     case 'operator':
-      return (
-        <>
-          这个账号通过了认证，因为它是<Text style={styles.hl}>企业官方运营账号</Text>
-          ，已获所属企业授权，代表企业发布动态与对接合作。
-        </>
-      );
+      return <>该账号已完成企业官方认证，经企业授权，用于品牌发布与商务对接。</>;
     case 'staff':
-      return (
-        <>
-          这个账号通过了认证，因为它是<Text style={styles.hl}>企业认证员工</Text>
-          ，已完成个人实名认证并经所属企业审核确认在职。
-        </>
-      );
+      return <>该账号已完成个人实名认证，并经所属企业审核确认在职。</>;
     case 'realname':
-      return (
-        <>
-          这个账号通过了认证，因为它是<Text style={styles.hl}>实名认证个人</Text>
-          ，已通过自然人身份核验。
-        </>
-      );
+      return <>该账号已完成个人实名认证，已通过自然人身份核验。</>;
   }
 }
 
@@ -128,6 +113,8 @@ export const CertAccountSheet = forwardRef<BottomSheetModal, CertAccountSheetPro
     : variant === 'realname' ? `自 ${since} 通过实名认证。`
     : `自 ${since} 通过认证。`;
   const data: AccountCertData = { variant, cpName, position, since: sinceRaw, isSelf };
+  /** 「前往认证中心」条：仅员工/实名个人显示；运营号由企业授权产生（天然已认证），个人侧无可管理/升级的身份认证 */
+  const showCertBar = isSelf && variant !== 'operator';
 
   return (
     <AppBottomSheet ref={ref} onClose={onClose} backgroundColor="#FFFFFF">
@@ -138,16 +125,21 @@ export const CertAccountSheet = forwardRef<BottomSheetModal, CertAccountSheetPro
         </Row>
         {withAffiliate && (
           <Row icon={<AffiliateLogo cpAvatar={cpAvatar} />}>
-            这个账号附属于{' '}
+            该账号附属于{' '}
             <Text style={styles.link} onPress={onPressCompany}>{cpName}</Text>
-            {variant === 'staff' && !!position ? ` · ${position}` : ''}
           </Row>
         )}
-        {!!since && <Row icon={<CalendarIcon />} last={!isSelf}>{timeText}</Row>}
-        {isSelf && (
+        {!!since && <Row icon={<CalendarIcon />} last={!showCertBar}>{timeText}</Row>}
+        {showCertBar && (
           <TouchableOpacity style={styles.certBar} activeOpacity={0.7} onPress={onPressCertCenter}>
             <Text style={styles.certBarText}>想要管理或升级你的身份认证？</Text>
-            <Text style={styles.certBarLink}>前往认证中心 ›</Text>
+            <View style={styles.certBarLinkRow}>
+              <Text style={styles.certBarLink}>前往认证中心</Text>
+              {/* 箭头用 SVG 描边（原文字 › 渲染偏小看不清） */}
+              <Svg width={scaleSizeW(7)} height={scaleSizeH(12)} viewBox="0 0 7 12" fill="none">
+                <Path d="M1 1l5 5-5 5" stroke={BLUE} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+              </Svg>
+            </View>
           </TouchableOpacity>
         )}
       </View>
@@ -236,4 +228,5 @@ const styles = StyleSheet.create({
   },
   certBarText: { fontSize: setSpText(14), color: '#1A1A1A' },
   certBarLink: { fontSize: setSpText(14), color: BLUE, fontWeight: '500' },
+  certBarLinkRow: { flexDirection: 'row', alignItems: 'center', gap: scaleSizeW(4) },
 });

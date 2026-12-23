@@ -384,9 +384,12 @@ class PhoneLoginModule(private val reactContext: ReactApplicationContext) :
       .setAppPrivacyOne("《用户协议》", AGREEMENT_USER_SURE_URL)
       .setAppPrivacyTwo("《隐私政策》", AGREEMENT_PRIVATES_URL)
       .setAppPrivacyColor(0xFF6C6C6C.toInt(), 0xFF2962D4.toInt())
-      .setPrivacyOperatorColor(0xFF2962D4.toInt())
+      // 不展示运营商协议（产品要求，2026-12-21）：挪到最后一位 + 前置连接词置空 + 文字透明
+      // （SDK 无官方隐藏开关；透明仅视觉隐藏，尾部占位空白在左对齐布局下不可见）
+      .setPrivacyOperatorColor(0x00000000)
       .setPrivacyTextSizeDp(12)
-      .setPrivacyConectTexts(arrayOf("和", "和"))
+      .setPrivacyConectTexts(arrayOf("和", ""))
+      .setPrivacyOperatorIndex(2)
       .setPrivacyState(false)
       // 协议文字左对齐（默认整体居中，与设计稿不符）
       .setProtocolGravity(Gravity.START)

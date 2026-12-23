@@ -119,7 +119,7 @@ export default function IndustryHappening() {
         {/* 标题区 */}
         <View style={styles.titleBlock}>
           <Text style={styles.pageTitle}>产业正在发生</Text>
-          <Text style={styles.pageSub}>基于产业动态与企业信息，AI识别值得关注的合作机会。</Text>
+          <Text style={styles.pageSub}>基于产业动态与企业信息，由AI生成合作机会分析，仅供参考。</Text>
           <AppImage
             source={require('@/assets/link/happening-mascot.png')}
             style={styles.mascot}

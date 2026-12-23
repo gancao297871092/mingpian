@@ -150,7 +150,7 @@ export default function CreateCooperationIntent() {
   const existingIntent = params?.intent;
   const myCpId = useUserStore(s => s.userInfo?.cpId ?? s.userInfo?.wqUser?.cpId);
   const myCompanyName = useUserStore(s => s.userInfo?.cpName ?? s.userInfo?.wqUser?.cpName ?? '');
-  const myAvatar = useUserStore(s => s.userInfo?.wqUser?.avatar ?? '');
+  const myCompanyLogo = useUserStore(s => s.userInfo?.cpAvatar ?? '');
   // authCompany 后端返回 0/1（Integer），用真值判断（=== true 在拿到 1 时不成立，认证标识会丢）
   const authed = useUserStore(s => !!s.userInfo?.wqUser?.authCompany);
   /** 本企业金V：已实地核查（user store 的 cpLocationVerified） */
@@ -308,7 +308,7 @@ export default function CreateCooperationIntent() {
         <Text style={[styles.label, styles.labelGap]}>展示身份</Text>
         <View style={styles.identityBar}>
           <AppImage
-            source={myAvatar ? { uri: myAvatar } : require('@/assets/link/mock-avatar.png')}
+            source={myCompanyLogo ? { uri: myCompanyLogo } : require('@/assets/badge/default_company_logo.png')}
             style={styles.identityAvatar}
             contentFit="cover"
           />
@@ -541,7 +541,8 @@ const styles = StyleSheet.create({
   identityAvatar: {
     width: scaleSizeW(36),
     height: scaleSizeW(36),
-    borderRadius: scaleSizeW(18),
+    // 企业 LOGO 用圆角方形（与全端徽标一致），避免圆形裁切 logo 四角
+    borderRadius: scaleSizeW(8),
     borderWidth: 1,
     borderColor: '#EAEAEA',
   },

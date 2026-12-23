@@ -418,8 +418,13 @@ RCT_EXPORT_METHOD(close) {
   model.privacyTwo = @[ @"《隐私政策》", kAgreementPrivatesURL ];
   model.privacyColors = @[ LCColor(0x00, 0x00, 0x00), LCColor(0x29, 0x62, 0xD4) ];
   model.privacyFont = [UIFont systemFontOfSize:12];
-  model.privacyAlignment = NSTextAlignmentCenter;
-  model.privacyConectTexts = @[ @"和", @"和" ]; // 《运营商协议》和《用户协议》和《隐私政策》
+  // 与设计稿/Android 一致：协议文字左对齐（历史误为居中）
+  model.privacyAlignment = NSTextAlignmentLeft;
+  // 不展示运营商协议（产品要求，2026-12-21）：挪到最后一位 + 前置连接词置空 + 文字透明
+  // （SDK 无官方隐藏开关；透明仅视觉隐藏，前后缀随运营商样式一并透明，尾部占位在左对齐下不可见）
+  model.privacyConectTexts = @[ @"和", @"" ];
+  model.privacyOperatorIndex = 2;
+  model.privacyOperatorColor = [UIColor clearColor];
   model.privacyOperatorPreText = @"《";
   model.privacyOperatorSufText = @"》";
   model.privacyVCIsCustomized = YES;

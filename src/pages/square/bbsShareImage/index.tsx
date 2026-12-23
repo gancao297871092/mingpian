@@ -16,7 +16,7 @@ import Toast from 'react-native-toast-message';
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { shareImage } from 'native-wechat';
 import SafeView from '@/components/SafeView';
-import { CompanyVBadge, UserVBadge } from '@/components/badge/UserBadge';
+import { UserIdentityBadges } from '@/components/badge/UserBadge';
 import LongHtmlView from '@/components/LongHtmlView';
 import { API } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText, SCREEN_WIDTH } from '@/utils/screenUtils';
@@ -145,23 +145,12 @@ export default function BbsShareImage() {
                     transition={150}
                   />
                   <View style={styles.authorCol}>
-                    {/* 昵称后个人 V 标（运营号蓝/员工·实名绿；身份标识体系统一） */}
+                    {/* 昵称 + 身份标识（个人 V 标 + 企业 Logo，与其他页统一）；企业名行已按设计移除 */}
                     <View style={styles.authorNameRow}>
                       <Text style={styles.authorName} numberOfLines={1}>
                         {detail.authorName}
                       </Text>
-                      <UserVBadge user={detail.authorBadge} size={12} />
-                    </View>
-                    <View style={styles.companyRow}>
-                      {!!detail.authorCompany && (
-                        <Text style={styles.authorCompany} numberOfLines={1}>
-                          {detail.authorCompany}
-                        </Text>
-                      )}
-                      {/* 企业名后 V 标：金=实地核查/蓝=正常企业（替换写死蓝标） */}
-                      {!!detail.authorCompany && (
-                        <CompanyVBadge gold={Number(detail.authorBadge?.cpLocationVerified) === 1} size={12} />
-                      )}
+                      <UserIdentityBadges user={detail.authorBadge} size={12} />
                     </View>
                   </View>
                 </View>
@@ -298,7 +287,6 @@ const styles = StyleSheet.create({
   },
   authorCol: {
     marginLeft: scaleSizeW(10),
-    gap: scaleSizeH(5),
     flexShrink: 1,
   },
   authorNameRow: {
@@ -312,16 +300,6 @@ const styles = StyleSheet.create({
     color: '#000000',
     lineHeight: scaleSizeH(12),
     flexShrink: 1,
-  },
-  companyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scaleSizeW(4),
-  },
-  authorCompany: {
-    fontSize: setSpText(10),
-    color: '#6C6C6C',
-    lineHeight: scaleSizeH(12),
   },
   cover: {
     width: CARD_W,

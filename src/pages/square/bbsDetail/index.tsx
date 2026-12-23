@@ -72,7 +72,8 @@ import { goUserHome } from '@/route/navigationRef';
 
 const BLUE = '#2962D4';
 const LIKE_RED = '#FE2B55';
-
+/** 声明/转载来源 ≤ 该长度与时间·地点同行；超出则独立一行全宽换行 */
+const DECL_INLINE_MAX = 10;
 /** 未登录 / 无头像时的默认占位头像 */
 const DEFAULT_AVATAR = require('@/assets/ming/default-avatar.png');
 
@@ -1603,14 +1604,33 @@ export default function BbsDetail() {
               ))}
             </Text>
           )}
-          <View style={styles.metaRow}>
-            <Text style={styles.metaText}>
-              {detail.timeText}{detail.location ? ` · ${detail.location}` : ''}
-            </Text>
-            {declarationLabel(detail.declaration, detail.source) ? (
-              <Text style={styles.declarationText}>{declarationLabel(detail.declaration, detail.source)}</Text>
-            ) : null}
-          </View>
+          {(() => {
+            // 短声明（「已声明原创」等）与时间·地点同行；长声明（多为转载来源）独立一行全宽换行
+            const declText = declarationLabel(detail.declaration, detail.source);
+            if (!declText) return null;
+            if (declText.length <= DECL_INLINE_MAX) {
+              return (
+                <View style={styles.metaRow}>
+                  <Text style={styles.metaText}>
+                    {detail.timeText}{detail.location ? ` · ${detail.location}` : ''}
+                  </Text>
+                  <Text style={styles.declarationTextInline} numberOfLines={1}>
+                    {declText}
+                  </Text>
+                </View>
+              );
+            }
+            return (
+              <>
+                <View style={styles.metaRow}>
+                  <Text style={styles.metaText}>
+                    {detail.timeText}{detail.location ? ` · ${detail.location}` : ''}
+                  </Text>
+                </View>
+                <Text style={styles.declarationText}>{declText}</Text>
+              </>
+            );
+          })()}
           {isLongForm && !!detail.content && (
             <LongHtmlView
               contentWidth={SCREEN_WIDTH - scaleSizeW(32)}
@@ -2163,7 +2183,8 @@ const styles = StyleSheet.create({
   },
   metaRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    // 首行对齐：转载来源多行换行时，时间·地点不居中悬浮
+    alignItems: 'flex-start',
     gap: scaleSizeW(10),
     marginTop: scaleSizeH(20),
   },
@@ -2174,6 +2195,14 @@ const styles = StyleSheet.create({
     lineHeight: scaleSizeH(12),
   },
   declarationText: {
+    fontSize: setSpText(12),
+    fontWeight: '400',
+    color: '#6C6C6C',
+    lineHeight: scaleSizeH(16),
+    marginTop: scaleSizeH(6),
+  },
+  declarationTextInline: {
+    flexShrink: 1,
     fontSize: setSpText(12),
     fontWeight: '400',
     color: '#6C6C6C',

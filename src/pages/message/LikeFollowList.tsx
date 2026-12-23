@@ -33,14 +33,16 @@ function ThumbPlaceholderIcon() {
   );
 }
 
-/** 互动类型：1 赞了动态 / 2 赞了评论（kind=3 关注了你 已拆出到「新增关注」页 /interaction/follow/list） */
+/** 互动类型：1 赞了动态 / 2 赞了评论 / 3 收藏了动态（关注了你 已拆出到「新增关注」页 /interaction/follow/list） */
 const KIND_BBS_LIKE = 1;
 const KIND_COMMENT_LIKE = 2;
+/** kind=3 收藏了动态（后端 AppInteractionController 口径；前端旧注释误写为「关注了你」） */
+const KIND_BBS_FAVORITE = 3;
 
 /**
  * 39.点赞与收藏（互动消息详情）
- * 数据：GET /v1/interaction/like/list（kind=1 赞动态 / kind=2 赞评论，时间倒序分页）。
- * 关注项已拆出到 FollowList（/interaction/follow/list），本页不再接收 kind=3。
+ * 数据：GET /v1/interaction/like/list（kind=1 赞动态 / kind=2 赞评论 / kind=3 收藏动态，时间倒序分页）。
+ * 关注项已拆出到 FollowList（/interaction/follow/list），本页不再接收关注消息。
  * 红点规则（对齐 figma 38 批注 2 / CommentReplyList）：进入时按 isRead 在头像右上展示红点，不在进入时整组已读；
  * 退出页面时整组已读 POST /message/interaction/read {group:'like'}——再次进入仅对上次退出后新增的消息显示红点。
  */
@@ -141,7 +143,7 @@ export default function LikeFollowList() {
                   '赞了你的评论'
                 ) : (
                   <>
-                    {'赞了你的'}
+                    {kind === KIND_BBS_FAVORITE ? '收藏了你的' : '赞了你的'}
                     <Text style={styles.contentQuote}>{item.bbsTitle ? `“${item.bbsTitle}”` : ''}</Text>
                     {'动态'}
                   </>

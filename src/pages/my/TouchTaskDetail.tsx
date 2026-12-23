@@ -157,6 +157,7 @@ export default function TouchTaskDetail() {
           </View>
           <View style={styles.analysisCard}>
             <Text style={styles.analysisText}>{detail?.analysis || ''}</Text>
+            <Text style={styles.aiNote}>以上分析由AI生成，仅供参考</Text>
           </View>
         </View>
 
@@ -235,6 +236,7 @@ export default function TouchTaskDetail() {
           <View style={styles.sectionTitleRow}>
             <View style={[styles.sectionBar, styles.sectionBarGreen]} />
             <Text style={styles.sectionTitle}>微信推荐话术</Text>
+            <Text style={styles.scriptTitleHint}>AI生成 · 发送前请核对</Text>
           </View>
           <View style={styles.scriptBox}>
             <Text style={styles.scriptText}>{detail?.script || ''}</Text>
@@ -355,6 +357,18 @@ const styles = StyleSheet.create({
     fontSize: setSpText(14),
     lineHeight: setSpText(24),
     color: '#000000',
+  },
+  aiNote: {
+    marginTop: scaleSizeH(10),
+    fontSize: setSpText(12),
+    lineHeight: setSpText(18),
+    color: TEXT_SUB,
+  },
+  scriptTitleHint: {
+    marginLeft: 'auto',
+    fontSize: setSpText(12),
+    lineHeight: setSpText(18),
+    color: TEXT_SUB,
   },
   card: {
     marginTop: scaleSizeH(20),

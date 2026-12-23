@@ -166,7 +166,7 @@ export default function DirectionDetail() {
           <View style={styles.analysisHeader}>
             <AnalysisIcon />
             <Text style={styles.analysisTitle}>方向分析</Text>
-            <Text style={styles.analysisHint}>AI智能解读，仅供参考</Text>
+            <Text style={styles.analysisHint}>AI解读生成，仅供参考</Text>
           </View>
           <AppImage
             source={require('@/assets/link/analysis-mascot.png')}
@@ -247,7 +247,7 @@ export default function DirectionDetail() {
                           setExpandedReasons(prev => ({ ...prev, [item.id]: !expanded }))
                         }
                       >
-                        <Text style={styles.reasonLabel}>AI匹配理由</Text>
+                        <Text style={styles.reasonLabel}>匹配理由（AI生成）</Text>
                         <View style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }}>
                           <ChevronRightIcon size={10} color="#6C6C6C" />
                         </View>

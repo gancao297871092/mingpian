@@ -62,7 +62,7 @@ export default function ProfileIdentity({ user, displayName, badgeUser, onNamePr
               accessibilityLabel={`复制万企号 ${account}`}
               onPress={() => {
                 Clipboard.setString(account);
-                Toast.show({ type: 'success', text1: '已复制万企号' });
+                Toast.show({ type: 'success', text1: `已复制万企号 ${account}` });
               }}
             >
               <Text style={styles.account} numberOfLines={1}>账号：{account}</Text>

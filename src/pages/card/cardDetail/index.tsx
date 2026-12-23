@@ -14,6 +14,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppImage from '@/components/AppImage';
 import SafeView from '@/components/SafeView';
+import { AppAlert } from '@/components/AppAlert';
 import * as Contacts from 'expo-contacts/legacy';
 import Toast from 'react-native-toast-message';
 import { API } from '@/api';
@@ -33,6 +34,9 @@ import { AuthPositionIcon, AuthRealIcon, ContactAddIcon, FavStarIcon, ForwardIco
 type Props = NativeStackScreenProps<RootStackParamList, 'cardDetail'>;
 
 const TABS = ['基本信息', '价值亮点', '广场动态'];
+
+/** 未认证徽标的置灰色（图标与文字统一，设计稿「未认证（灰色）」态） */
+const BADGE_GREY = '#C4C9D2';
 
 /** 实名脱敏：张工程师 → 张*工程师 */
 function maskName(name?: string): string {
@@ -175,16 +179,39 @@ export default function CardDetail({ navigation, route }: Props) {
     .map((o: any) => o?.media?.mdUrl || o?.mdUrl)
     .filter(Boolean);
 
-  const badges: { key: string; icon: React.ReactNode; text: string }[] = [];
-  if (wqUser?.authRealCard) {
-    badges.push({ key: 'real', icon: <AuthRealIcon />, text: `已实名：${maskName(wqUser.realName)}` });
-  }
-  if (wqUser?.authCompany && userInfo?.cpName) {
-    badges.push({ key: 'company', icon: <CardVerifiedIcon size={15} />, text: `已认证：${userInfo.cpName}` });
-  }
-  if (wqUser?.authPosition) {
-    badges.push({ key: 'position', icon: <AuthPositionIcon />, text: `已认证：${userInfo?.position || '无职位'}` });
-  }
+  // 认证徽标固定三项（实名/企业/职位）：已认证点亮、未认证置灰；本人名片点击未认证项弹窗引导去认证中心
+  const badges: { key: string; icon: React.ReactNode; text: string; verified: boolean; tip: string }[] = [
+    {
+      key: 'real',
+      icon: <AuthRealIcon color={wqUser?.authRealCard ? '#36BE69' : BADGE_GREY} />,
+      text: wqUser?.authRealCard ? `已实名：${maskName(wqUser.realName)}` : '未实名认证',
+      verified: !!wqUser?.authRealCard,
+      tip: '您还未完成实名认证，是否前往认证中心进行认证',
+    },
+    {
+      key: 'company',
+      icon: <CardVerifiedIcon size={15} color={wqUser?.authCompany && userInfo?.cpName ? '#2962D4' : BADGE_GREY} />,
+      text: wqUser?.authCompany && userInfo?.cpName ? `已认证：${userInfo.cpName}` : '未认证企业',
+      verified: !!(wqUser?.authCompany && userInfo?.cpName),
+      tip: '您还未加入/创建企业，是否前往认证中心进行认证',
+    },
+    {
+      key: 'position',
+      icon: <AuthPositionIcon color={wqUser?.authPosition ? '#F2722C' : BADGE_GREY} />,
+      text: wqUser?.authPosition ? `已认证：${userInfo?.position || '无职位'}` : '未认证职位',
+      verified: !!wqUser?.authPosition,
+      tip: '您还未认证职位，是否前往认证中心进行认证',
+    },
+  ];
+
+  /** 本人名片点击未认证徽标：弹窗引导前往认证中心（设计稿 71 提示框） */
+  const onBadgePress = (b: { verified: boolean; tip: string }) => {
+    if (!isSelf || b.verified) return;
+    AppAlert.alert('提示', b.tip, [
+      { text: '取消', style: 'cancel' },
+      { text: '去认证', onPress: () => navigation.navigate('certificationCenter') },
+    ]);
+  };
 
   if (unavailable) {
     return (
@@ -290,10 +317,15 @@ export default function CardDetail({ navigation, route }: Props) {
               {badges.length > 0 && (
                 <View style={styles.badgeCol}>
                   {badges.map((b) => (
-                    <View key={b.key} style={styles.badgeRow}>
+                    <TouchableOpacity
+                      key={b.key}
+                      style={styles.badgeRow}
+                      activeOpacity={isSelf && !b.verified ? 0.6 : 1}
+                      onPress={() => onBadgePress(b)}
+                    >
                       {b.icon}
-                      <Text style={styles.badgeText}>{b.text}</Text>
-                    </View>
+                      <Text style={[styles.badgeText, !b.verified && styles.badgeTextGrey]}>{b.text}</Text>
+                    </TouchableOpacity>
                   ))}
                 </View>
               )}
@@ -489,6 +521,9 @@ const styles = StyleSheet.create({
     color: '#6C6C6C',
     lineHeight: scaleSizeW(20),
     letterSpacing: -0.4,
+  },
+  badgeTextGrey: {
+    color: BADGE_GREY,
   },
   tabRow: {
     flexDirection: 'row',
