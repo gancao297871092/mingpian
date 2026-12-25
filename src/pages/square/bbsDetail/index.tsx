@@ -37,14 +37,14 @@ import LongHtmlView from '@/components/LongHtmlView';
 import { API } from '@/api';
 import { extractMediaSrcs, isLongFormBbs } from '@/utils/bbsContent';
 import { scaleSizeH, scaleSizeW, setSpText, SCREEN_WIDTH } from '@/utils/screenUtils';
-import { ensureInteractVerified } from '@/utils/interactGuard';
+import { ensureInteractVerified, isInteractVerified } from '@/utils/interactGuard';
 import { formatLikeCount } from '@/utils/format';
 import { useUserStore } from '@/store/user';
 import { useSettingStore } from '@/store/setting';
 import { useBbsInteractionStore } from '@/store/bbsInteraction';
 import { toggleFollow, useFollowStore, setFollow } from '@/store/follow';
 import { getDetailCache, removeDetailCache } from '@/utils/detailCache';
-import CommentInputSheet from './CommentInputSheet';
+import CommentInputSheet, { type CommentInputSheetHandle } from './CommentInputSheet';
 import CommentActionSheet, { type CommentAction } from './CommentActionSheet';
 import CommentReportSheet from './CommentReportSheet';
 import MoreActionSheet, { type MoreAction } from './MoreActionSheet';
@@ -806,7 +806,7 @@ export default function BbsDetail() {
   })();
   const commentRestricted = commentLockText !== '';
 
-  const inputSheetRef = useRef<BottomSheetModal>(null);
+  const inputSheetRef = useRef<CommentInputSheetHandle>(null);
   const openingCommentRef = useRef(false);
   const actionSheetRef = useRef<BottomSheetModal>(null);
   const reportSheetRef = useRef<BottomSheetModal>(null);
@@ -941,23 +941,34 @@ export default function BbsDetail() {
   const applyHighlightRef = useRef(applyHighlight);
   applyHighlightRef.current = applyHighlight;
 
-  const openCommentInput = useCallback(async (target?: ReplyTarget) => {
+  const openCommentInput = useCallback((target?: ReplyTarget) => {
     if (commentRestricted) {
       Toast.show({ type: 'info', text1: commentLockText });
       return;
     }
     if (openingCommentRef.current) return;
-    openingCommentRef.current = true;
-    try {
-      // 评论入口和回复入口统一先绑定，再打开输入框；取消时不打开。
-      if (!(await ensureInteractVerified())) return;
+    // 已通过互动合规校验：同步直达弹出，避免 async/await 把 focus 推迟到下一拍
+    if (isInteractVerified()) {
       if (!navigation.isFocused()) return;
       setReplyTarget(target ?? null);
       inputSheetRef.current?.present();
-    } finally {
-      openingCommentRef.current = false;
+      return;
     }
+    openingCommentRef.current = true;
+    ensureInteractVerified()
+      .then(ok => {
+        if (!ok || !navigation.isFocused()) return;
+        setReplyTarget(target ?? null);
+        inputSheetRef.current?.present();
+      })
+      .finally(() => {
+        openingCommentRef.current = false;
+      });
   }, [commentRestricted, commentLockText, navigation]);
+
+  const handleCommentInputClose = useCallback(() => {
+    setReplyTarget(null);
+  }, []);
 
   /** 长按操作层变体：动态作者 author；非作者时按评论归属区分 owner（本人，含删除）/ user（他人） */
   const commentActionVariant = useCallback(
@@ -1899,6 +1910,7 @@ export default function BbsDetail() {
         ref={inputSheetRef}
         placeholder={replyTarget ? `回复 @${replyTarget.name}` : '留下你的看法'}
         onSend={onSendComment}
+        onClose={handleCommentInputClose}
       />
       <CommentActionSheet
         ref={actionSheetRef}

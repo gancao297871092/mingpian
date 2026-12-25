@@ -91,8 +91,8 @@ android {
         applicationId "com.wqlccx.com"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 5
-        versionName "1.2.1"
+        versionCode 6
+        versionName "1.2.2"
         // App 渠道标识：默认 official；打渠道包时 -PAPP_CHANNEL=huawei 覆盖（见 android/build-channels.sh）
         // JPUSH_APPKEY/JPUSH_CHANNEL：极光推送 SDK（jpush 6.x aar 清单占位），appKey 与后端 yml 的 jpush.app-key 一致
         manifestPlaceholders = [

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
-  Easing,
+  BackHandler,
+  Dimensions,
   FlatList,
   Image as RNImage,
   Keyboard,
@@ -11,10 +11,24 @@ import {
   Text,
   TouchableOpacity,
   View,
-  type GestureResponderEvent,
+  type KeyboardEvent,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import Animated, {
+  Easing,
+  Extrapolation,
+  interpolate,
+  scrollTo,
+  useAnimatedKeyboard,
+  useAnimatedReaction,
+  useAnimatedRef,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { AppTextInput as TextInput } from '@/components/AppTextInput';
 import { Image as ExpoImage } from 'expo-image';
 import AppImage from '@/components/AppImage';
@@ -22,7 +36,7 @@ import ViewShot from 'react-native-view-shot';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import Toast from 'react-native-toast-message';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
-import { useIsFocused, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
@@ -69,10 +83,17 @@ const CUSTOM_CARD_TAG = '<custom-card>';
 const DEFAULT_CARD_ASPECT = 1.38;
 
 /**
- * 键盘位移策略：iOS 全量手动按键盘高度位移；
- * Android 不做静态 API 版本假设——adjustResize 生效（容器被缩小）时不位移，
- * resize 失效（Android 15+ edge-to-edge / HyperOS 等 ROM）时手动位移，见 onShow 的动态判定。
+ * 键盘跟随策略：
+ * - iOS：系统 keyboardWillChangeFrame 的真实结束帧高度（winH - screenY）+ duration 在 UI 线程插值，
+ *   下滑交互式收键盘（duration<=0）逐帧直接赋值，输入栏底边始终与键盘顶贴合；
+ * - Android 15+（API≥35，edge-to-edge 下 adjustResize 不再缩窗口）：useAnimatedKeyboard UI 线程逐帧高度；
+ * - Android 14 及以下：原生 adjustResize 缩窗口为主，仅对未缩窗口部分（kbEventH - nativeLift）做差额补偿。
  */
+const USE_INSETS_KEYBOARD = Platform.OS === 'android' && Number(Platform.Version) >= 35;
+/** iOS 键盘曲线（先快后稳、无过冲，在系统 duration 终点恰好到位） */
+const IOS_KEYBOARD_EASING = Easing.bezier(0.2, 0.85, 0.25, 1);
+/** 键盘升起前 80pt 内平滑收掉底部安全区留白，避免输入栏与键盘之间悬空一截白边 */
+const SAFE_AREA_ABSORB_KB_H = 80;
 
 /** 时间分割线分组间隔：相邻留言超过 5 分钟则再显示一条时间（微信式，对齐 figma 32.消息详情） */
 const DIVIDER_GAP_MS = 5 * 60 * 1000;
@@ -169,7 +190,6 @@ export default function MessageChat() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'messageDetail'>>();
   const insets = useSafeAreaInsets();
-  const isFocused = useIsFocused();
   const peerUserId = route.params?.userId;
   const [msgNumber, setMsgNumber] = useState<number | undefined>(route.params?.msgNumber);
 
@@ -234,115 +254,201 @@ export default function MessageChat() {
   /** 名片消息图片的宽高比（按 url 记忆，onLoad 后按真实比例展示） */
   const [cardAspects, setCardAspects] = useState<Record<string, number>>({});
 
-  // ===== 键盘升降：iOS 手动位移；Android 动态判定（resize 生效则交给 resize，否则手动位移）=====
-  // translateY 直接承载键盘高度（0~endCoordinates.height）；
-  // 输入区与键盘 1:1 上移（插值 [0,500]→[0,-500]）；
-  // 列表仅当内容真的被遮住时才上顶，内容底对齐输入区上沿（1:1 插值，见 listShift 注释）
-  const translateY = useRef(new Animated.Value(0)).current;
-  const layoutHeight = useRef({ keyboard: 0, contentHieght: 0, maxContentHieght: 0, hint: 0 });
-  /** 键盘手动位移量：iOS 恒为键盘高；Android 仅在 resize 未生效时为键盘高（resize 生效为 0） */
-  const shiftRef = useRef(0);
-  /** listWrap 最近一次实测高度（adjustResize 生效时键盘弹起会把它缩小） */
-  const lastListHRef = useRef(0);
-  /** 键盘关闭状态下的 listWrap 高度基准 */
-  const baseListHRef = useRef(0);
-  /** Android 键盘弹起后的延迟判定定时器（等 resize 布局落定） */
-  const kbdJudgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** 布局尺寸变化后强制重算列表上顶量 */
-  const [, forceRender] = useState(0);
+  // ===== 键盘升降：输入栏通过底部弹性占位（spacer）与键盘顶精确贴合，列表随剩余高度自然收缩、零重叠零缝隙 =====
+  /** iOS 键盘当前可见高度（winH - screenY，由 keyboardWillChangeFrame 驱动） */
+  const iosKbHeight = useSharedValue(0);
+  /** Android 键盘事件高度（keyboardDidShow 在面板切换/高度变化时也会重发） */
+  const kbEventH = useSharedValue(0);
+  /** Android 原生 adjustResize 已抬升的高度（容器实测高度相对键盘关闭基准的收缩量） */
+  const nativeLift = useSharedValue(0);
+  const baseContainerH = useSharedValue(0);
+  /** 键盘关闭态的列表容器高度（在 UI 线程直接算出当前可视高度，免逐帧 measure 的一帧延迟） */
+  const listFullHeight = useSharedValue(0);
+  /** FlatList 内容高度 */
+  const contentHeight = useSharedValue(0);
+  /** UI 线程上次吸底写入的 offset，避免重复 scrollTo */
+  const lastPinY = useSharedValue(-1);
+  const keyboard = useAnimatedKeyboard({
+    isStatusBarTranslucentAndroid: true,
+    isNavigationBarTranslucentAndroid: true,
+  });
+
   const listRef = useRef<FlatList<DisplayItem>>(null);
+  const animatedListRef = useAnimatedRef<FlatList<DisplayItem>>();
+  const handleListRef = useCallback(
+    (node: FlatList<DisplayItem> | null) => {
+      listRef.current = node;
+      (animatedListRef as unknown as (n: FlatList<DisplayItem> | null) => void)(node);
+    },
+    [animatedListRef],
+  );
+  const lastListHRef = useRef(0);
   const loadingMoreRef = useRef(false);
   /**
    * 吸附底部标记：为 true 时内容任何增长（新消息/图片加载出真实高度）都保持贴底；
    * 用户上滑离开底部解除，回到底部附近恢复（微信式行为）
    */
   const stickToBottomRef = useRef(true);
+  const stickToBottomSV = useSharedValue(true);
   /** 初始贴底定位完成后才允许翻页：防止首屏滚动被钳制在 offset=0 时误触加载历史、把页面锚在中部 */
   const initialScrollDoneRef = useRef(false);
 
-  /**
-   * 列表上顶量：内容底对齐到「输入区上沿」（不是键盘上沿——输入区浮在键盘上还占一段高度）
-   * = min(内容溢出量, 键盘手动位移量) − 提示行高；≤0 表示键盘没遮到内容，不顶
-   */
-  const kbd = shiftRef.current;
-  const over = layoutHeight.current.contentHieght - (layoutHeight.current.maxContentHieght - kbd);
-  const listShift = Math.max(0, Math.min(Math.min(over, kbd) - layoutHeight.current.hint, 500));
+  // 底部留白：键盘收起时保持原设计安全区间距；键盘升起时在 80pt 行程内平滑收拢到 10pt
+  const closedPad =
+    Platform.OS === 'ios'
+      ? Math.max(0, insets.bottom - scaleSizeH(10))
+      : insets.bottom + scaleSizeH(10);
+  const openPad = scaleSizeH(10);
 
-  const animateRun = useCallback(
-    (toValue: number) => {
-      Animated.timing(translateY, {
-        toValue,
-        duration: 250,
-        useNativeDriver: true,
-        easing: Easing.linear,
-      }).start();
-    },
-    [translateY],
-  );
+  /** 输入栏下方需要手动垫出的高度（= 未被原生窗口缩放消化的键盘高度；iOS 恒为键盘可见高） */
+  const liftSV = useDerivedValue(() => {
+    if (Platform.OS === 'ios') return iosKbHeight.value;
+    if (USE_INSETS_KEYBOARD) return keyboard.height.value;
+    return Math.max(0, kbEventH.value - nativeLift.value);
+  });
+  /** 键盘展开进度高度（用于收拢底部安全区留白） */
+  const progressSV = useDerivedValue(() => {
+    if (Platform.OS === 'ios') return iosKbHeight.value;
+    if (USE_INSETS_KEYBOARD) return keyboard.height.value;
+    return Math.max(kbEventH.value, nativeLift.value);
+  });
 
-  /** 收键盘并复位（点内容区触发，对齐参考实现 hideTools） */
-  const hideTools = useCallback(() => {
-    Keyboard.dismiss();
-    if (layoutHeight.current.keyboard !== 0) {
-      layoutHeight.current.keyboard = 0;
-      shiftRef.current = 0;
-      animateRun(0);
-      forceRender(n => n + 1);
-    }
-  }, [animateRun]);
+  const spacerAnimatedStyle = useAnimatedStyle(() => ({
+    height: liftSV.value,
+  }));
+  const composeAnimatedStyle = useAnimatedStyle(() => ({
+    paddingBottom: interpolate(
+      progressSV.value,
+      [0, SAFE_AREA_ABSORB_KB_H],
+      [closedPad, openPad],
+      Extrapolation.CLAMP,
+    ),
+  }));
 
-  useEffect(() => {
-    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const onShow = (e: any) => {
-      if (!isFocused) return;
-      const kbH = e?.endCoordinates?.height ?? 0;
-      layoutHeight.current.keyboard = kbH;
-      if (Platform.OS === 'ios') {
-        shiftRef.current = kbH;
-        animateRun(kbH);
-        forceRender(n => n + 1);
+  // 吸底跟手：键盘升降导致列表可视高度逐帧变化时，若原本就在底部（吸底态），
+  // 在 UI 线程同步把最后一条消息贴到输入栏上沿；用户上滑看历史（非吸底）则保持当前阅读位置不动。
+  useAnimatedReaction(
+    () => ({
+      lift: liftSV.value,
+      native: Platform.OS === 'android' ? nativeLift.value : 0,
+      progress: progressSV.value,
+    }),
+    (cur, prev) => {
+      if (
+        prev &&
+        Math.abs(cur.lift - prev.lift) < 0.1 &&
+        Math.abs(cur.native - prev.native) < 0.1 &&
+        Math.abs(cur.progress - prev.progress) < 0.1
+      ) {
         return;
       }
-      /**
-       * Android：adjustResize 生效时容器会同步缩小（交给 resize，无需手动位移）；
-       * edge-to-edge（Android 15+ 强制）或部分 ROM（HyperOS 等 resize 失效）时容器不变，
-       * 必须手动按键盘高度上移。resize 与 keyboardDidShow 同帧触发、React onLayout 稍晚到达，
-       * 延迟一拍量容器高度再判定，避免「resize+位移」双顶或「都不生效」不顶。
-       */
-      forceRender(n => n + 1);
-      if (kbdJudgeTimerRef.current) clearTimeout(kbdJudgeTimerRef.current);
-      kbdJudgeTimerRef.current = setTimeout(() => {
-        const base = baseListHRef.current || lastListHRef.current;
-        const shrunk = base - lastListHRef.current;
-        const shift = shrunk > kbH / 2 ? 0 : kbH;
-        shiftRef.current = shift;
-        animateRun(shift);
-        forceRender(n => n + 1);
-      }, 120);
-    };
-    const onHide = () => {
-      // 不看 isFocused：跳转/被压栈时失焦可能早于 keyboardWillHide，
-      // 守卫会把 translateY 卡在键盘高度（返回后输入区悬空）
-      if (layoutHeight.current.keyboard === 0) return;
-      layoutHeight.current.keyboard = 0;
-      shiftRef.current = 0;
-      animateRun(0);
-      forceRender(n => n + 1);
-    };
-    const showSub = Keyboard.addListener(showEvt, onShow);
-    const hideSub = Keyboard.addListener(hideEvt, onHide);
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-      if (kbdJudgeTimerRef.current) clearTimeout(kbdJudgeTimerRef.current);
-    };
-  }, [isFocused, animateRun]);
+      if (!stickToBottomSV.value) return;
+      const padNow = interpolate(
+        cur.progress,
+        [0, SAFE_AREA_ABSORB_KB_H],
+        [closedPad, openPad],
+        Extrapolation.CLAMP,
+      );
+      const viewportH =
+        listFullHeight.value - cur.native - cur.lift - (padNow - closedPad);
+      if (viewportH <= 0 || contentHeight.value <= 0) return;
+      const targetY = Math.max(0, contentHeight.value - viewportH);
+      if (Math.abs(targetY - lastPinY.value) < 0.5) return;
+      lastPinY.value = targetY;
+      scrollTo(animatedListRef, 0, targetY, false);
+    },
+    [closedPad, openPad],
+  );
 
-  /** 输入区拦截 touch：点击输入框/按钮不收键盘（对齐参考实现 compose 的 stopPropagation） */
-  const onComposeTouchStart = useCallback((e: GestureResponderEvent) => {
-    e.stopPropagation();
-  }, []);
+  const handleContainerLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      if (Platform.OS !== 'android') return;
+      const h = e.nativeEvent.layout.height;
+      if (h <= 0) return;
+      if (h > baseContainerH.value) baseContainerH.value = h;
+      nativeLift.value = Math.max(0, baseContainerH.value - h);
+    },
+    [baseContainerH, nativeLift],
+  );
+
+  // iOS：用系统 keyboardWillChangeFrame 的真实结束帧高度与 duration 驱动（endCoordinates 已转到窗口坐标系）
+  const syncIosKeyboardFrame = useCallback(
+    (e: KeyboardEvent) => {
+      const winH = Dimensions.get('window').height;
+      const { screenY, height } = e.endCoordinates;
+      const targetH =
+        height <= 0 || screenY >= winH
+          ? 0
+          : Math.max(0, Math.min(winH, winH - screenY));
+      if (!e.duration || e.duration <= 0) {
+        // 交互式下滑收键盘的中间帧：直接跟手赋值，不重新起插值动画
+        iosKbHeight.value = targetH;
+      } else {
+        iosKbHeight.value = withTiming(targetH, {
+          duration: Math.max(16, e.duration),
+          easing: IOS_KEYBOARD_EASING,
+        });
+      }
+    },
+    [iosKbHeight],
+  );
+
+  useEffect(() => {
+    const subs = [
+      Keyboard.addListener('keyboardWillChangeFrame', e => {
+        if (Platform.OS === 'ios') syncIosKeyboardFrame(e);
+      }),
+      Keyboard.addListener('keyboardWillHide', e => {
+        if (Platform.OS === 'ios') syncIosKeyboardFrame(e);
+      }),
+      Keyboard.addListener('keyboardDidShow', e => {
+        if (Platform.OS === 'ios') {
+          // 终值兜底对齐（正常已由 willChangeFrame 精确到达）
+          const winH = Dimensions.get('window').height;
+          const targetH = Math.max(
+            0,
+            Math.min(winH, winH - e.endCoordinates.screenY),
+          );
+          if (Math.abs(iosKbHeight.value - targetH) > 1) {
+            iosKbHeight.value = targetH;
+          }
+        } else {
+          kbEventH.value = e.endCoordinates.height;
+        }
+      }),
+      Keyboard.addListener('keyboardDidHide', () => {
+        // 不看页面焦点：跳转被压栈时失焦可能早于 keyboardDidHide，必须确保归零不悬空
+        iosKbHeight.value = 0;
+        kbEventH.value = 0;
+      }),
+    ];
+    return () => subs.forEach(s => s.remove());
+  }, [iosKbHeight, kbEventH, syncIosKeyboardFrame]);
+
+  // 离开会话页（如点头像跳主页）时清掉键盘位移，避免返回会话时输入栏悬空
+  useEffect(() => {
+    const unsub = navigation.addListener('blur', () => {
+      iosKbHeight.value = 0;
+      kbEventH.value = 0;
+      nativeLift.value = 0;
+    });
+    return unsub;
+  }, [navigation, iosKbHeight, kbEventH, nativeLift]);
+
+  // 安卓返回键：键盘可见时只收键盘并消费事件（输入栏落回底部原位），不退出聊天页；键盘已收起则正常返回
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android') return undefined;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (Keyboard.isVisible()) {
+          Keyboard.dismiss();
+          return true;
+        }
+        return false;
+      });
+      return () => sub.remove();
+    }, []),
+  );
 
   // ===== 参数守卫：缺 userId 会话不可用，提示后返回 =====
   useEffect(() => {
@@ -480,9 +586,11 @@ export default function MessageChat() {
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
       // 距底 <60 视为停在底部：恢复吸附；上滑离开则解除
-      stickToBottomRef.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 60;
+      const stick = contentSize.height - layoutMeasurement.height - contentOffset.y < 60;
+      stickToBottomRef.current = stick;
+      stickToBottomSV.value = stick;
     },
-    [],
+    [stickToBottomSV],
   );
 
   /** 滚动完全停下且停在顶部才加载历史（拖动无惯性看 EndDrag，有惯性看 MomentumEnd） */
@@ -541,6 +649,7 @@ export default function MessageChat() {
         if (saved?.id) {
           // 自己发送的消息：强制吸附底部（即使用户此前上滑看历史）
           stickToBottomRef.current = true;
+          stickToBottomSV.value = true;
           setMessages(prev => (prev.some(m => m.id === saved.id) ? prev : [...prev, saved]));
         }
         return true;
@@ -553,7 +662,7 @@ export default function MessageChat() {
         loadSendGate();
       }
     },
-    [sending, peerUserId, msgNumber, loadSendGate],
+    [sending, peerUserId, msgNumber, loadSendGate, stickToBottomSV],
   );
 
   const onSendText = useCallback(() => {
@@ -814,61 +923,42 @@ export default function MessageChat() {
         }
         />
       </View>
-      <View style={styles.container} onTouchStart={hideTools}>
-        {/* 留言列表：顶部锚定；加载历史保持当前位置；随键盘按溢出量上顶 */}
-        <Animated.View
+      <View style={styles.container} onLayout={handleContainerLayout}>
+        {/* 留言列表：flex:1 随键盘上方剩余空间自然收缩，与输入区零重叠零缝隙 */}
+        <View
+          style={styles.listWrap}
           onLayout={e => {
             const h = e.nativeEvent.layout.height;
-            layoutHeight.current.maxContentHieght = h;
-            // 记录实测高度：键盘弹起后若 adjustResize 生效，容器会被缩小（判定 resize 是否生效的依据）
             lastListHRef.current = h;
-            if (layoutHeight.current.keyboard === 0) baseListHRef.current = h;
-            // resize 的 onLayout 晚于 120ms 判定到达时（低端机偶发），兜底取消手动位移避免双顶
-            const kb = layoutHeight.current.keyboard;
-            if (Platform.OS === 'android' && kb > 0 && shiftRef.current > 0) {
-              const shrunk = (baseListHRef.current || h) - h;
-              if (shrunk > kb / 2) {
-                shiftRef.current = 0;
-                animateRun(0);
-                forceRender(n => n + 1);
-              }
-            }
-            if (Platform.OS === 'android' && stickToBottomRef.current) {
+            const kbLifted =
+              Platform.OS === 'ios'
+                ? iosKbHeight.value > 2
+                : nativeLift.value > 2 || kbEventH.value > 2;
+            // 键盘未抬升时的实测高度即关闭态满高基准（gateBar 显隐后也会自动更新）
+            if (!kbLifted && h > 0) listFullHeight.value = h;
+            // 非键盘引起的容器尺寸变化且吸底时保持贴底（键盘逐帧位移交给 UI 线程 reaction 处理）
+            if (!kbLifted && stickToBottomRef.current) {
               requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: false }));
             }
           }}
-          style={[
-            styles.listWrap,
-            {
-              transform: [
-                {
-                  // 1:1 映射：键盘完全升起时列表恰好上移 listShift（不要用 [0,500]，
-                  // 那会按 键盘高/500 缩水导致内容顶不到输入区上沿）
-                  translateY: translateY.interpolate({
-                    inputRange: [0, Math.max(kbd, 1)],
-                    outputRange: [0, -listShift],
-                    extrapolate: 'clamp',
-                  }) as Animated.Value,
-                },
-              ],
-            },
-          ]}
         >
-          <FlatList
-            ref={listRef}
+          <Animated.FlatList<DisplayItem>
+            ref={handleListRef}
             data={displayItems}
             renderItem={renderItem}
             keyExtractor={item => item.key}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.listContent}
             maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+            keyboardShouldPersistTaps="handled"
+            // iOS 下拉列表交互式收键盘（跟手）；Android 列表拖动收键盘（原生 adjustResize 已逐帧缩窗口）
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
             onScroll={onScroll}
             onScrollEndDrag={onScrollEndDrag}
             onMomentumScrollEnd={onScrollSettled}
             scrollEventThrottle={80}
             onContentSizeChange={(_, h) => {
-              layoutHeight.current.contentHieght = h;
-              if (layoutHeight.current.keyboard > 0) forceRender(n => n + 1);
+              contentHeight.value = h;
               // 吸附底部：首屏/新消息/内容变化保持贴底（延迟一帧，等原生滚动范围生效；
               // 与 maintainVisibleContentPosition 不冲突：锚定只在内容从上方插入时修正 offset，
               // 贴底滚动在内容变化落定后执行）
@@ -878,7 +968,7 @@ export default function MessageChat() {
                 // 内容不足一屏时没有滚动范围，「到顶加载历史」永远触发不了（表现为无法上滑）：
                 // 主动补拉历史，直到内容撑满一屏或没有更多（onLoadMore 内部有 hasMore/加载中去重守卫；
                 // 若整页都是重复 id 被过滤、内容高度不变，本回调不再触发，链路自然终止不会死循环）
-                const viewportH = lastListHRef.current || baseListHRef.current;
+                const viewportH = lastListHRef.current;
                 if (viewportH > 0 && h < viewportH) onLoadMore();
               });
             }}
@@ -891,38 +981,15 @@ export default function MessageChat() {
               color={loadingMore ? MUTED : BLUE}
             />
           )}
-        </Animated.View>
-        {/* 提示行：高度计入键盘上顶公式（用 padding 而非 margin 以便 onLayout 可测）。
-            预检不可发送（超条数/被拉黑）时显示灰色限制提示条 */}
+        </View>
+        {/* 预检不可发送（超条数/被拉黑）时显示灰色限制提示条（位于输入栏正上方，随输入栏一体贴键盘上移） */}
         {sendBlocked && (
-          <View
-            style={styles.gateBar}
-            onLayout={e => {
-              layoutHeight.current.hint = e.nativeEvent.layout.height;
-            }}
-          >
+          <View style={styles.gateBar}>
             <Text style={styles.gateBarText}>{sendGate?.limitTip || '当前无法发送消息'}</Text>
           </View>
         )}
-        {/* 输入区：与键盘 1:1 上移；区内 touch 不触发收键盘 */}
-        <Animated.View
-          onTouchStart={onComposeTouchStart}
-          style={[
-            styles.compose,
-            { paddingBottom: (Platform.OS === 'android' && layoutHeight.current.keyboard > 0 ? 0 : insets.bottom) + (Platform.OS === 'android' ? scaleSizeH(10) : scaleSizeH(-10)) },
-            {
-              transform: [
-                {
-                  translateY: translateY.interpolate({
-                    inputRange: [0, 500],
-                    outputRange: [0, -500],
-                    extrapolate: 'clamp',
-                  }) as Animated.Value,
-                },
-              ],
-            },
-          ]}
-        >
+        {/* 输入区：底边与下方 spacer 上沿相连，随 spacer 高度 1:1 贴键盘顶 */}
+        <Animated.View style={[styles.compose, composeAnimatedStyle]}>
           <View style={styles.composeTools}>
             <TouchableOpacity
               activeOpacity={0.8}
@@ -941,6 +1008,7 @@ export default function MessageChat() {
               placeholder={sendBlocked ? '当前无法发送消息' : '请输入留言...'}
               placeholderTextColor="#9AA3B3"
               multiline
+              hideDoneAccessory
               editable={!sendBlocked}
               // 不可发送时连点击也禁用：editable=false 在 iOS 多行下仍可能响应触摸弹键盘
               pointerEvents={sendBlocked ? 'none' : 'auto'}
@@ -955,6 +1023,9 @@ export default function MessageChat() {
             </TouchableOpacity>
           </View>
         </Animated.View>
+        {/* 底部白色垫板（flex 占位）：键盘弹起时高度=键盘可见高，顶起输入栏贴键盘顶，
+            同时垫在 iOS 26 半透明玻璃键盘正下方使其模糊纯白色而不透出列表气泡/图片（对齐小红书） */}
+        <Animated.View pointerEvents="none" style={[styles.bottomFill, spacerAnimatedStyle]} />
       </View>
 
       {/* 名片选择弹层 */}
@@ -1218,6 +1289,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: '#EDEDF0',
+    paddingBottom: scaleSizeH(10),
+    zIndex: 2,
+  },
+  bottomFill: {
+    backgroundColor: '#FFFFFF',
   },
   composeTools: {
     flexDirection: 'row',

@@ -7,13 +7,12 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import Svg, { Path, SvgXml } from 'react-native-svg';
 import { deletedImageSvg, invisibleIconSvg } from '@/assets/message/invisibleIcons';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import SafeView from '@/components/SafeView';
 import EmptyState from '@/components/EmptyState';
-import CommentInputSheet from '@/pages/square/bbsDetail/CommentInputSheet';
+import CommentInputSheet, { type CommentInputSheetHandle } from '@/pages/square/bbsDetail/CommentInputSheet';
 import { useMessageUnreadStore } from '@/store/message';
 import { API } from '@/api';
-import { ensureInteractVerified } from '@/utils/interactGuard';
+import { ensureInteractVerified, isInteractVerified } from '@/utils/interactGuard';
 import { useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
@@ -48,7 +47,7 @@ export default function CommentReplyList() {
   /** 本地点赞状态覆盖（commentId → {liked, count}） */
   const [likeOverride, setLikeOverride] = useState<Record<string, { liked: boolean; count: number }>>({});
   /** 行内回复弹层：目标评论（与动态详情页 CommentInputSheet 同款交互） */
-  const replySheetRef = useRef<BottomSheetModal>(null);
+  const replySheetRef = useRef<CommentInputSheetHandle>(null);
   const [replyTarget, setReplyTarget] = useState<{ name: string; bbsId: number; parentId: number; replyToUserId: number; replyToCommentId: number } | null>(null);
   const openingReplyRef = useRef(false);
   /** 下拉刷新中 */
@@ -137,18 +136,24 @@ export default function CommentReplyList() {
   /** 行内回复：弹出输入框（与动态详情页同款 CommentInputSheet） */
   const openReply = useCallback(async (item: any, name: string) => {
     if (item.bbsId == null || openingReplyRef.current) return;
+    const target = {
+      name,
+      bbsId: Number(item.bbsId),
+      // 该消息本身是二级回复时挂到它所属一级评论下，否则它即一级评论
+      parentId: Number(item.parentId || item.id),
+      replyToUserId: Number(item.userId ?? item.userInfoVo?.userId ?? 0),
+      replyToCommentId: Number(item.id),
+    };
+    if (isInteractVerified()) {
+      setReplyTarget(target);
+      replySheetRef.current?.present();
+      return;
+    }
     openingReplyRef.current = true;
     try {
       // 与动态详情页一致：先过合规守卫（未实名/未绑手机走绑定流程），取消则不打开
       if (!(await ensureInteractVerified())) return;
-      setReplyTarget({
-        name,
-        bbsId: Number(item.bbsId),
-        // 该消息本身是二级回复时挂到它所属一级评论下，否则它即一级评论
-        parentId: Number(item.parentId || item.id),
-        replyToUserId: Number(item.userId ?? item.userInfoVo?.userId ?? 0),
-        replyToCommentId: Number(item.id),
-      });
+      setReplyTarget(target);
       replySheetRef.current?.present();
     } finally {
       openingReplyRef.current = false;
@@ -316,6 +321,7 @@ export default function CommentReplyList() {
         ref={replySheetRef}
         placeholder={replyTarget ? `回复 @${replyTarget.name}` : '留下你的看法'}
         onSend={onSendReply}
+        onClose={() => setReplyTarget(null)}
       />
     </SafeView>
   );
