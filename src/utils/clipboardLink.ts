@@ -5,8 +5,8 @@ import { storageUtils } from '@/utils/storage';
 /**
  * 剪贴板动态链接识别（「剪贴板识别→动态弹窗」需求）。
  * 链接形态（本站域名/深链，query 带动态 id）：
- * - H5 落地页 https://company.lccxin.com/?id=xx（或 /index.html?id=xx）
- * - App 深链 mingpian://bbsDetail?id=xx / universal link https://www.lccxin.com/bbsDetail?id=xx
+ * - H5 落地页 https://cp.cqwqjl.com/?id=xx（或 /index.html?id=xx）
+ * - App 深链 mingpian://bbsDetail?id=xx / universal link https://cp.cqwqjl.com/bbsDetail?id=xx
  *
  * 规则落点：
  * 1. 同一链接只提示一次 → MMKV 持久集合 clipBbsPromptedIds（markBbsLinkPrompted）
@@ -16,7 +16,7 @@ import { storageUtils } from '@/utils/storage';
  */
 
 /** 从任意文本中提取本站动态 id（文本可能是整段分享口令，宽松匹配） */
-const BBS_LINK_RE = /(?:company\.lccxin\.com|bbsDetail)\S*?[?&]id=(\d+)/;
+const BBS_LINK_RE = /(?:cp\.cqwqjl\.com|bbsDetail)\S*?[?&]id=(\d+)/;
 export function extractBbsId(text?: string | null): string | null {
   if (!text) return null;
   const m = text.match(BBS_LINK_RE);

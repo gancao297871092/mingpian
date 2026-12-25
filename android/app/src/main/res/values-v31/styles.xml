@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ 系统 SplashScreen 只支持纯色底 + 居中圆形遮罩图标 + 底部品牌图，
+         无法还原稿上「37.9% 高度 Slogan」。这里原生窗口只给 #ECF2FF 浅底 + 透明图标（不闪旧 Logo），
+         Activity 一挂载即由 RNBootSplashView / JS overlay（同一份 compat_splash_screen 参数）无缝呈现完整启动页。 -->
+    <style name="BootTheme" parent="Theme.BootSplash">
+        <item name="bootSplashBackground">@color/bootsplash_background</item>
+        <item name="bootSplashLogo">@drawable/splash_icon_transparent</item>
+        <item name="bootSplashBrand">@drawable/transparent_pixel</item>
+        <item name="darkContentBarsStyle">true</item>
+        <item name="postBootSplashTheme">@style/AppTheme</item>
+    </style>
+</resources>

@@ -111,7 +111,7 @@ export default function My() {
   const otherUnreadCount = useMessageUnreadStore(s => s.otherUnreadCount);
   /** 分享主页：落地页与「他人主页」共用（H5 user.html），userId 为当前登录账号 */
   const shareSheetRef = useRef<ShareSheetHandle>(null);
-  const shareUrl = `https://company.lccxin.com/user.html?userId=${myId || ''}`;
+  const shareUrl = `https://cp.cqwqjl.com/user.html?userId=${myId || ''}`;
   const shareName = wqUser?.username || wqUser?.nickname || '用户';
   const canShareHome = !!token && myId > 0;
   const onShareHome = () => {

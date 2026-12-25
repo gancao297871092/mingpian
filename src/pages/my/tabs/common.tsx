@@ -178,9 +178,9 @@ const DEFAULT_AVATAR = require('@/assets/ming/default-avatar.png');
 
 export function PostCard({ item, onPress, onToggleLike, showAuthor }: { item: PostCardData; onPress: () => void; onToggleLike?: () => void; showAuthor?: boolean }) {
   const likeBtn = (
-    <TouchableOpacity activeOpacity={0.7} style={tabStyles.postLike} hitSlop={8} onPress={onToggleLike}>
-      <CardLikeIcon color={item.isLiked ? '#FE2B55' : '#666666'} />
-      <Text style={[tabStyles.postDate, item.isLiked && tabStyles.postDateLiked]}>{formatLikeCount(item.likeCount)}</Text>
+    <TouchableOpacity activeOpacity={0.7} style={[tabStyles.postLike, showAuthor && tabStyles.authorLikeBtn]} hitSlop={8} onPress={onToggleLike}>
+      <CardLikeIcon color={item.isLiked ? '#FE2B55' : showAuthor ? '#9E9E9E' : '#666666'} />
+      <Text style={[tabStyles.postDate, showAuthor && tabStyles.authorLikeText, item.isLiked && tabStyles.postDateLiked]}>{formatLikeCount(item.likeCount)}</Text>
     </TouchableOpacity>
   );
   return (
@@ -198,8 +198,8 @@ export function PostCard({ item, onPress, onToggleLike, showAuthor }: { item: Po
           <StatusBadge status={item.status} />
         </View>
       )}
-      <View style={tabStyles.postBody}>
-        <Text style={tabStyles.postTitle} numberOfLines={2}>
+      <View style={[tabStyles.postBody, showAuthor && tabStyles.authorPostBody]}>
+        <Text style={[tabStyles.postTitle, showAuthor && tabStyles.authorTitle]} numberOfLines={2}>
           {item.title}
         </Text>
         {showAuthor ? (
@@ -410,17 +410,36 @@ export const tabStyles = StyleSheet.create({
     fontSize: setSpText(12),
     color: '#616161',
   },
-  // 他人动态作者行：对齐广场 WaterfallCard 的头像+昵称+企业名块
+  // 同类型卡片（作者行形态）与广场 WaterfallCard 参数统一：头像19、昵称#616161、点赞icon #9E9E9E、视觉留白10/10/10
+  authorPostBody: {
+    paddingHorizontal: scaleSizeW(11),
+    paddingTop: scaleSizeH(6),
+    paddingBottom: scaleSizeH(10),
+  },
+  authorTitle: {
+    // 作者行分支按标题实际行数自适应，不强制保留2行空白；去安卓默认字体上下留白保证视觉间距一致
+    minHeight: 0,
+    includeFontPadding: false,
+  },
+  authorLikeText: {
+    lineHeight: scaleSizeH(17),
+  },
+  authorLikeBtn: {
+    marginLeft: scaleSizeW(8),
+  },
   authorMeta: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: scaleSizeH(8),
+    // 与 WaterfallCard 一致：marginTop 19px(6.333dp) + 标题行盒下沿留白 11px = 视觉 30px(10pt)，避开 scaleSizeH 取整
+    marginTop: scaleSizeW(19) / 3,
   },
   authorAvatar: {
-    width: scaleSizeW(27),
-    height: scaleSizeW(27),
-    borderRadius: scaleSizeW(14),
+    width: scaleSizeW(19),
+    height: scaleSizeW(19),
+    borderRadius: scaleSizeW(9.5),
     backgroundColor: '#F5F5F5',
+    borderWidth: 0.5,
+    borderColor: '#F5F5F5',
   },
   authorText: {
     flex: 1,
@@ -434,7 +453,7 @@ export const tabStyles = StyleSheet.create({
   },
   authorName: {
     fontSize: setSpText(12),
-    color: '#333333',
+    color: '#616161',
     lineHeight: scaleSizeH(17),
     flexShrink: 1,
   },

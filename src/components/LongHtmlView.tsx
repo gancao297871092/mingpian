@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, InteractionManager, PixelRatio, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, InteractionManager, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import RenderHtml, { type MixedStyleDeclaration } from 'react-native-render-html';
 import Svg, { Path } from 'react-native-svg';
 import Video from 'react-native-video';
@@ -109,6 +109,8 @@ function RichVideoBox({ poster }: { poster: string }) {
  * （无 mipmap），含文字的超长图（如官网模块 1290x11817 整页长图）会明显重影发虚。
  * 改用 expo-image（安卓 Glide，解码端高质量降采样到视图尺寸）保证清晰度。
  * 尺寸用 Image.getSize 按原图比例计算（小图保持原始尺寸，大图铺 contentWidth）。
+ * 注意：Image.getSize 返回图片像素尺寸（对应 H5 的 CSS 像素，与设备像素密度无关），不能除以屏幕 PixelRatio，
+ * 否则高分屏（如 3.5x）上 1000px 海报会被缩到 ~286dp，比内容区窄一截、右侧留出大量空白。
  */
 function RichHtmlImage({
   src,
@@ -122,6 +124,7 @@ function RichHtmlImage({
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
 
   useEffect(() => {
+    setSize(null);
     if (!src) return undefined;
     let alive = true;
     Image.getSize(
@@ -130,6 +133,7 @@ function RichHtmlImage({
         if (alive) setSize({ w, h });
       },
       () => {
+        // 预取尺寸失败仍渲染图片，由 AppImage onLoad 回填真实宽高
         if (alive) setSize({ w: 0, h: 0 });
       },
     );
@@ -138,25 +142,29 @@ function RichHtmlImage({
     };
   }, [src]);
 
-  const ratio = PixelRatio.get();
+  const hasSize = size != null && size.w > 0 && size.h > 0;
   let width = contentWidth;
   let height = Math.round(contentWidth * 0.75);
-  if (size && size.w > 0) {
-    const natW = size.w / ratio;
-    const natH = size.h / ratio;
-    width = Math.min(contentWidth, natW);
-    height = Math.round((width * natH) / natW);
+  if (hasSize) {
+    width = Math.min(contentWidth, size.w);
+    height = Math.round((width * size.h) / size.w);
   }
 
   return (
-    <TouchableOpacity activeOpacity={0.9} disabled={!onPress} onPress={onPress}>
-      {!!src && !!size?.w ? (
+    <TouchableOpacity activeOpacity={0.9} disabled={!onPress} onPress={onPress} style={styles.richImgTouch}>
+      {!!src ? (
         <AppImage
           source={{ uri: src }}
           recyclingKey={src}
           style={{ width, height }}
           contentFit="contain"
           transition={100}
+          onLoad={(e) => {
+            if (hasSize) return;
+            const w = e?.source?.width;
+            const h = e?.source?.height;
+            if (w > 0 && h > 0) setSize({ w, h });
+          }}
         />
       ) : (
         <View style={{ width, height }} />
@@ -338,6 +346,9 @@ function LongHtmlView({ html, contentWidth, baseStyle, tagsStyles, onImagePress,
 export default React.memo(LongHtmlView);
 
 const styles = StyleSheet.create({
+  richImgTouch: {
+    alignSelf: 'flex-start',
+  },
   previewText: {
     lineHeight: scaleSizeH(24),
   },

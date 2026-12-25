@@ -58,7 +58,7 @@
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
         <category android:name="android.intent.category.BROWSABLE" />
-        <data android:scheme="https" android:host="www.lccxin.com" />
+        <data android:scheme="https" android:host="cp.cqwqjl.com" />
         <data android:path="/bbsDetail" />
         <data android:path="/cardDetail" />
         <data android:path="/companyPage" />

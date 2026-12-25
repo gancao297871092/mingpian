@@ -203,7 +203,7 @@ export default function BbsShareImage() {
                       <Text style={styles.slogan}>让真实产业动态，连接可信合作。</Text>
                     </View>
                     <QRCode
-                      value={`https://company.lccxin.com/?id=${detail.id}`}
+                      value={`https://cp.cqwqjl.com/?id=${detail.id}`}
                       size={scaleSizeW(74)}
                       color="#000000"
                       backgroundColor="#FFFFFF"

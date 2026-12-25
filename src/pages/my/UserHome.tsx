@@ -98,7 +98,7 @@ export default function UserHome() {
   const listUserId = isSelf ? undefined : targetUserId;
   /** 分享落地页：H5 他人主页（与动态详情分享同域部署） */
   const shareUserId = targetUserId ?? myId;
-  const shareUrl = `https://company.lccxin.com/user.html?userId=${shareUserId ?? ''}`;
+  const shareUrl = `https://cp.cqwqjl.com/user.html?userId=${shareUserId ?? ''}`;
   const shareName = wqUser?.username || wqUser?.nickname || '用户';
 
   /** 他人主页：收藏/点赞 tab 受对方隐私设置控制（0-不显示 1-显示，缺省按显示）；自己主页全部显示 */

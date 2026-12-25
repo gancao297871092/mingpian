@@ -605,7 +605,8 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
                 )}
               </View>
               <View style={styles.nameCol}>
-                {/* 企业名后 V 标（金=实地核查/蓝=基础认证），点击弹「认证企业」（金=高级实地认证/蓝=基础认证）；头像右下角写死蓝徽章已并入 V 标 */}
+                {/* 企业名后 V 标（金=实地核查/蓝=基础认证），点击弹「认证企业」（金=高级实地认证/蓝=基础认证）；头像右下角写死蓝徽章已并入 V 标。
+                    内联在 Text 内（不换行空格连接），确保单行/多行换行时都紧跟企业名最后一个字 */}
                 {data ? (
                   <TouchableOpacity
                     style={styles.nameRow}
@@ -614,8 +615,11 @@ export default function WebsiteFree({ cpId }: WebsiteFreeProps) {
                     accessibilityRole="button"
                     accessibilityLabel="查看企业认证信息"
                   >
-                    <Text style={styles.name}>{data.name || ''}</Text>
-                    <CompanyVBadge gold={locationVerified} size={16} />
+                    <Text style={styles.name}>
+                      {data.name || ''}
+                      {'\u00A0'}
+                      <CompanyVBadge gold={locationVerified} size={16} />
+                    </Text>
                   </TouchableOpacity>
                 ) : (
                   <View style={styles.skeletonName} />
@@ -755,15 +759,12 @@ const styles = StyleSheet.create({
     gap: scaleSizeH(10),
   },
   nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scaleSizeW(4),
+    alignSelf: 'flex-start',
   },
   name: {
     fontSize: setSpText(20),
     fontWeight: '500',
     color: '#000000',
-    flexShrink: 1,
   },
   addrCard: {
     marginTop: scaleSizeH(20),

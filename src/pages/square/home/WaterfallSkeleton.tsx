@@ -15,10 +15,7 @@ function SkeletonCard({ imageHeight }: { imageHeight: number }) {
         <View style={styles.titleSkeletonShort} />
         <View style={styles.metaSkeleton}>
           <View style={styles.avatarSkeleton} />
-          <View style={styles.textSkeleton}>
-            <View style={styles.nameSkeleton} />
-            <View style={styles.companySkeleton} />
-          </View>
+          <View style={styles.nameSkeleton} />
         </View>
       </View>
     </View>
@@ -80,40 +77,30 @@ const styles = StyleSheet.create({
     height: scaleSizeH(16),
     backgroundColor: '#f0f0f0',
     borderRadius: scaleSizeH(2),
-    marginBottom: scaleSizeH(4),
+    marginBottom: scaleSizeH(5),
   },
   titleSkeletonShort: {
     height: scaleSizeH(16),
     backgroundColor: '#f0f0f0',
     borderRadius: scaleSizeH(2),
     width: '70%',
-    marginBottom: scaleSizeH(8),
+    marginBottom: scaleSizeH(6),
   },
   metaSkeleton: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   avatarSkeleton: {
-    width: scaleSizeW(27),
-    height: scaleSizeW(27),
-    borderRadius: scaleSizeW(14),
+    width: scaleSizeW(19),
+    height: scaleSizeW(19),
+    borderRadius: scaleSizeW(9.5),
     backgroundColor: '#f0f0f0',
   },
-  textSkeleton: {
-    flex: 1,
-    marginLeft: scaleSizeW(5),
-  },
   nameSkeleton: {
+    marginLeft: scaleSizeW(5),
     height: scaleSizeH(12),
     backgroundColor: '#f0f0f0',
     borderRadius: scaleSizeH(2),
-    width: '60%',
-    marginBottom: scaleSizeH(4),
-  },
-  companySkeleton: {
-    height: scaleSizeH(10),
-    backgroundColor: '#f0f0f0',
-    borderRadius: scaleSizeH(2),
-    width: '80%',
+    width: '45%',
   },
 });

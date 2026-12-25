@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android" android:opacity="opaque">
+    <!-- 底色兜底：未解码完成瞬间也不露白 -->
+    <item android:gravity="fill">
+        <color android:color="@color/bootsplash_background" />
+    </item>
+
+    <!-- 背景 + 绿色柔光（Figma iPhone 17 - 4 烘焙底图，铺满整屏，与 JS overlay resizeMode=stretch 一致） -->
+    <item
+        android:drawable="@drawable/splash_bg"
+        android:gravity="fill" />
+
+    <!-- Slogan「让中国好企业被看见」：985x100px @3x -> 328.3333dp x 33.3333dp，水平居中，距整屏顶部 331dp -->
+    <item
+        android:drawable="@drawable/splash_slogan"
+        android:gravity="top|center_horizontal"
+        android:width="328.3333dp"
+        android:height="33.3333dp"
+        android:top="331dp" />
+
+    <!-- 底部品牌行（图标 + 万企佳连）：120x32dp，水平居中，距整屏底部 81dp -->
+    <item
+        android:drawable="@drawable/splash_brand"
+        android:gravity="bottom|center_horizontal"
+        android:width="120dp"
+        android:height="32dp"
+        android:bottom="81dp" />
+</layer-list>

@@ -679,22 +679,24 @@ export default function MessageChat() {
       const msgCard = isCardMsg ? parseNewCardMessage(msg.content || '') : null;
       const card = isCardMsg ? null : parseCardMessage(msg.content || '');
       const posterCardMsg = msgCard?.url ? msgCard : card;
-      const avatarNode = isSelf ? (
-        myAvatar ? (
-          <AppImage source={{ uri: myAvatar }} style={styles.avatar} contentFit="cover" transition={150} />
-        ) : (
-          <View style={[styles.avatar, styles.avatarFallback]}>
-            <Text style={styles.avatarFallbackText}>我</Text>
-          </View>
-        )
-      ) : (
-        // 点击对方头像跳其个人主页
+      // 气泡旁头像：点对方气泡旁头像跳对方个人主页，点自己气泡旁头像跳自己的个人主页
+      const avatarTargetId = isSelf ? myId : peerUserId;
+      const avatarNode = (
         <TouchableOpacity
           activeOpacity={0.7}
-          disabled={!peerUserId}
-          onPress={() => peerUserId && navigation.navigate('userHome', { userId: peerUserId })}
+          hitSlop={4}
+          disabled={!avatarTargetId}
+          onPress={() => avatarTargetId && navigation.navigate('userHome', { userId: avatarTargetId })}
         >
-          {peer.avatar ? (
+          {isSelf ? (
+            myAvatar ? (
+              <AppImage source={{ uri: myAvatar }} style={styles.avatar} contentFit="cover" transition={150} />
+            ) : (
+              <View style={[styles.avatar, styles.avatarFallback]}>
+                <Text style={styles.avatarFallbackText}>我</Text>
+              </View>
+            )
+          ) : peer.avatar ? (
             <AppImage source={{ uri: peer.avatar }} style={styles.avatar} contentFit="cover" transition={150} />
           ) : (
             <View style={[styles.avatar, styles.logoAvatar]}>
@@ -772,6 +774,7 @@ export default function MessageChat() {
             activeOpacity={0.7}
             style={styles.headerPeer}
             disabled={!peerUserId}
+            // 顶部对方信息区（头像+昵称+标识+logo）：点头像直接跳对方个人主页
             onPress={() => peerUserId && navigation.navigate('userHome', { userId: peerUserId })}
           >
             {peer.avatar ? (
@@ -1006,9 +1009,10 @@ const styles = StyleSheet.create({
   // 头部（figma 32.消息详情：返回与头像间距12、头像与文字间距10、头像37、昵称12/企业名10、关注胶囊64x28）
   headerBar: {
     backgroundColor: '#FFFFFF',
-    // 键盘上顶时列表会滑过头部原区域，头部必须压在最上层（对齐原原生导航栏的遮挡效果）
+    // 键盘上顶时列表会滑过头部原区域，头部需盖在列表之上；
+    // 仅用 zIndex 控制层级，不设 elevation（Android elevation 会带出底部投影，设计稿无阴影）
     zIndex: 10,
-    elevation: 10,
+    elevation: 0,
   },
   headerPeer: {
     flexDirection: 'row',

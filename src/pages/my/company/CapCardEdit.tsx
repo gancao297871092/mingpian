@@ -19,8 +19,17 @@ type Props = NativeStackScreenProps<RootStackParamList, 'capCardEdit'>;
 const PRIMARY = '#2962D4';
 const GRAY = '#999999';
 const NAME_MAX = 30;
-/** 内容区引导占位文案（figma 42.创建能力卡） */
-const CONTENT_GUIDE = '1.能提供什么\n\n2.适用企业或场景\n\n3.产品/服务范围或交付能力\n\n4.案例或实力证明\n\n5.其他补充';
+/** 内容区引导文案（figma 42.创建能力卡） */
+const CONTENT_GUIDE_LINES = [
+  '1.能提供什么',
+  '2.适用企业或场景',
+  '3.产品/服务范围或交付能力',
+  '4.案例或实力证明',
+  '5.其他补充',
+];
+const CONTENT_GUIDE = CONTENT_GUIDE_LINES.join('\n\n');
+/** 创建新卡首次进入富文本编辑页时预填的 5 行文字（每行之间空 1 行） */
+const CONTENT_GUIDE_HTML = CONTENT_GUIDE_LINES.map((line) => `<p>${line}</p>`).join('<p><br></p>');
 
 /** 展开富文本编辑器图标（figma 42，271:2409） */
 function ExpandIcon({ size = 16 }: { size?: number }) {
@@ -80,9 +89,11 @@ export default function CapCardEdit({ navigation, route }: Props) {
   );
 
   const openEditor = () => {
+    // 创建新卡且内容仍为空（首次进入，或取消未带回内容再次进入）时预填 5 行引导文字；
+    // 点「完成」后 content 至少为非空 HTML（清空正文时也为 <p><br></p>），之后进入均回显已编辑内容
     navigation.navigate('publishLongText', {
       title: '编辑能力卡内容',
-      initialHtml: content || undefined,
+      initialHtml: content || (!id ? CONTENT_GUIDE_HTML : undefined),
       // 能力卡内容不支持话题（产品要求），保留插图等其他工具
       hideTopic: true,
     });

@@ -195,7 +195,7 @@ const DEV_COMPANY_ID: string | number = 9;
 
 /** 深链配置：mingpian://bbsDetail?id=xx（H5 落地页「App内打开」/分享图二维码），查询参数自动解析为路由参数 */
 const linking: LinkingOptions<RootStackParamList> = {
-  prefixes: ['mingpian://', 'https://www.lccxin.com'],
+  prefixes: ['mingpian://', 'https://cp.cqwqjl.com'],
   config: {
     screens: {
       bbsDetail: 'bbsDetail',
@@ -212,7 +212,9 @@ export default function RootNavigator() {
   return (
     <NavigationContainer ref={navigationRef} theme={navTheme} linking={linking}>
       <Stack.Navigator
-        // initialRouteName={DEV_INITIAL_ROUTE}
+        // 深链（mingpian:// / universal link）冷启动时以 MainTabs 为栈底：
+        // 未设 initialRouteName 时 linking 只构建落地页单页栈，页面返回箭头 goBack 无反应
+        initialRouteName="MainTabs"
         screenOptions={{
           headerTitleAlign: 'center',
           headerBackButtonDisplayMode: 'minimal',

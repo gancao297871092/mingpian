@@ -4,7 +4,7 @@
 <dict>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>applinks:www.lccxin.com</string>
+		<string>applinks:cp.cqwqjl.com</string>
 	</array>
 	<key>aps-environment</key>
 	<string>development</string>

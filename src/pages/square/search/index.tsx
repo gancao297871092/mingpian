@@ -14,7 +14,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import AppImage from '@/components/AppImage';
 
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -51,10 +51,11 @@ const HOT_WORDS = ['设备集成', '工业连接器', '智能制造', '数控机
 const PAGE_SIZE = 10;
 /** 用户搜索每页 20 条 */
 const USER_PAGE_SIZE = 20;
-/** 相关动态横滑卡片：宽 194、图片高 237、底部信息区 98（对齐 Figma 搜索结果设计稿） */
+/** 相关动态横滑卡片：宽 194、图片高 237，卡片高度随内容自适应（保证每张卡 图→标题→头像→底 视觉留白均为10px） */
 const BBS_STRIP_WIDTH = scaleSizeW(194);
 const BBS_STRIP_IMG_H = scaleSizeH(237);
-const BBS_STRIP_CARD_H = scaleSizeH(237 + 98);
+// 2行标题卡的最大总高（仅用于末端「查看全部」提示垂直居中）：paddingTop 6 + 2行标题 42 + marginTop 19/3 + 头像行 19 + paddingBottom 10
+const BBS_STRIP_CARD_H = BBS_STRIP_IMG_H + scaleSizeH(6) + scaleSizeH(42) + scaleSizeW(19) / 3 + scaleSizeW(19) + scaleSizeH(10);
 /** 横滑条卡片间距（bbsRow gap；自然末端偏移计算需同步） */
 const BBS_ROW_GAP = scaleSizeW(10);
 /** 横滑条末端「继续划查看全部动态」交互：提示宽 56，拖过自然末端 40 松手即跳动态分类 */
@@ -290,6 +291,14 @@ export default function SearchPage() {
   const loadingMore = loadingPage !== null && loadingPage > 1;
   const keywordRef = useRef('');
   const loadingRef = useRef(false);
+  /** 第一页请求序号：重搜/切筛选后旧请求的迟到响应直接丢弃，不覆盖新搜索结果 */
+  const searchSeqRef = useRef(0);
+  /** 结果纵向列表（综合/企业/动态/用户同一时刻只挂载其中一个） */
+  const resultListRef = useRef<FlashListRef<any>>(null);
+  /** 相关动态横滑条 */
+  const bbsStripRef = useRef<ScrollView>(null);
+  /** 拖过自然末端的距离（驱动末端提示的透明度/缩放；不走 setState 避免拖动中重渲染） */
+  const stripOver = useRef(new Animated.Value(0)).current;
 
   const persistHistory = useCallback((list: string[]) => {
     setHistory(list);
@@ -299,7 +308,9 @@ export default function SearchPage() {
   const runSearch = useCallback(
     async (pageNum: number) => {
       const kw = keywordRef.current;
-      if (!kw || loadingRef.current) return;
+      // 加载更多不并发；第一页重搜允许打断在途请求，以最新一次搜索为准
+      if (!kw || (pageNum > 1 && loadingRef.current)) return;
+      const seq = pageNum === 1 ? ++searchSeqRef.current : searchSeqRef.current;
       loadingRef.current = true;
       setLoadingPage(pageNum);
       try {
@@ -312,7 +323,7 @@ export default function SearchPage() {
           pageNum,
           pageSize: searchType === 'user' ? USER_PAGE_SIZE : PAGE_SIZE,
         });
-        console.log('search', res);
+        if (seq !== searchSeqRef.current) return;
         const d = res.data ?? {};
         const cpPick = pickList(d, 'cpList');
         const bbsPick = pickList(d, 'bbsList');
@@ -338,19 +349,30 @@ export default function SearchPage() {
         }
         setLoaded(true);
       } catch {
-        setLoaded(true);
+        if (seq === searchSeqRef.current) setLoaded(true);
       } finally {
-        loadingRef.current = false;
-        setLoadingPage(null);
+        if (seq === searchSeqRef.current) {
+          loadingRef.current = false;
+          setLoadingPage(null);
+        }
       }
     },
     [searchType, treeValue.industry, treeValue.honor, regionNames],
   );
 
-  // 已搜索状态下：分类/筛选变更自动重新搜索
+  /** 搜索/筛选刷新第一页：结果列表滚动回顶部，相关动态横滑条回到最左起始位置 */
+  const resetResultPosition = useCallback(() => {
+    resultListRef.current?.scrollToOffset({ offset: 0, animated: false });
+    bbsStripRef.current?.scrollTo({ x: 0, animated: false });
+    stripOver.setValue(0);
+  }, [stripOver]);
+
+  // 已搜索状态下：首次搜索/分类/筛选变更自动重新搜索第一页，并刷新位置回到顶部
   useEffect(() => {
-    if (searched) runSearch(1);
-  }, [searched, runSearch]);
+    if (!searched) return;
+    resetResultPosition();
+    runSearch(1);
+  }, [searched, runSearch, resetResultPosition]);
 
   // 记录历史并执行搜索（与小程序一致：关键词去重后插到最新）
   const doSearch = useCallback(
@@ -362,11 +384,12 @@ export default function SearchPage() {
       setKeyword(kw);
       setFilterVisible(true);
       Keyboard.dismiss();
-      // 首次搜索由 searched 置位触发 effect；再次搜索直接请求
+      // 立即把页面位置滚回顶部；首次搜索由 searched 置位触发 effect；再次搜索直接请求
+      resetResultPosition();
       if (searched) runSearch(1);
       else setSearched(true);
     },
-    [history, persistHistory, searched, runSearch],
+    [history, persistHistory, searched, runSearch, resetResultPosition],
   );
 
   // 外部带关键词进入（如动态详情点话题）：进页面直接按该关键词搜索一次
@@ -441,10 +464,7 @@ export default function SearchPage() {
   }, []);
 
   /** 相关动态横滑条：滑到末端后继续划 → 越过阈值松手即交互式跳转到动态分类结果 */
-  const bbsStripRef = useRef<ScrollView>(null);
   const stripJumpedRef = useRef(false);
-  /** 拖过自然末端的距离（驱动末端提示的透明度/缩放；不走 setState 避免拖动中重渲染） */
-  const stripOver = useRef(new Animated.Value(0)).current;
   // 跳到动态分类后横滑区卸载；切回综合时重置，允许再次触发
   useEffect(() => {
     if (searchType === 'all') stripJumpedRef.current = false;
@@ -575,7 +595,6 @@ export default function SearchPage() {
               <WaterfallCard
                 item={item}
                 imageHeightPx={BBS_STRIP_IMG_H}
-                cardHeight={BBS_STRIP_CARD_H}
                 onToggleLike={onToggleBbsLike}
                 onPress={id => navigation.navigate('bbsDetail', { id })}
               />
@@ -738,6 +757,7 @@ export default function SearchPage() {
     if (searchType === 'bbs') {
       return (
         <FlashList
+          ref={resultListRef}
           data={bbsItems}
           keyExtractor={(item: WaterfallItem) => item.id}
           masonry
@@ -759,13 +779,18 @@ export default function SearchPage() {
           ListFooterComponent={
             <ListFooter fetching={loadingMore} isLastPage={pageInfo.page >= pageInfo.pages} listLength={bbsItems.length} />
           }
-          contentContainerStyle={styles.bbsListContent}
+          contentContainerStyle={[
+            styles.bbsListContent,
+            // 空数据时不铺瀑布流灰底，直接露出页面白底（避免空态下方露出一截白色分界）
+            bbsItems.length === 0 && styles.bbsListEmptyContent,
+          ]}
         />
       );
     }
     if (searchType === 'user') {
       return (
         <FlashList
+          ref={resultListRef}
           data={users}
           keyExtractor={(item: UserItem) => item.id}
           renderItem={renderUserRow}
@@ -786,6 +811,7 @@ export default function SearchPage() {
     }
     return (
       <FlashList
+        ref={resultListRef}
         data={searchType === 'all' ? mixedItems : (companies as any[])}
         keyExtractor={(item: any) => item.key ?? item.id}
         renderItem={searchType === 'all' ? renderMixedRow : (renderCompanyRow as any)}
@@ -1133,6 +1159,9 @@ const styles = StyleSheet.create({
     paddingTop: scaleSizeH(5),
     paddingBottom: scaleSizeH(30),
     backgroundColor: '#F5F5F5',
+  },
+  bbsListEmptyContent: {
+    backgroundColor: 'transparent',
   },
   cpRow: {
     flexDirection: 'row',

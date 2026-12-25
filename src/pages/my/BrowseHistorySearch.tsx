@@ -234,7 +234,7 @@ export default function BrowseHistorySearch() {
               </View>
               {likeCount != null && (
                 <TouchableOpacity activeOpacity={0.7} hitSlop={8} style={styles.footLike} onPress={() => onToggleLike(item)}>
-                  <CardLikeIcon color={isLiked ? LIKE_RED : '#666666'} />
+                  <CardLikeIcon color={isLiked ? LIKE_RED : '#9E9E9E'} />
                   <Text style={[styles.footLikeText, isLiked && styles.footLikeTextOn]}>{likeCount}</Text>
                 </TouchableOpacity>
               )}
@@ -488,25 +488,27 @@ const styles = StyleSheet.create({
   cardBody: {
     paddingHorizontal: scaleSizeW(11),
     paddingTop: scaleSizeH(6),
-    paddingBottom: scaleSizeH(12),
+    paddingBottom: scaleSizeH(10),
   },
   cardTitle: {
     fontSize: setSpText(15),
     fontWeight: '500',
     lineHeight: setSpText(21),
     color: '#333333',
+    includeFontPadding: false,
   },
   cardFoot: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: scaleSizeH(12),
+    // 同步 WaterfallCard 视觉留白 10px：19px marginTop + 11px 行盒下沿留白 = 30px(10pt)
+    marginTop: scaleSizeW(19) / 3,
   },
   footAvatar: {
-    width: scaleSizeW(27),
-    height: scaleSizeW(27),
-    borderRadius: scaleSizeW(14),
+    width: scaleSizeW(19),
+    height: scaleSizeW(19),
+    borderRadius: scaleSizeW(9.5),
     backgroundColor: '#F5F5F5',
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 0.5,
     borderColor: '#F5F5F5',
   },
   footAvatarPlaceholder: {
@@ -515,7 +517,7 @@ const styles = StyleSheet.create({
   footText: {
     flex: 1,
     marginLeft: scaleSizeW(5),
-    gap: scaleSizeH(3),
+    justifyContent: 'center',
   },
   footNameRow: {
     flexDirection: 'row',
@@ -523,8 +525,8 @@ const styles = StyleSheet.create({
   },
   footName: {
     fontSize: setSpText(12),
-    lineHeight: setSpText(12),
-    color: '#333333',
+    lineHeight: scaleSizeH(17),
+    color: '#616161',
     flexShrink: 1,
   },
   footLike: {
@@ -534,7 +536,7 @@ const styles = StyleSheet.create({
   },
   footLikeText: {
     fontSize: setSpText(12),
-    lineHeight: setSpText(21),
+    lineHeight: scaleSizeH(17),
     color: '#616161',
   },
   footLikeTextOn: {

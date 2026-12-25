@@ -57,7 +57,7 @@ export default function OpportunityDetail() {
   const [data, setData] = useState<OpportunityView>(EMPTY);
   const shareSheetRef = useRef<ShareSheetHandle>(null);
   /** 分享落地页：H5 商机详情（与动态详情分享同域部署） */
-  const shareUrl = `https://company.lccxin.com/opportunity.html?opportunityId=${opportunityId ?? ''}`;
+  const shareUrl = `https://cp.cqwqjl.com/opportunity.html?opportunityId=${opportunityId ?? ''}`;
 
   const load = useCallback(async () => {
     if (!opportunityId) return;

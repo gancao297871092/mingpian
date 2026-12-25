@@ -10,6 +10,9 @@
     <style name="BootTheme" parent="Theme.BootSplash">
         <item name="bootSplashBackground">@color/bootsplash_background</item>
         <item name="bootSplashLogo">@drawable/bootsplash_logo</item>
+        <item name="bootSplashBrand">@drawable/transparent_pixel</item>
+        <!-- 启动页浅底（#ECF2FF），强制深色状态栏/导航栏图标，避免系统深色模式下白图标看不清 -->
+        <item name="darkContentBarsStyle">true</item>
         <item name="postBootSplashTheme">@style/AppTheme</item>
     </style>
 </resources>

@@ -25,7 +25,7 @@ export function initWechat(): () => void {
   registered = true;
   return registerApp({
     appid: env.wechatAppId,
-    universalLink: 'https://www.lccxin.com/wechat/',
+    universalLink: 'https://cp.cqwqjl.com/wechat/',
   });
 }
 

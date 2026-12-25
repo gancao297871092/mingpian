@@ -9,6 +9,8 @@ import {
   TouchableOpacity,
   View,
   useWindowDimensions,
+  type NativeSyntheticEvent,
+  type TextLayoutEventData,
 } from 'react-native';
 import AppImage from '@/components/AppImage';
 import Svg, { Path } from 'react-native-svg';
@@ -39,8 +41,15 @@ import { CertCompanySheet } from '@/components/badge/CertSheets';
 import CompanyPostList from './CompanyPostList';
 import CompanyGallery from './CompanyGallery';
 import { openNavigation } from '@/pages/company/website/common';
+import { ChevronDownIcon } from '@/pages/company/website/icons';
 
 const STICKY_NICK_H = 46;
+/** 简介默认最大行数：超过 2 行才显示「展开/收起」 */
+const INTRO_MAX_LINES = 2;
+/** 收起态第二行末尾内联后缀（省略号保留正文色，「展开/收起」用主题蓝突出可点击；右侧另预留小箭头宽度） */
+const INTRO_SUFFIX = '... 展开';
+const INTRO_CHEVRON_SIZE = scaleSizeW(10);
+const INTRO_CHEVRON_RESERVE = scaleSizeW(14);
 
 type TabKey = 'post' | 'gallery';
 const TAB_KEYS: TabKey[] = ['post', 'gallery'];
@@ -174,6 +183,148 @@ function GalleryScrollPage({
     </Reanimated.ScrollView>
   );
 }
+
+/** 企业简介（内联展开/收起）：默认最多 2 行；超过 2 行在第二行末尾内联「... 展开 ⌄」，展开后末尾显示「收起 ⌃」 */
+const IntroExpandable = React.memo(function IntroExpandableInner({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [boxWidth, setBoxWidth] = useState(0);
+  /** 全文未限行时的总行数（0 = 尚未测出） */
+  const [fullLines, setFullLines] = useState(0);
+  /** 收起态截断长度的二分查找区间；null 表示查找结束 */
+  const [cutRange, setCutRange] = useState<{ low: number; high: number; best: number } | null>(null);
+  /** 收起态正文保留的字符数（null = 测量中，先按 numberOfLines=2 原生截断展示，高度稳定为 2 行） */
+  const [cut, setCut] = useState<number | null>(null);
+  /** 可见 Text 末行布局（相对 Text 左上角），用于在行尾文字后放置小箭头（Svg 不能直接嵌进 Text） */
+  const [tail, setTail] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+
+  const needsToggle = fullLines > INTRO_MAX_LINES;
+  const showToggle = needsToggle && (expanded || cut !== null);
+
+  const onFullMeasureLayout = (e: NativeSyntheticEvent<TextLayoutEventData>) => {
+    const lines = e.nativeEvent.lines;
+    const n = lines.length;
+    setFullLines(n);
+    if (n <= INTRO_MAX_LINES) {
+      setCut(text.length);
+      return;
+    }
+    // 用前两行实际排下的总字数收窄二分上界（末尾还要放「... 展开」，必然比前两行原文短）
+    const twoLineChars = lines
+      .slice(0, INTRO_MAX_LINES)
+      .reduce((sum, l) => sum + l.text.length, 0);
+    const high = Math.max(0, Math.min(text.length - 1, twoLineChars));
+    setCutRange({ low: 0, high, best: 0 });
+  };
+
+  const onCutMeasureLayout = (e: NativeSyntheticEvent<TextLayoutEventData>) => {
+    if (!cutRange || boxWidth <= 0) return;
+    const lines = e.nativeEvent.lines;
+    const last = lines[lines.length - 1];
+    const fits =
+      lines.length <= INTRO_MAX_LINES &&
+      !!last &&
+      last.x + last.width + INTRO_CHEVRON_RESERVE <= boxWidth;
+    const mid = Math.floor((cutRange.low + cutRange.high) / 2);
+    const next = fits
+      ? { low: mid + 1, high: cutRange.high, best: mid }
+      : { low: cutRange.low, high: mid - 1, best: cutRange.best };
+    if (next.low > next.high) {
+      setCutRange(null);
+      setCut(next.best);
+    } else {
+      setCutRange(next);
+    }
+  };
+
+  const onVisibleLayout = (e: NativeSyntheticEvent<TextLayoutEventData>) => {
+    if (!showToggle) return;
+    const lines = e.nativeEvent.lines;
+    const last = lines[lines.length - 1];
+    if (!last) return;
+    setTail(prev =>
+      prev && prev.x === last.x && prev.y === last.y && prev.w === last.width && prev.h === last.height
+        ? prev
+        : { x: last.x, y: last.y, w: last.width, h: last.height },
+    );
+  };
+
+  const toggle = () => {
+    setTail(null);
+    setExpanded(v => !v);
+  };
+
+  // 隐藏测量文本内容：先测全文行数，再二分测「slice(0, mid) + 后缀」能否放进 2 行并给小箭头留位
+  let measureContent: string | null = null;
+  if (boxWidth > 0 && cut === null) {
+    if (fullLines === 0) measureContent = text;
+    else if (cutRange) {
+      measureContent =
+        text.slice(0, Math.floor((cutRange.low + cutRange.high) / 2)) + INTRO_SUFFIX;
+    }
+  }
+
+  return (
+    <View
+      style={styles.introWrap}
+      onLayout={e => {
+        const w = e.nativeEvent.layout.width;
+        setBoxWidth(prev => (prev === w ? prev : w));
+      }}
+    >
+      {cut === null ? (
+        <Text style={styles.intro} numberOfLines={INTRO_MAX_LINES}>
+          {text}
+        </Text>
+      ) : (
+        <Text
+          style={styles.intro}
+          suppressHighlighting
+          onPress={showToggle ? toggle : undefined}
+          onTextLayout={onVisibleLayout}
+        >
+          {expanded || !needsToggle ? text : text.slice(0, cut)}
+          {showToggle &&
+            (expanded ? (
+              <>
+                {' '}
+                <Text style={styles.introToggleText}>收起</Text>
+              </>
+            ) : (
+              <>
+                {'... '}
+                <Text style={styles.introToggleText}>展开</Text>
+              </>
+            ))}
+        </Text>
+      )}
+      {showToggle && tail && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.introChevron,
+            {
+              left: tail.x + tail.w + scaleSizeW(2),
+              top: tail.y + (tail.h - INTRO_CHEVRON_SIZE) / 2,
+            },
+          ]}
+        >
+          <View style={expanded && styles.introChevronUp}>
+            <ChevronDownIcon size={10} color="#2962D4" />
+          </View>
+        </View>
+      )}
+      {measureContent != null && (
+        <Text
+          pointerEvents="none"
+          style={[styles.intro, styles.introMeasureText]}
+          onTextLayout={fullLines === 0 ? onFullMeasureLayout : onCutMeasureLayout}
+        >
+          {measureContent}
+        </Text>
+      )}
+    </View>
+  );
+});
 
 /** 企业主页（figma 2330:5857 / 企业主页2 1205:4838；架构对齐企业官网 WebsiteFree：
  *  各 tab 内容独立滚动并记住位置；头部+tab 栏为悬浮层，随当前 tab 滚动 1:1 平移吸顶；
@@ -629,11 +780,7 @@ export default function CompanyPage() {
                   </TouchableOpacity>
                 </View>
               </View>
-              {!!intro && (
-                <Text style={styles.intro} numberOfLines={2}>
-                  {intro}
-                </Text>
-              )}
+              {!!intro && <IntroExpandable key={intro} text={intro} />}
               {tags.length > 0 && (
                 <View style={styles.tagsRow}>
                   {tags.map((t) => (
@@ -824,12 +971,32 @@ const styles = StyleSheet.create({
     color: '#000000',
     flexShrink: 1,
   },
+  introWrap: {
+    marginTop: scaleSizeH(10),
+  },
   intro: {
     fontSize: setSpText(14),
     lineHeight: setSpText(24),
     letterSpacing: -0.4,
     color: '#000000',
-    marginTop: scaleSizeH(10),
+  },
+  introToggleText: {
+    color: '#2962D4',
+  },
+  introChevron: {
+    position: 'absolute',
+    width: INTRO_CHEVRON_SIZE,
+    height: INTRO_CHEVRON_SIZE,
+  },
+  introChevronUp: {
+    transform: [{ rotate: '180deg' }],
+  },
+  introMeasureText: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    opacity: 0,
   },
   tagsRow: {
     flexDirection: 'row',

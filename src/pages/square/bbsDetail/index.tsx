@@ -195,6 +195,13 @@ function fillAuthorFlag(list: CommentData[], authorId?: number): CommentData[] {
   }));
 }
 
+/** 评论区跳用户主页：防 0/undefined 误入（userHome 收到空 userId 会按本人主页处理） */
+function goCommentUserHome(userId?: number) {
+  if (userId && Number(userId) > 0) {
+    goUserHome(userId);
+  }
+}
+
 const PROGRESS_W = scaleSizeW(120);
 
 /** 顶部不定进度条（缓存渲染 + 接口在途时提示数据更新中） */
@@ -389,9 +396,16 @@ function ReplyRow({
       onPress={() => onReply?.(reply.userName, reply.userId)}
     >
       <View style={styles.replyRow}>
-        <AppImage source={reply.avatar ? { uri: reply.avatar } : DEFAULT_AVATAR} style={styles.replyAvatar} contentFit="cover" transition={150} recyclingKey={reply.avatar || 'default'} />
+        <TouchableOpacity activeOpacity={0.7} style={styles.avatarBtn} hitSlop={4} onPress={() => goCommentUserHome(reply.userId)}>
+          <AppImage source={reply.avatar ? { uri: reply.avatar } : DEFAULT_AVATAR} style={styles.replyAvatar} contentFit="cover" transition={150} recyclingKey={reply.avatar || 'default'} />
+        </TouchableOpacity>
         <View style={styles.replyBody}>
-          <View style={styles.replyNameRow}>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={[styles.replyNameRow, styles.nameRowTouch]}
+            hitSlop={{ top: 4, bottom: 4, right: 4 }}
+            onPress={() => goCommentUserHome(reply.userId)}
+          >
             <Text style={styles.commentName} numberOfLines={1}>{reply.userName}</Text>
             <UserIdentityBadges user={reply.badgeUser} />
             {reply.isAuthor && (
@@ -399,9 +413,18 @@ function ReplyRow({
                 <Text style={styles.authorBadgeText}>作者</Text>
               </View>
             )}
-          </View>
+          </TouchableOpacity>
           <Text style={styles.commentContent}>
-            {reply.replyTo ? `回复 ${reply.replyTo}：` : ''}{reply.content}
+            {reply.replyTo ? (
+              <>
+                {'回复 '}
+                <Text onPress={() => goCommentUserHome(reply.replyToUserId)}>
+                  {reply.replyTo}
+                </Text>
+                {'：'}
+              </>
+            ) : null}
+            {reply.content}
           </Text>
           <View style={styles.commentMetaRow}>
             <View style={styles.commentMetaLeft}>
@@ -473,9 +496,16 @@ function CommentItem({
       // 点击整条评论 = 触发回复TA（1000745）
       onPress={() => onReply?.({ name: item.userName, commentId: item.id, replyToUserId: item.userId })}
     >
-      <AppImage source={item.avatar ? { uri: item.avatar } : DEFAULT_AVATAR} style={styles.commentAvatar} contentFit="cover" transition={150} recyclingKey={item.avatar || 'default'} />
+      <TouchableOpacity activeOpacity={0.7} style={styles.avatarBtn} hitSlop={4} onPress={() => goCommentUserHome(item.userId)}>
+        <AppImage source={item.avatar ? { uri: item.avatar } : DEFAULT_AVATAR} style={styles.commentAvatar} contentFit="cover" transition={150} recyclingKey={item.avatar || 'default'} />
+      </TouchableOpacity>
       <View style={styles.commentBody}>
-        <View style={styles.replyNameRow}>
+        <TouchableOpacity
+          activeOpacity={0.7}
+          style={[styles.replyNameRow, styles.nameRowTouch]}
+          hitSlop={{ top: 4, bottom: 4, right: 4 }}
+          onPress={() => goCommentUserHome(item.userId)}
+        >
           <Text style={styles.commentName} numberOfLines={1}>{item.userName}</Text>
           <UserIdentityBadges user={item.badgeUser} />
           {item.isAuthor && (
@@ -483,7 +513,7 @@ function CommentItem({
               <Text style={styles.authorBadgeText}>作者</Text>
             </View>
           )}
-        </View>
+        </TouchableOpacity>
         <Text style={styles.commentContent}>{item.content}</Text>
         <View style={styles.commentMetaRow}>
           <View style={styles.commentMetaLeft}>
@@ -1058,8 +1088,8 @@ export default function BbsDetail() {
     [comments],
   );
 
-  /** 动态 H5 分享链接（company.lccxin.com?id=动态 id，id 取详情数据） */
-  const bbsShareUrl = `https://company.lccxin.com/?id=${detail?.id ?? route.params.id}`;
+  /** 动态 H5 分享链接（cp.cqwqjl.com/?id=动态 id，id 取详情数据） */
+  const bbsShareUrl = `https://cp.cqwqjl.com/?id=${detail?.id ?? route.params.id}`;
 
   /**
    * 微信分享卡片缩略图：native-wechat 下载后原样 setThumbData 未压缩，超过 32KB 微信会丢弃显示默认链接图标。
@@ -2271,6 +2301,14 @@ const styles = StyleSheet.create({
     height: scaleSizeW(37),
     borderRadius: scaleSizeW(18.5),
     backgroundColor: '#F5F5F5',
+  },
+  avatarBtn: {
+    alignSelf: 'flex-start',
+  },
+  nameRowTouch: {
+    // 仅包裹昵称+V标+Logo实际宽度，右侧空白不拦截跳转；maxWidth 保持超长昵称省略号
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
   },
   commentInput: {
     flex: 1,
