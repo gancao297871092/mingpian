@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  Easing,
   Modal,
   PanResponder,
+  Pressable,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -26,7 +28,7 @@ import Reanimated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import Toast from 'react-native-toast-message';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
@@ -50,13 +52,14 @@ import {
   stripHtml,
   useCompanyMain,
   websiteCard,
-  WebsiteTabs,
+  PRIMARY,
   isVideoMedia,
   type WebsiteTab,
 } from './common';
 import { ChevronDownIcon } from './icons';
 
 import WebsiteShare from './WebsiteShare';
+import WebsiteGreenland from './WebsiteGreenland';
 
 
 
@@ -163,21 +166,128 @@ function DynamicsScrollPage({
   );
 }
 
-/** 菜单树拍平为 tab 列表（menuType 1 叶子直接展示；父菜单取其 menuType 1 子项；对齐小程序 feeView treeVOList，SelectTree 层级选择暂不实现） */
-function flattenTree(tree: any[]): WebsiteTab[] {
-  const tabs: WebsiteTab[] = [];
-  (tree || []).forEach((node: any) => {
-    if (node.menuType === 1) {
-      tabs.push({ id: node.id, name: node.menuName, content: node.menuContent });
-    } else if (Array.isArray(node.children)) {
-      node.children.forEach((child: any) => {
-        if (child.menuType === 1) {
-          tabs.push({ id: child.id, name: child.menuName, content: child.menuContent });
-        }
-      });
+interface MenuNode {
+  id: number | string;
+  menuName?: string;
+  mdName?: string;
+  menuType?: number;
+  menuContent?: any;
+  content?: any;
+  children?: MenuNode[];
+}
+
+function hasChildren(node?: MenuNode | null): boolean {
+  return !!node?.children?.length;
+}
+
+/** 一级 tab 是否为直接切内容的叶子 tab（对齐小程序 feeView.onNav 的 item.menuType === 1 分支） */
+function isTopLeafTab(node?: MenuNode | null): boolean {
+  if (!node) return true;
+  return Number(node.menuType) === 1 || !hasChildren(node);
+}
+
+function nodeTitle(node?: MenuNode | null): string {
+  if (!node) return '';
+  return String(node.menuName || node.mdName || '');
+}
+
+/** 对齐小程序 feeView.findFirstMenuType1：当前数组层优先找 menuType===1，找不到再逐节点向下递归 */
+function findFirstMenuType1(tree?: MenuNode[] | null): MenuNode | null {
+  if (!tree || !tree.length) return null;
+  const level1 = tree.find((item) => Number(item.menuType) === 1);
+  if (level1) return level1;
+  for (const node of tree) {
+    if (hasChildren(node)) {
+      const childFound = findFirstMenuType1(node.children);
+      if (childFound) return childFound;
     }
-  });
-  return tabs;
+  }
+  return null;
+}
+
+/** 在子树中查找目标节点的祖先链（含目标节点本身） */
+function findNodePath(nodes: MenuNode[] | undefined, targetId: number | string, trail: MenuNode[] = []): MenuNode[] | null {
+  for (const node of nodes || []) {
+    const next = [...trail, node];
+    if (String(node.id) === String(targetId)) return next;
+    const sub = findNodePath(node.children, targetId, next);
+    if (sub) return sub;
+  }
+  return null;
+}
+
+/** SelectTree 内部三态：首列选中下标 activeIndex、展开父链 selectedPath、右侧列高亮名称 selectIds */
+interface CascadeState {
+  activeIndex: number;
+  selectedPath: MenuNode[];
+  selectIds: (string | undefined)[];
+}
+
+/** SelectTree 会话内按首列下标缓存的展开/高亮（对应 selectedPaths / selectedIds，每次打开下拉时重置） */
+interface CascadeCache {
+  paths: MenuNode[][];
+  ids: (string | undefined)[][];
+}
+
+/**
+ * 对齐 selectTree.vue handleLevelClick：
+ * 无子级（children.length === 0）且 isSelect=true -> 返回 confirmed（触发外层确认选中）；
+ * 有子级（或 isSelect=false 回显中）-> 只更新 activeIndex / selectedPath / selectIds，不确认选中。
+ */
+function reduceCascadeClick(
+  state: CascadeState,
+  cache: CascadeCache,
+  item: MenuNode,
+  index: number,
+  level: number,
+  isSelect: boolean,
+): { state: CascadeState; confirmed: MenuNode | null } {
+  if (!hasChildren(item) && isSelect) {
+    return { state, confirmed: item };
+  }
+
+  let activeIndex = state.activeIndex;
+  let selectedPath = state.selectedPath;
+  let selectIds = state.selectIds;
+
+  if (level === 0) {
+    selectIds = (cache.ids[index] || []).slice();
+    cache.paths[activeIndex] = selectedPath.slice();
+  }
+
+  // 原实现先 selectedPath[level] = item 再 slice(0, -1)，净效果等价 slice(0, level)；仅非叶子进入 selectedPath 展开下一列
+  selectedPath = hasChildren(item) ? [...selectedPath.slice(0, level), item] : selectedPath.slice(0, level);
+
+  if (level === 0) {
+    activeIndex = index;
+    if (cache.paths[index] && cache.paths[index].length) {
+      selectedPath = cache.paths[index].slice();
+    }
+  } else {
+    selectIds = selectIds.slice(0, level);
+    selectIds[level] = nodeTitle(item);
+  }
+  cache.ids[activeIndex] = selectIds.slice();
+
+  return { state: { activeIndex, selectedPath, selectIds }, confirmed: null };
+}
+
+/** 对齐 SelectTree.show(0, selectItem)：首列为父菜单 children，按当前选中项 id 回显路径（不在该子树则定位首列第 0 项） */
+function buildInitialCascade(top: MenuNode, currentLeafId: number | string | null, cache: CascadeCache): CascadeState {
+  cache.paths = [];
+  cache.ids = [];
+  const options = top.children || [];
+  let state: CascadeState = { activeIndex: 0, selectedPath: [], selectIds: ['综合'] };
+  const path = currentLeafId != null ? findNodePath(options, currentLeafId) || [] : [];
+  if (path.length > 0) {
+    path.forEach((node, level) => {
+      const index = level === 0 ? options.findIndex((o) => String(o.id) === String(node.id)) : 0;
+      state = reduceCascadeClick(state, cache, node, Math.max(index, 0), level, false).state;
+    });
+  } else if (options[0]) {
+    state = reduceCascadeClick(state, cache, options[0], 0, 0, false).state;
+  }
+  return state;
 }
 
 /**
@@ -191,9 +301,80 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
   const { width: windowWidth } = useWindowDimensions();
   const { data } = useCompanyMain(cpId);
   const contactRef = useRef<BottomSheetModal>(null);
+  /** 一级菜单 tab 列表：treeVOList 一级原样（menuType 3 保留父目录形态，点击弹下拉）+ moduleList + 可选最新动态 */
+  const topTabs: MenuNode[] = useMemo(() => {
+    if (!data) return [{ id: -2, menuName: '企业信息', menuType: 1 }];
+    const tree: MenuNode[] = Array.isArray(data.treeVOList) ? data.treeVOList : [];
+    const list = tree.filter((node) => isTopLeafTab(node) || hasChildren(node));
+    const modules: MenuNode[] = (data.moduleList || []).map((o: any) => ({
+      id: o.id,
+      menuName: o.mdName,
+      menuType: 1,
+      content: o.content,
+    }));
+    // 「最新动态」tab 开关沿用 common.tsx 的 SHOW_DYNAMICS_TAB（当前隐藏）
+    const dynamics: MenuNode[] = SHOW_DYNAMICS_TAB ? [{ id: -1, menuName: '最新动态', menuType: 1 }] : [];
+    const all = [...list, ...modules, ...dynamics];
+    return all.length ? all : [{ id: -2, menuName: '企业信息', menuType: 1 }];
+  }, [data]);
+
+  /** 横向 pager 的叶子页列表（所有无子级节点按 DFS 顺序拍平，保留原版叶子级横滑与 tab.content 渲染） */
+  const leafPages: WebsiteTab[] = useMemo(() => {
+    const pages: WebsiteTab[] = [];
+    const walk = (nodes: MenuNode[]) => {
+      nodes.forEach((node) => {
+        if (hasChildren(node)) {
+          walk(node.children || []);
+        } else {
+          pages.push({
+            id: node.id,
+            name: nodeTitle(node),
+            content: node.menuContent ?? node.content,
+          });
+        }
+      });
+    };
+    walk(topTabs);
+    return pages.length ? pages : [{ id: -2, name: '企业信息' }];
+  }, [topTabs]);
+
+  /** 叶子 id -> 所属一级 tab id（等价小程序 replaceAllParentIdToTop 后的 parentId，决定一级高亮归属） */
+  const leafToTopId = useMemo(() => {
+    const map: Record<string, number | string> = {};
+    topTabs.forEach((top) => {
+      const walk = (nodes: MenuNode[]) => {
+        nodes.forEach((n) => {
+          if (hasChildren(n)) {
+            walk(n.children || []);
+          } else {
+            map[String(n.id)] = top.id;
+          }
+        });
+      };
+      walk(top.children || []);
+      if (!hasChildren(top)) {
+        map[String(top.id)] = top.id;
+      }
+    });
+    return map;
+  }, [topTabs]);
+
   const [activeTab, setActiveTab] = useState<number | string>(-2);
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
+
+  /** 父菜单下拉：openParentId 仅代表哪个下拉正打开（对齐小程序 openedParentMenuId），不代表选中 */
+  const [openParentId, setOpenParentId] = useState<number | string | null>(null);
+  const [cascade, setCascade] = useState<CascadeState | null>(null);
+  const cascadeCacheRef = useRef<CascadeCache>({ paths: [], ids: [] });
+  const openParent = useMemo(
+    () => topTabs.find((t) => String(t.id) === String(openParentId) && !isTopLeafTab(t)),
+    [topTabs, openParentId],
+  );
+  const dropdownColumns = useMemo(() => {
+    if (!openParent || !cascade) return [];
+    return [openParent.children || [], ...cascade.selectedPath.map((n) => n.children || [])];
+  }, [openParent, cascade]);
   const [expanded, setExpanded] = useState(false);
   /** 关于企业正文未截断时的行数（0 = 未测量）；>4 才显示展开/收起 */
   const [aboutLines, setAboutLines] = useState(0);
@@ -201,16 +382,6 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
   const [contentH, setContentH] = useState(0);
   const [headerH, setHeaderH] = useState(0);
   const [tabBarH, setTabBarH] = useState(0);
-
-  const tabs: WebsiteTab[] = useMemo(() => {
-    if (!data) return [{ id: -2, name: '企业信息' }];
-    return [
-      ...flattenTree(data.treeVOList),
-      ...(data.moduleList || []).map((o: any) => ({ id: o.id, name: o.mdName, content: o.content })),
-      // 「最新动态」tab 已隐藏（common.tsx 中 SHOW_DYNAMICS_TAB 置 true 即还原）
-      ...(SHOW_DYNAMICS_TAB ? [{ id: -1, name: '最新动态' }] : []),
-    ];
-  }, [data]);
 
   const auths: string[] = (data?.authTypeList || []).map((o: any) => o.authTypeCode);
   /** 金V判定：已通过实地核查（authTypeList 含 LOCATION）；「认证企业」弹窗 */
@@ -242,16 +413,6 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
   const onRichImagePress = useCallback((urls: string[], index: number) => {
     setPreview({ urls, index });
   }, []);
-
-  const currentTab = tabs.find((t) => t.id === activeTab) || tabs[0];
-
-  // 数据加载后首个 tab id 从占位 -2 变为真实 id：同步激活态，否则头部拖动/切 tab 定位会打到已卸载的占位页
-  useEffect(() => {
-    if (tabs.length && !tabs.some((t) => t.id === activeTabRef.current)) {
-      activeTabRef.current = tabs[0].id;
-      setActiveTab(tabs[0].id);
-    }
-  }, [tabs]);
 
   // ---- 头部跟随滚动（快手同款）：scrollY 为当前 tab 的滚动偏移，头部悬浮层 1:1 平移 ----
   const scrollX = useRef(new Animated.Value(0)).current;
@@ -364,39 +525,52 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
       ),
     };
   });
-  /**
-   * 目标页应滚到的位置：头部位置完全共享（h = min(当前y, 吸顶点)，当前在顶部时目标页也在顶部），
-   * 各 tab 内容只记忆「吸顶之后多滚的部分」（extra = max(记忆y − 吸顶点, 0)）
-   */
+  /** 对齐小程序 scrollToModuleTop：未吸顶滚到刚好吸顶的位置，已吸顶保持当前滚动位置不动 */
   const resolveTargetY = useCallback(
-    (savedY: number, curY: number) => {
-      const h = Math.min(Math.max(curY, 0), stickyY);
-      const extra = Math.max(savedY - stickyY, 0);
-      return h + extra;
-    },
+    (_savedY: number, curY: number) => (curY < stickyY - 1 ? stickyY : Math.max(curY, 0)),
     [stickyY],
   );
 
-  /** 切 tab：按共享头部语义调整目标页滚动位置；头部随目标位置平滑过渡（瞬时赋值会像「跳到吸顶」） */
+  /** 切到指定叶子页：按 scrollToModuleTop 规则调整纵向位置，并同步横向 pager 到该页 */
   const switchTab = useCallback(
-    (id: number | string, index: number) => {
+    (
+      id: number | string,
+      index: number,
+      options?: { movePager?: boolean; animatePager?: boolean },
+    ) => {
+      const prevIndex = activeIndexRef.current;
       const oldY = pageYsRef.current[String(activeTabRef.current)] || 0;
       const key = String(id);
-      const saved = pageYsRef.current[key] || 0;
-      const y = resolveTargetY(saved, oldY);
-      if (Math.abs(y - saved) > 0.5) {
-        pageYsRef.current[key] = y;
-        scrollPageTo(key, y);
-      }
+      const y = resolveTargetY(pageYsRef.current[key] || 0, oldY);
+      pageYsRef.current[key] = y;
+      scrollPageTo(key, y);
       activeIndexSV.value = index;
       activeIndexRef.current = index;
-      scrollY.value = Math.abs(y - oldY) > 0.5 ? withTiming(y, { duration: 180 }) : y;
+      scrollY.value = Math.abs(y - oldY) <= 0.5 ? y : withTiming(y, { duration: 180 });
+      activeTabRef.current = id;
       setActiveTab(id);
+      if (options?.movePager !== false && prevIndex !== index) {
+        swiperRef.current?.scrollToOffset({ offset: index * windowWidth, animated: !!options?.animatePager });
+      }
     },
-    [resolveTargetY, activeIndexSV, scrollY, scrollPageTo],
+    [resolveTargetY, windowWidth, activeIndexSV, scrollY, scrollPageTo],
   );
 
-  /** 横滑一开始就预先把目标页调整到共享位置，避免新页滑入时露出头部留白再跳上去 */
+  // 数据加载后占位 -2（或数据变化导致当前页不存在）时，按小程序 findFirstMenuType1 定位首个选中叶子页
+  useEffect(() => {
+    if (!leafPages.length || leafPages.some((t) => String(t.id) === String(activeTabRef.current))) return;
+    const firstType1 = findFirstMenuType1(topTabs);
+    let targetIdx = firstType1 ? leafPages.findIndex((p) => String(p.id) === String(firstType1.id)) : -1;
+    if (targetIdx < 0) targetIdx = 0;
+    const target = leafPages[targetIdx];
+    activeTabRef.current = target.id;
+    activeIndexRef.current = targetIdx;
+    activeIndexSV.value = targetIdx;
+    setActiveTab(target.id);
+    swiperRef.current?.scrollToOffset({ offset: targetIdx * windowWidth, animated: false });
+  }, [topTabs, leafPages, windowWidth, activeIndexSV]);
+
+  /** 横滑一开始就预先把目标页调整到吸顶位置，避免新页滑入时露出头部留白再跳上去 */
   const preparedRef = useRef(-1);
   useEffect(() => {
     const id = scrollX.addListener(({ value }) => {
@@ -407,10 +581,10 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
         return;
       }
       const target = cur + (dx > 0 ? 1 : -1);
-      if (target < 0 || target >= tabs.length || preparedRef.current === target) return;
+      if (target < 0 || target >= leafPages.length || preparedRef.current === target) return;
       preparedRef.current = target;
-      const curY = pageYsRef.current[String(tabs[cur]?.id)] || 0;
-      const tKey = String(tabs[target].id);
+      const curY = pageYsRef.current[String(leafPages[cur]?.id)] || 0;
+      const tKey = String(leafPages[target].id);
       const saved = pageYsRef.current[tKey] || 0;
       const y = resolveTargetY(saved, curY);
       if (Math.abs(y - saved) > 0.5) {
@@ -419,7 +593,7 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
       }
     });
     return () => scrollX.removeListener(id);
-  }, [scrollX, windowWidth, tabs, resolveTargetY, scrollPageTo]);
+  }, [scrollX, windowWidth, leafPages, resolveTargetY, scrollPageTo]);
 
   /** 头部拖动手势：纵向拖动转发给当前 tab 页滚动（带动头部收起）；横向拖动吞掉，避免穿透到底层 pager 误切 tab */
   const dragStartY = useRef(0);
@@ -452,25 +626,122 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
     }),
   ).current;
 
-  /** 点 tab：pager 滚动到目标页 + 切换（momentumEnd 里按 activeTabRef 去重） */
+  const closeDropdown = useCallback(() => {
+    setOpenParentId(null);
+    setCascade(null);
+  }, []);
+
+  /**
+   * 点一级 tab（对齐小程序 feeView.onNav）：
+   * - menuType === 1：设为当前选中项、收起下拉、切到对应叶子页，滚到吸顶位（已吸顶不动）。
+   * - menuType !== 1（父菜单）：只展开/收起下拉，不改当前选中项、不改一级高亮/指示器、不切正文；重复点已打开下拉只收起。
+   */
   const onTabPress = useCallback(
-    (tab: WebsiteTab, index: number) => {
-      // 跨多个 tab 时不做多页动画：几十页的滚动动画既慢又容易停在两个页面之间
-      const far = Math.abs(index - activeIndexRef.current) > 1;
-      swiperRef.current?.scrollToOffset({ offset: index * windowWidth, animated: !far });
-      switchTab(tab.id, index);
+    (top: MenuNode) => {
+      if (isTopLeafTab(top)) {
+        closeDropdown();
+        const idx = leafPages.findIndex((p) => String(p.id) === String(top.id));
+        if (idx < 0) return;
+        // 跨多个 tab 时不做多页动画，相邻 tab 保留平滑滚动
+        switchTab(top.id, idx, { animatePager: Math.abs(idx - activeIndexRef.current) === 1 });
+        return;
+      }
+
+      if (String(openParentId) === String(top.id)) {
+        closeDropdown();
+        return;
+      }
+
+      cascadeCacheRef.current = { paths: [], ids: [] };
+      setCascade(buildInitialCascade(top, activeTabRef.current, cascadeCacheRef.current));
+      setOpenParentId(top.id);
+      // 对齐小程序 onNav 父菜单分支：未吸顶时滚到吸顶位，保证下拉紧贴吸顶 tab 栏
+      switchTab(activeTabRef.current, activeIndexRef.current, { movePager: false });
     },
-    [switchTab, windowWidth],
+    [leafPages, openParentId, closeDropdown, switchTab],
   );
 
-  /** 横滑结束：落到整页后切换 tab（对齐企业主页 onSwiperMomentumEnd） */
+  /** 下拉项点击（对齐 selectTree.vue + feeView.onConfirm）：仅无子级叶子触发确认选中，有子级只展开下一列 */
+  const onPickMenuNode = useCallback(
+    (node: MenuNode, index: number, level: number) => {
+      if (!cascade) return;
+      const { state: nextState, confirmed } = reduceCascadeClick(
+        cascade,
+        cascadeCacheRef.current,
+        node,
+        index,
+        level,
+        true,
+      );
+      if (!confirmed) {
+        setCascade(nextState);
+        return;
+      }
+
+      closeDropdown();
+      const idx = leafPages.findIndex((p) => String(p.id) === String(confirmed.id));
+      if (idx < 0) return;
+      switchTab(confirmed.id, idx, { animatePager: false });
+    },
+    [cascade, leafPages, closeDropdown, switchTab],
+  );
+
+  /** 横滑结束：落到某叶子页后切换选中项，一级高亮自动跟随该叶子所属一级菜单 */
   const onSwipeEnd = useCallback(
     (e: { nativeEvent: { contentOffset: { x: number } } }) => {
       const i = Math.round(e.nativeEvent.contentOffset.x / windowWidth);
-      const t = tabs[i];
-      if (t && t.id !== activeTabRef.current) switchTab(t.id, i);
+      const t = leafPages[i];
+      if (t && String(t.id) !== String(activeTabRef.current)) {
+        closeDropdown();
+        switchTab(t.id, i, { movePager: false });
+      }
     },
-    [tabs, windowWidth, switchTab],
+    [leafPages, windowWidth, switchTab, closeDropdown],
+  );
+
+  // 当前选中项所属的一级 tab（等价小程序 it.parentId == selectItem.parentId）
+  const activeTopTab = useMemo(() => {
+    const topId = leafToTopId[String(activeTab)];
+    return topTabs.find((t) => String(t.id) === String(topId)) || topTabs[0];
+  }, [topTabs, leafToTopId, activeTab]);
+
+  // ---- 一级 tab 栏指示器：由 activeTopTab 直接驱动，与文字高亮严格同步（不受程序化跳页不触发 native onScroll 影响） ----
+  const [layouts, setLayouts] = useState<Record<string, { x: number; w: number }>>({});
+  const tabScrollRef = useRef<ScrollView>(null);
+  const activeLayout = activeTopTab ? layouts[String(activeTopTab.id)] : undefined;
+  const indicatorX = useRef(new Animated.Value(0)).current;
+  const indicatorReadyRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!activeLayout) return;
+    const targetX = activeLayout.x + (activeLayout.w - scaleSizeW(24)) / 2;
+    if (!indicatorReadyRef.current) {
+      indicatorReadyRef.current = true;
+      indicatorX.setValue(targetX);
+      return;
+    }
+    Animated.timing(indicatorX, {
+      toValue: targetX,
+      duration: 200,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [activeLayout, indicatorX]);
+
+  // 激活一级 tab 不在可视区域时自动横滑居中露出
+  useEffect(() => {
+    if (!activeTopTab || !activeLayout) return;
+    const target = Math.max(activeLayout.x + activeLayout.w / 2 - windowWidth / 2, 0);
+    tabScrollRef.current?.scrollTo({ x: target, animated: true });
+  }, [activeTopTab, activeLayout, windowWidth]);
+
+  // 离开页面时收起下拉（不改原版 StatusBar 逻辑）
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        closeDropdown();
+      };
+    }, [closeDropdown]),
   );
 
   const renderPage = useCallback(
@@ -521,6 +792,11 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
     [activeIndexSV, scrollY, onScrollJS, onPageContentSize, windowWidth, padTop, pageMinHeight, registerRef, cpId, data, onRichImagePress],
   );
 
+  // 仅「江苏格陵兰传热科技有限公司」使用专属青绿新样式（上方 hooks 均已无条件执行，其它企业完全走原分支）
+  if (typeof data?.name === 'string' && data.name.trim() === '江苏格陵兰传热科技有限公司') {
+    return <WebsiteGreenland cpId={cpId} data={data} />;
+  }
+
   return (
     <SafeView backgroundColor={PAGE_BG}>
       <StatusBar barStyle="dark-content" />
@@ -534,15 +810,18 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
           bounces={false}
           overScrollMode="never"
           showsHorizontalScrollIndicator={false}
-          data={tabs}
+          data={leafPages}
           keyExtractor={(t: WebsiteTab) => String(t.id)}
           getItemLayout={(_data, i) => ({ length: windowWidth, offset: windowWidth * i, index: i })}
           onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: true })}
           onMomentumScrollEnd={onSwipeEnd}
           scrollEventThrottle={16}
           renderItem={renderPage}
-          windowSize={Math.max(tabs.length + 1, 3)}
+          windowSize={Math.min(Math.max(leafPages.length + 1, 3), 21)}
         />
+
+        {/* 下拉展开时点击内容区遮罩收起（zIndex 低于头部 tab 栏，不影响切换 tab / 返回 / 分享） */}
+        {!!openParent && <Pressable style={styles.dropdownBackdrop} onPress={closeDropdown} />}
 
         {/* 头部 + tab 栏悬浮层：随当前 tab 滚动 1:1 平移，吸顶后 tab 栏钉住 */}
         <Reanimated.View style={[styles.headerOverlay, collapseStyle]} pointerEvents="box-none">
@@ -673,14 +952,125 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
             onLayout={(e) => setTabBarH(e.nativeEvent.layout.height)}
             {...tabsPan.panHandlers}
           >
-            <WebsiteTabs
-              tabs={tabs}
-              activeId={currentTab?.id}
-              onChange={onTabPress}
-              scrollX={scrollX}
-              pageWidth={windowWidth}
-            />
+            <View>
+              <ScrollView
+                ref={tabScrollRef}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                scrollEnabled={topTabs.length > 0}
+              >
+                <View>
+                  <View style={styles.tabsRow}>
+                    {topTabs.map((t) => {
+                      const isActive = !!activeTopTab && String(t.id) === String(activeTopTab.id);
+                      const hasDrop = !isTopLeafTab(t);
+                      return (
+                        <TouchableOpacity
+                          key={String(t.id)}
+                          activeOpacity={0.7}
+                          onPress={() => onTabPress(t)}
+                          onLayout={(e) => {
+                            const { x, width } = e.nativeEvent.layout;
+                            setLayouts((prev) => {
+                              const cur = prev[String(t.id)];
+                              if (cur && cur.x === x && cur.w === width) return prev;
+                              return { ...prev, [String(t.id)]: { x, w: width } };
+                            });
+                          }}
+                        >
+                          <View style={styles.tabInner}>
+                            <Text
+                              style={[styles.tabText, isActive ? styles.tabTextActive : styles.tabTextInactive]}
+                              numberOfLines={1}
+                            >
+                              {nodeTitle(t)}
+                            </Text>
+                            {hasDrop && (
+                              <ChevronDownIcon size={10} color="#6C6C6C" />
+                            )}
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                  <View style={styles.indicatorLayer} pointerEvents="none">
+                    {!!activeLayout && (
+                      <Animated.View
+                        style={[
+                          styles.tabsIndicator,
+                          {
+                            transform: [{ translateX: indicatorX }],
+                          },
+                        ]}
+                      />
+                    )}
+                  </View>
+                </View>
+              </ScrollView>
+              <View style={styles.tabsDivider} />
+            </View>
           </Reanimated.View>
+
+          {/* 父菜单下拉面板：吸附在 tab 栏正下方；首列按 activeIndex 高亮，右侧列按 selectIds 高亮文字 */}
+          {!!openParent && !!cascade && dropdownColumns.length > 0 && (
+            <View style={[styles.dropdownWrap, { top: padTop - 1 }]} pointerEvents="box-none">
+              <View style={styles.dropdownPanel}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.dropdownColsRow}
+                >
+                  {dropdownColumns.map((col, level) => {
+                    const singleCol = dropdownColumns.length === 1 && level === 0;
+                    return (
+                      <ScrollView
+                        key={`col_${level}`}
+                        style={[
+                          styles.dropdownCol,
+                          singleCol
+                            ? { width: windowWidth - scaleSizeW(32) }
+                            : level === 0
+                              ? styles.dropdownColFirst
+                              : styles.dropdownColSub,
+                        ]}
+                        showsVerticalScrollIndicator={false}
+                        nestedScrollEnabled
+                      >
+                        {col.map((item, itemIndex) => {
+                          const label = nodeTitle(item);
+                          const selected =
+                            level === 0
+                              ? itemIndex === cascade.activeIndex
+                              : cascade.selectIds.includes(label);
+                          return (
+                            <TouchableOpacity
+                              key={String(item.id)}
+                              activeOpacity={0.7}
+                              style={[
+                                styles.dropdownItem,
+                                level === 0 && selected && styles.dropdownFirstItemSelected,
+                              ]}
+                              onPress={() => onPickMenuNode(item, itemIndex, level)}
+                            >
+                              <Text
+                                style={[
+                                  styles.dropdownItemText,
+                                  level > 0 && selected && styles.dropdownItemTextSelected,
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            </View>
+          )}
         </Reanimated.View>
 
         {/* 吸顶名称栏：状态栏占位 + 企业名称，吸顶瞬间滑入 */}
@@ -852,6 +1242,108 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: scaleSizeW(20),
     borderTopRightRadius: scaleSizeW(20),
     overflow: 'hidden',
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSizeW(34),
+    paddingHorizontal: scaleSizeW(16),
+    paddingVertical: scaleSizeH(12),
+  },
+  tabInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSizeW(4),
+  },
+  tabText: {
+    fontSize: setSpText(15),
+    letterSpacing: -0.4,
+  },
+  tabTextInactive: {
+    color: '#999999',
+  },
+  tabTextActive: {
+    fontWeight: '500',
+    color: '#000000',
+  },
+  tabsDivider: {
+    height: 1,
+    marginHorizontal: scaleSizeW(16),
+    backgroundColor: 'rgba(217,217,217,0.5)',
+  },
+  indicatorLayer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 3,
+  },
+  tabsIndicator: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: scaleSizeW(24),
+    height: 3,
+    borderRadius: 3,
+    backgroundColor: PRIMARY,
+  },
+  dropdownBackdrop: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 4,
+  },
+  dropdownWrap: {
+    position: 'absolute',
+    left: scaleSizeW(16),
+    right: scaleSizeW(16),
+    zIndex: 30,
+  },
+  dropdownPanel: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: scaleSizeW(10),
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#E5E5E5',
+    shadowColor: '#000000',
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 10,
+  },
+  dropdownColsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  dropdownCol: {
+    maxHeight: scaleSizeH(256),
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: '#EEEEEE',
+    backgroundColor: '#FFFFFF',
+  },
+  dropdownColFirst: {
+    width: scaleSizeW(124),
+  },
+  dropdownColSub: {
+    width: scaleSizeW(148),
+  },
+  dropdownItem: {
+    height: scaleSizeH(42.5),
+    paddingHorizontal: scaleSizeW(12),
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dropdownFirstItemSelected: {
+    backgroundColor: '#F1F4F9',
+  },
+  dropdownItemText: {
+    width: '100%',
+    textAlign: 'center',
+    fontSize: setSpText(13),
+    lineHeight: setSpText(18),
+    fontWeight: '500',
+    color: '#6C6C6C',
+  },
+  dropdownItemTextSelected: {
+    color: PRIMARY,
   },
   nickOverlay: {
     position: 'absolute',
