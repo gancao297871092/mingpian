@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, InteractionManager, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, InteractionManager, PixelRatio, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import RenderHtml, { type MixedStyleDeclaration } from 'react-native-render-html';
 import Svg, { Path } from 'react-native-svg';
 import Video from 'react-native-video';
@@ -104,10 +104,75 @@ function RichVideoBox({ poster }: { poster: string }) {
   );
 }
 
+const OSS_ORIGIN = 'https://sdfaaf.oss-cn-hangzhou.aliyuncs.com';
+const CDN_ORIGIN = 'https://static.cqwqjl.com';
+/** 单张富文本图片渲染高度（物理像素）超过该阈值时切为 OSS 竖向分片，避免超高 bitmap 超 GPU 纹理上限及缩放发虚 */
+const LONG_IMAGE_PIXEL_H_THRESHOLD = 4096;
+/** 每片切片解码后的目标像素高度（远低于安卓常见 8192 的 GL_MAX_TEXTURE_SIZE） */
+const SLICE_TARGET_PIXEL_H = 2000;
+
+/** 去掉 URL 上的 x-oss-process 参数（CDN 不转发该参数，尺寸探测与 OSS 源站裁剪都需基于原图 URL） */
+export function stripOssProcessQuery(u: string): string {
+  return u.replace(/([?&])x-oss-process=[^&]*&?/, '$1').replace(/[?&]$/, '');
+}
+
+function toOssBaseUrl(u: string): string | null {
+  const clean = stripOssProcessQuery(u);
+  if (clean.startsWith(`${CDN_ORIGIN}/`)) {
+    return `${OSS_ORIGIN}/${clean.slice(CDN_ORIGIN.length + 1)}`;
+  }
+  if (/^https?:\/\/[a-z0-9-]+\.oss-[a-z0-9-]+\.aliyuncs\.com\//i.test(clean)) {
+    return clean;
+  }
+  return null;
+}
+
+/**
+ * 超长富文本图（如官网 1290x11817 整页 PNG）OSS 分片：
+ * 按原图精确像素坐标先 crop 再 resize（先裁剪后缩放避免多次舍入误差累积），目标像素宽对齐屏幕物理像素宽不放大。
+ * 每片 view 高度用累计边界取整差值，保证片间零缝隙零重叠、各片高度之和严格等于总 height（不改变页面测量高度）。
+ */
+export function buildLongImageSlices(
+  src: string,
+  origW: number,
+  origH: number,
+  viewWidth: number,
+  viewHeight: number,
+  pixelRatio: number,
+): { uri: string; height: number }[] | null {
+  if (!src || origW <= 0 || origH <= 0 || viewWidth <= 0 || viewHeight <= 0) return null;
+  if (viewHeight * pixelRatio <= LONG_IMAGE_PIXEL_H_THRESHOLD) return null;
+  const ossBase = toOssBaseUrl(src);
+  if (!ossBase) return null;
+
+  const targetW = Math.max(1, Math.min(origW, Math.round(viewWidth * pixelRatio)));
+  const scale = targetW / origW;
+  const srcSliceH = Math.max(1, Math.floor(SLICE_TARGET_PIXEL_H / scale));
+
+  const slices: { uri: string; height: number }[] = [];
+  let y = 0;
+  while (y < origH) {
+    const segH = Math.min(srcSliceH, origH - y);
+    const top = Math.round((viewHeight * y) / origH);
+    const bottom = Math.round((viewHeight * (y + segH)) / origH);
+    slices.push({
+      uri: `${ossBase}?x-oss-process=image/crop,x_0,y_${y},w_${origW},h_${segH}/resize,w_${targetW}`,
+      height: bottom - top,
+    });
+    y += segH;
+  }
+  return slices.length > 1 ? slices : null;
+}
+
 /**
  * 富文本图片：安卓 RN Image（Fresco）对网络图全尺寸解码后直接做 GPU 线性缩采样
  * （无 mipmap），含文字的超长图（如官网模块 1290x11817 整页长图）会明显重影发虚。
  * 改用 expo-image（安卓 Glide，解码端高质量降采样到视图尺寸）保证清晰度。
+ * 注意：必须等 Image.getSize 返回真实尺寸后再挂载 AppImage——expo-image 不传 source.width/height 时
+ * Glide 按 View layoutParams 测量目标尺寸，且未调 override() 时 RequestBuilder.into() 的 isEquivalentTo()
+ * 只比较 overrideWidth/Height（均为 0），尺寸从占位 0.75*w 变为真实高度后会复用 COMPLETE 的旧请求，
+ * 导致按矮占位框 contain 解码出的超小缩略图（如 84x771）被放大十几倍显示，整图和文字全部模糊。
+ * 超 4096 物理像素的长图额外走 OSS 切片，避免单片超过 GPU 最大纹理尺寸（常见 8192）再次触发降质。
  * 尺寸用 Image.getSize 按原图比例计算（小图保持原始尺寸，大图铺 contentWidth）。
  * 注意：Image.getSize 返回图片像素尺寸（对应 H5 的 CSS 像素，与设备像素密度无关），不能除以屏幕 PixelRatio，
  * 否则高分屏（如 3.5x）上 1000px 海报会被缩到 ~286dp，比内容区窄一截、右侧留出大量空白。
@@ -122,19 +187,21 @@ function RichHtmlImage({
   onPress?: () => void;
 }) {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [sizeFailed, setSizeFailed] = useState(false);
 
   useEffect(() => {
     setSize(null);
+    setSizeFailed(false);
     if (!src) return undefined;
     let alive = true;
     Image.getSize(
-      src,
+      stripOssProcessQuery(src),
       (w, h) => {
         if (alive) setSize({ w, h });
       },
       () => {
         // 预取尺寸失败仍渲染图片，由 AppImage onLoad 回填真实宽高
-        if (alive) setSize({ w: 0, h: 0 });
+        if (alive) setSizeFailed(true);
       },
     );
     return () => {
@@ -149,11 +216,28 @@ function RichHtmlImage({
     width = Math.min(contentWidth, size.w);
     height = Math.round((width * size.h) / size.w);
   }
+  const slices = hasSize ? buildLongImageSlices(src || '', size.w, size.h, width, height, PixelRatio.get()) : null;
 
   return (
     <TouchableOpacity activeOpacity={0.9} disabled={!onPress} onPress={onPress} style={styles.richImgTouch}>
-      {!!src ? (
+      {!src ? (
+        <View style={{ width, height }} />
+      ) : slices ? (
+        <View style={{ width, height }}>
+          {slices.map(s => (
+            <AppImage
+              key={s.uri}
+              source={{ uri: s.uri }}
+              recyclingKey={s.uri}
+              style={{ width, height: s.height }}
+              contentFit="fill"
+              transition={0}
+            />
+          ))}
+        </View>
+      ) : hasSize || sizeFailed ? (
         <AppImage
+          key={`${src}@${hasSize ? 'sized' : 'auto'}`}
           source={{ uri: src }}
           recyclingKey={src}
           style={{ width, height }}

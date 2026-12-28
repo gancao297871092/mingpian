@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
-  Easing,
   Modal,
   PanResponder,
   Pressable,
@@ -20,15 +19,15 @@ import { PreviewBadge, PreviewSaveButton } from '@/components/preview/ImagePrevi
 import Reanimated, {
   Extrapolation,
   interpolate,
+  makeMutable,
   runOnJS,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
-  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import Toast from 'react-native-toast-message';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
@@ -47,12 +46,12 @@ import {
   ModuleHtml,
   NavPill,
   openNavigation,
+  PRIMARY,
   SectionLabel,
   SHOW_DYNAMICS_TAB,
   stripHtml,
   useCompanyMain,
   websiteCard,
-  PRIMARY,
   isVideoMedia,
 } from './common';
 import { ChevronDownIcon } from './icons';
@@ -78,18 +77,25 @@ interface PageScrollCtx {
   tabKey: string;
   activeIndexSV: SharedValue<number>;
   scrollY: SharedValue<number>;
+  /** 本页真实原生偏移（只由本页 onScroll worklet 在 UI 线程写入，JS 侧同步可读） */
+  pageYSV: SharedValue<number>;
   onScrollJS: (key: string, y: number) => void;
+  onDragBeginJS: (key: string) => void;
   /** 内容尺寸变化（用于计算该页可滚动上限，切换 tab 时夹紧目标偏移） */
   onContentSize: (key: string, height: number) => void;
 }
 
-/** 单个 tab 页的滚动监听：仅当前页驱动头部共享值；各页偏移记到 JS 镜像（切 tab 用） */
+/** 单个 tab 页的滚动监听：pageYSV 记录本页真实偏移，仅当前页驱动头部共享 scrollY（与原生偏移 1:1 同步） */
 function usePageScrollHandler(ctx: PageScrollCtx) {
-  const { index, tabKey, activeIndexSV, scrollY, onScrollJS } = ctx;
+  const { index, tabKey, activeIndexSV, scrollY, pageYSV, onScrollJS, onDragBeginJS } = ctx;
   return useAnimatedScrollHandler({
     onScroll: (e) => {
+      pageYSV.value = e.contentOffset.y;
       if (activeIndexSV.value === index) scrollY.value = e.contentOffset.y;
       runOnJS(onScrollJS)(tabKey, e.contentOffset.y);
+    },
+    onBeginDrag: () => {
+      runOnJS(onDragBeginJS)(tabKey);
     },
   });
 }
@@ -168,64 +174,35 @@ function DynamicsScrollPage({
 interface MenuNode {
   id: number | string;
   menuName?: string;
-  mdName?: string;
   menuType?: number;
   menuContent?: any;
+  mdName?: string;
   content?: any;
   children?: MenuNode[];
 }
 
+/** 是否无子级叶子（对齐 selectTree.vue 的 item.children.length === 0 判定） */
 function hasChildren(node?: MenuNode | null): boolean {
   return !!node?.children?.length;
 }
 
-/** 一级 tab 是否为直接切内容的叶子 tab（对齐小程序 feeView.onNav 的 item.menuType === 1 分支） */
+/** 一级 tab 是否为直接切内容的叶子 tab（对齐 feeView.onNav 的 item.menuType === 1 分支） */
 function isTopLeafTab(node?: MenuNode | null): boolean {
   if (!node) return true;
   return Number(node.menuType) === 1 || !hasChildren(node);
 }
 
-function nodeTitle(node?: MenuNode | null): string {
-  if (!node) return '';
-  return String(node.menuName || node.mdName || '');
-}
-
-/** 节点富文本内容（treeVOList 用 menuContent，moduleList 用 content；兼容字符串或 { content } 结构） */
-function nodeHtml(node?: MenuNode | null): string {
-  if (!node) return '';
-  const c = node.menuContent ?? node.content;
-  if (typeof c === 'string') return c;
-  return c?.content || '';
-}
-
-/** 父菜单下默认展示的叶子：优先无子级的 menuType===1，避免命中「menuType=1 但带子级且内容为空」的脏数据导致正文空白 */
-function findDefaultLeaf(top: MenuNode): MenuNode {
-  if (isTopLeafTab(top)) return top;
-  const pickLeaf = (nodes?: MenuNode[]): MenuNode | null => {
-    if (!nodes?.length) return null;
-    const direct = nodes.find((n) => Number(n.menuType) === 1 && !hasChildren(n));
-    if (direct) return direct;
-    for (const n of nodes) {
-      if (hasChildren(n)) {
-        const sub = pickLeaf(n.children);
-        if (sub) return sub;
-      }
-    }
-    return nodes.find((n) => !hasChildren(n)) || null;
-  };
-  return pickLeaf(top.children) || findFirstMenuType1(top.children) || top;
-}
-
-/** 对齐小程序 feeView.findFirstMenuType1：当前数组层优先找 menuType===1，找不到再逐节点向下递归 */
-function findFirstMenuType1(tree?: MenuNode[] | null): MenuNode | null {
-  if (!tree || !tree.length) return null;
-  const level1 = tree.find((item) => Number(item.menuType) === 1);
-  if (level1) return level1;
-  for (const node of tree) {
-    if (hasChildren(node)) {
-      const childFound = findFirstMenuType1(node.children);
-      if (childFound) return childFound;
-    }
+/**
+ * 严格按文档树深度优先（先序）找第一个无子级叶子：
+ * 与 selectTree.vue「children.length === 0 才是可选叶子」一致，不依赖 menuType 严格等于数字 1；
+ * 先查完第一个子分支再查后面的兄弟，不会像小程序 findFirstMenuType1 那样先扫同层导致跨过分支跳到后面的叶子。
+ */
+function findFirstLeaf(node?: MenuNode | null): MenuNode | null {
+  if (!node) return null;
+  if (!hasChildren(node)) return node;
+  for (const child of node.children || []) {
+    const found = findFirstLeaf(child);
+    if (found) return found;
   }
   return null;
 }
@@ -241,84 +218,41 @@ function findNodePath(nodes: MenuNode[] | undefined, targetId: number | string, 
   return null;
 }
 
-/** SelectTree 内部三态：首列选中下标 activeIndex、展开父链 selectedPath、右侧列高亮名称 selectIds */
-interface CascadeState {
-  activeIndex: number;
-  selectedPath: MenuNode[];
-  selectIds: (string | undefined)[];
+function itemLabel(item?: MenuNode | null): string {
+  if (!item) return '';
+  return String(item.menuName || item.mdName || '');
 }
 
-/** SelectTree 会话内按首列下标缓存的展开/高亮（对应 selectedPaths / selectedIds，每次打开下拉时重置） */
-interface CascadeCache {
-  paths: MenuNode[][];
-  ids: (string | undefined)[][];
+function nodeTitle(node?: MenuNode | null): string {
+  return itemLabel(node);
 }
 
 /**
- * 对齐 selectTree.vue handleLevelClick：
- * 无子级（children.length === 0）且 isSelect=true -> 返回 confirmed（触发外层确认选中）；
- * 有子级（或 isSelect=false 回显中）-> 只更新 activeIndex / selectedPath / selectIds，不确认选中。
+ * 打开父菜单下拉时的初始展开链：只放非叶子祖先节点（不含 openParent 本身，也不含末尾选中的叶子）。
+ * 列结构 = [openParent.children, ...cascadePath.map(n => n.children)]，每一列严格由上一层展开项生成。
  */
-function reduceCascadeClick(
-  state: CascadeState,
-  cache: CascadeCache,
-  item: MenuNode,
-  index: number,
-  level: number,
-  isSelect: boolean,
-): { state: CascadeState; confirmed: MenuNode | null } {
-  if (!hasChildren(item) && isSelect) {
-    return { state, confirmed: item };
-  }
-
-  let activeIndex = state.activeIndex;
-  let selectedPath = state.selectedPath;
-  let selectIds = state.selectIds;
-
-  if (level === 0) {
-    selectIds = (cache.ids[index] || []).slice();
-    cache.paths[activeIndex] = selectedPath.slice();
-  }
-
-  // 原实现先 selectedPath[level] = item 再 slice(0, -1)，净效果等价 slice(0, level)；仅非叶子进入 selectedPath 展开下一列
-  selectedPath = hasChildren(item) ? [...selectedPath.slice(0, level), item] : selectedPath.slice(0, level);
-
-  if (level === 0) {
-    activeIndex = index;
-    if (cache.paths[index] && cache.paths[index].length) {
-      selectedPath = cache.paths[index].slice();
-    }
-  } else {
-    selectIds = selectIds.slice(0, level);
-    selectIds[level] = nodeTitle(item);
-  }
-  cache.ids[activeIndex] = selectIds.slice();
-
-  return { state: { activeIndex, selectedPath, selectIds }, confirmed: null };
+function buildCascadePath(top: MenuNode, currentLeaf: MenuNode | null): MenuNode[] {
+  if (!currentLeaf) return [];
+  const path = findNodePath(top.children, currentLeaf.id) || [];
+  return path.slice(0, -1).filter(hasChildren);
 }
 
-/** 对齐 SelectTree.show(0, selectItem)：首列为父菜单 children，按当前选中项 id 回显路径（不在该子树则定位首列第 0 项） */
-function buildInitialCascade(top: MenuNode, currentLeafId: number | string | null, cache: CascadeCache): CascadeState {
-  cache.paths = [];
-  cache.ids = [];
-  const options = top.children || [];
-  let state: CascadeState = { activeIndex: 0, selectedPath: [], selectIds: ['综合'] };
-  const path = currentLeafId != null ? findNodePath(options, currentLeafId) || [] : [];
-  if (path.length > 0) {
-    path.forEach((node, level) => {
-      const index = level === 0 ? options.findIndex((o) => String(o.id) === String(node.id)) : 0;
-      state = reduceCascadeClick(state, cache, node, Math.max(index, 0), level, false).state;
-    });
-  } else if (options[0]) {
-    state = reduceCascadeClick(state, cache, options[0], 0, 0, false).state;
-  }
-  return state;
+/** 校验候选叶子是否仍是某一级菜单子树内有效的无子级叶子（防止菜单刷新后残留失效节点） */
+function isValidLeafOfTop(top: MenuNode, leaf?: MenuNode | null): boolean {
+  if (!leaf || hasChildren(leaf)) return false;
+  return String(leaf.id) === String(top.id) || !!findNodePath(top.children, leaf.id);
+}
+
+function nodeHtml(node?: MenuNode | null): string {
+  if (!node) return '';
+  const c = node.menuContent ?? node.content;
+  return typeof c === 'string' ? c : c?.content || '';
 }
 
 /**
  * 企业官网升级版（figma 10/企业官网升级版 2932:6699，浅色卡片化官网，对齐小程序 feeView）
- * 交互与免费版 WebsiteFree 统一：各 tab 内容独立滚动并记住位置；头部+tab 栏为悬浮层，随当前 tab 滚动 1:1 平移；
- * 切 tab 时若已吸顶，目标页补滚到吸顶点（头部状态共享、不跳），否则保持各自位置
+ * 骨架沿用原版：横向 Animated.FlatList + 列表外共享头部悬浮层 + scrollY 由当前页真实 onScroll 驱动（切页无独立假动画）+ scrollX 指示器联动；
+ * 一级菜单支持多级下拉选择（仅无子级叶子确认选中），本阶段暂不开启点击吸顶（手动滚动仍按原版自然收起吸顶）。
  */
 export default function WebsitePro({ cpId }: WebsiteProProps) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -326,62 +260,98 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
   const { width: windowWidth } = useWindowDimensions();
   const { data } = useCompanyMain(cpId);
   const contactRef = useRef<BottomSheetModal>(null);
-  /** 一级菜单 tab 列表：treeVOList 一级原样（menuType 3 保留父目录形态，点击弹下拉）+ moduleList + 可选最新动态 */
+
+  /** 一级菜单 tab 列表（menuType 1 叶子 + menuType 3 父菜单原样保留，带下拉；过滤无叶子的空父菜单） */
   const topTabs: MenuNode[] = useMemo(() => {
     if (!data) return [{ id: -2, menuName: '企业信息', menuType: 1 }];
     const tree: MenuNode[] = Array.isArray(data.treeVOList) ? data.treeVOList : [];
-    const list = tree.filter((node) => isTopLeafTab(node) || hasChildren(node));
+    const list = tree.filter((node) => !!findFirstLeaf(node));
     const modules: MenuNode[] = (data.moduleList || []).map((o: any) => ({
-      id: o.id,
-      menuName: o.mdName,
+      id: `m_${o.id}`,
+      mdName: o.mdName,
       menuType: 1,
       content: o.content,
     }));
-    // 「最新动态」tab 开关沿用 common.tsx 的 SHOW_DYNAMICS_TAB（当前隐藏）
-    const dynamics: MenuNode[] = SHOW_DYNAMICS_TAB ? [{ id: -1, menuName: '最新动态', menuType: 1 }] : [];
-    const all = [...list, ...modules, ...dynamics];
+    const all: MenuNode[] = [
+      ...list,
+      ...modules,
+      // 「最新动态」tab 已隐藏（common.tsx 中 SHOW_DYNAMICS_TAB 置 true 即还原）
+      ...(SHOW_DYNAMICS_TAB ? [{ id: -1, menuName: '最新动态', menuType: 1 }] : []),
+    ];
     return all.length ? all : [{ id: -2, menuName: '企业信息', menuType: 1 }];
   }, [data]);
 
-  /** 初始选中：对齐小程序 findFirstMenuType1(treeVOList) || topTabs[0]，并定位其所属一级 tab */
+  /**
+   * 初次选中优化（不沿用小程序 findFirstMenuType1）：
+   * - 一级固定从商家配置的第 0 个菜单开始（如格陵兰「走进格陵兰」、多级企业「产品中心」），
+   *   不再因为第 0 个是父菜单(menuType=3)就越过它去选后面的 menuType=1（如直接跳到「设备展示」「联系我们」）；
+   * - 正文叶子取该一级子树内深度优先第一个无子级叶子（与首次打开下拉回显的叶子完全一致）；
+   * - topIndex 恒为 0，与 FlatList initialScrollIndex、scrollX 初始值 0 天然对齐，进场无跨页瞬跳、指示器初始即在第 0 个 tab 下。
+   */
   const initialSelection = useMemo(() => {
-    const raw = findFirstMenuType1(topTabs) || topTabs[0];
-    const foundIdx = topTabs.findIndex(
-      (t) => String(t.id) === String(raw.id) || !!findNodePath(t.children, raw.id),
-    );
-    const topIndex = Math.max(foundIdx, 0);
-    const top = topTabs[topIndex];
-    const leaf = findDefaultLeaf(top);
-    return { leaf, topIndex, topId: top.id };
+    const top = topTabs[0];
+    const leaf = findFirstLeaf(top) || top;
+    return { leaf, topIndex: 0, topId: top.id };
   }, [topTabs]);
 
-  /** 各一级 tab 各自记忆的选中子叶子（横向 pager 按一级页排列，每页展示该一级下当前选中的叶子内容） */
-  const [selectedLeafMap, setSelectedLeafMap] = useState<Record<string, MenuNode>>(() => ({
-    [String(initialSelection.topId)]: initialSelection.leaf,
-  }));
+  /** 各一级 tab 记忆的选中叶子；正文只渲染对应一级 tab 当前选中叶子的 menuContent */
+  const [selectedLeafMap, setSelectedLeafMap] = useState<Record<string, MenuNode>>(() => {
+    const map: Record<string, MenuNode> = {};
+    for (const top of topTabs) map[String(top.id)] = findFirstLeaf(top) || top;
+    return map;
+  });
+
+  // 一级列表变化（接口返回 / 刷新）时补齐并校验每个一级 tab 的记忆叶子：只补缺失/失效项，绝不清空用户已选的其他一级叶子
+  useEffect(() => {
+    setSelectedLeafMap((prev) => {
+      let next: Record<string, MenuNode> | null = null;
+      for (const top of topTabs) {
+        const key = String(top.id);
+        if (!isValidLeafOfTop(top, prev[key])) {
+          if (!next) next = { ...prev };
+          next[key] = findFirstLeaf(top) || top;
+        }
+      }
+      return next || prev;
+    });
+  }, [topTabs]);
+
   const getSelectedLeaf = useCallback(
-    (top: MenuNode) => selectedLeafMap[String(top.id)] || findDefaultLeaf(top),
+    (top: MenuNode) => {
+      const cur = selectedLeafMap[String(top.id)];
+      return isValidLeafOfTop(top, cur) ? (cur as MenuNode) : findFirstLeaf(top) || top;
+    },
     [selectedLeafMap],
   );
 
   const [activeTab, setActiveTab] = useState<number | string>(initialSelection.topId);
-  const activeTabRef = useRef(activeTab);
+  const activeTabRef = useRef<number | string>(initialSelection.topId);
   activeTabRef.current = activeTab;
 
-  /** 父菜单下拉：openParentId 仅代表哪个下拉正打开（对齐小程序 openedParentMenuId），不代表选中 */
+  /** 父菜单下拉：openParentId 仅表示哪个父菜单下拉打开，不代表选中；cascadePath 为该下拉内展开的父节点链 */
   const [openParentId, setOpenParentId] = useState<number | string | null>(null);
-  const [cascade, setCascade] = useState<CascadeState | null>(null);
-  const cascadeCacheRef = useRef<CascadeCache>({ paths: [], ids: [] });
+  const [cascadePath, setCascadePath] = useState<MenuNode[]>([]);
   const openParent = useMemo(
     () => topTabs.find((t) => String(t.id) === String(openParentId) && !isTopLeafTab(t)),
     [topTabs, openParentId],
   );
+  /** 下拉各级列：首列 openParent.children，其后依次是 cascadePath 中各非叶子父节点的 children */
   const dropdownColumns = useMemo(() => {
-    if (!openParent || !cascade) return [];
-    return [openParent.children || [], ...cascade.selectedPath.map((n) => n.children || [])];
-  }, [openParent, cascade]);
+    if (!openParent) return [];
+    const cols: MenuNode[][] = [openParent.children || []];
+    for (const node of cascadePath) {
+      if (hasChildren(node)) cols.push(node.children || []);
+    }
+    return cols.filter((col) => col.length > 0);
+  }, [openParent, cascadePath]);
+  /** 当前下拉所属一级菜单下已确认选中的叶子（仅叶子显示主题色选中文字；父菜单展开态单独用灰底表示，二者互斥） */
+  const openSelectedLeaf = useMemo(
+    () => (openParent ? getSelectedLeaf(openParent) : null),
+    [openParent, getSelectedLeaf],
+  );
+
   const [expanded, setExpanded] = useState(false);
-  /** 关于企业正文未截断时的行数（0 = 未测量）；>4 才显示展开/收起 */
+  /** 关于企业正文未截断时的行数（0 = 未测量）；>5 才显示展开/收起 */
   const [aboutLines, setAboutLines] = useState(0);
   const [preview, setPreview] = useState<{ urls: string[]; index: number } | null>(null);
   const [contentH, setContentH] = useState(0);
@@ -423,10 +393,12 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
   const scrollX = useRef(new Animated.Value(0)).current;
   const swiperRef = useRef<any>(null);
   const scrollY = useSharedValue(0);
-  const activeIndexSV = useSharedValue(0);
-  const activeIndexRef = useRef(0);
-  /** 各 tab 内容滚动偏移镜像（JS 侧，切 tab 时读取；内层列表常驻不卸载，位置天然保留） */
+  const activeIndexSV = useSharedValue(initialSelection.topIndex);
+  const activeIndexRef = useRef(initialSelection.topIndex);
+  /** 各 tab 内容滚动偏移镜像（只由真实 onScroll 回传更新，绝不人为预写） */
   const pageYsRef = useRef<Record<string, number>>({});
+  /** 各 tab 的 UI 线程真实偏移 SharedValue（makeMutable 只读镜像，onScroll worklet 同步写入） */
+  const pageYSVsRef = useRef<Record<string, SharedValue<number>>>({});
   /** 各 tab 内层滚动容器引用（切 tab 补滚到吸顶点用） */
   const pageRefs = useRef<Record<string, any>>({});
   /** 各 tab 可滚动上限（contentSize − 视口高），用于夹紧切 tab 的目标偏移 */
@@ -436,14 +408,30 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
   const viewportHRef = useRef(0);
   viewportHRef.current = contentH;
 
-  /** 把目标页待应用的偏移补滚一次（内容尺寸未知时先按原值滚，等测量完成再校正） */
+  const getPageYSV = useCallback((key: string): SharedValue<number> => {
+    let sv = pageYSVsRef.current[key];
+    if (!sv) {
+      sv = makeMutable(pageYsRef.current[key] ?? 0);
+      pageYSVsRef.current[key] = sv;
+    }
+    return sv;
+  }, []);
+
+  /** 读取某页当前真实原生偏移（优先 UI 线程 onScroll 同步值，JS 读取最新无 runOnJS 延迟） */
+  const getRealPageY = useCallback((key: string): number => {
+    const sv = pageYSVsRef.current[key];
+    if (sv) return sv.value;
+    return pageYsRef.current[key] ?? 0;
+  }, []);
+
+  /** 把目标页待对齐的偏移补滚一次；pending 只有在真实 onScroll 确认到达后才清除 */
   const applyPendingY = useCallback((key: string) => {
     const pending = pendingYRef.current[key];
     const ref = pageRefs.current[key];
     if (pending == null || !ref) return;
     const maxY = pageMaxYRef.current[key];
-    ref.scrollTo?.({ y: maxY == null ? pending : Math.min(pending, maxY), animated: false });
-    if (maxY != null && maxY + 0.5 >= pending) delete pendingYRef.current[key];
+    const target = maxY == null ? pending : Math.min(pending, maxY);
+    ref.scrollTo?.({ y: target, animated: false });
   }, []);
 
   const registerRef = useCallback(
@@ -461,6 +449,18 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
 
   const onScrollJS = useCallback((key: string, y: number) => {
     pageYsRef.current[key] = y;
+    const pending = pendingYRef.current[key];
+    if (pending != null) {
+      const maxY = pageMaxYRef.current[key];
+      const reachedTarget = Math.abs(y - pending) <= 1;
+      const reachedMaxLimit = maxY != null && pending > maxY && y >= maxY - 1;
+      if (reachedTarget || reachedMaxLimit) delete pendingYRef.current[key];
+    }
+  }, []);
+
+  /** 手指开始拖动某页：立即取消该页未完成的程序补滚，避免后续 onContentSize 抢用户滚动 */
+  const onDragBeginJS = useCallback((key: string) => {
+    delete pendingYRef.current[key];
   }, []);
 
   const onPageContentSize = useCallback(
@@ -471,15 +471,20 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
     [applyPendingY],
   );
 
-  /** 滚到目标偏移：ref 不存在（目标页未挂载）时先缓存，挂载后补滚 */
-  const scrollPageTo = useCallback((key: string, y: number) => {
-    const ref = pageRefs.current[key];
-    if (!ref) {
-      pendingYRef.current[key] = y;
-      return;
-    }
+  /**
+   * 滚到目标偏移：返回实际下发给原生的目标值（按已知 maxY 夹紧）。
+   * 非动画对齐滚动会记入 pendingYRef，直到真实 onScroll 确认到达（或到达 maxY 上限）才清除，
+   * 防止目标页内容高度尚未布局完成被原生夹回 0 后无人补滚。
+   */
+  const scrollPageTo = useCallback((key: string, y: number, animated = false): number => {
     const maxY = pageMaxYRef.current[key];
-    ref.scrollTo?.({ y: maxY == null ? y : Math.min(y, maxY), animated: false });
+    const target = maxY == null ? y : Math.min(y, maxY);
+    if (!animated) pendingYRef.current[key] = target;
+    else delete pendingYRef.current[key];
+    const ref = pageRefs.current[key];
+    if (!ref) return target;
+    ref.scrollTo?.({ y: target, animated });
+    return target;
   }, []);
 
   /** 头部卡片与内容白卡间距（figma 10 官网：20）；吸顶偏移需包含该间距，否则吸顶后 tab 栏与名称栏之间透出内容 */
@@ -530,45 +535,50 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
       ),
     };
   });
-  /** 对齐小程序 scrollToModuleTop：未吸顶滚到刚好吸顶的位置，已吸顶保持当前滚动位置不动 */
-  const resolveTargetY = useCallback(
-    (_savedY: number, curY: number) => (curY < stickyY - 1 ? stickyY : Math.max(curY, 0)),
+  /**
+   * 目标页对齐偏移（保证 H(y) 与当前头部收起进度完全一致，切换前后头部像素不动）：
+   * - 未吸顶（h < stickyY）：y = h，头部不动，目标页正文白卡顶恰好贴在 tab 栏底下；
+   * - 已吸顶（h = stickyY）：y = stickyY + extra，目标页记忆吸顶后多滚的部分，H(y) 仍为 stickyY 头部不动。
+   */
+  const resolveAlignedY = useCallback(
+    (savedY: number, curY: number) => {
+      const sy = Math.max(stickyY, 0);
+      const h = Math.min(Math.max(curY, 0), sy);
+      const extra = sy > 0 && h >= sy ? Math.max(savedY - sy, 0) : 0;
+      return h + extra;
+    },
     [stickyY],
   );
 
-  /** 切到指定一级页：按 scrollToModuleTop 规则调整纵向位置，并同步横向 pager 到该一级页 */
+  /**
+   * 切一级页（无 withTiming 假动画）：
+   * 先把 activeIndexSV 切到目标页（目标页随后的真实 onScroll 直接在 UI 线程接管共享 scrollY），
+   * 再原生非动画滚到对齐偏移 target 并一次性把 scrollY 对齐到同一 target；
+   * 若原生被内容高度临时夹紧，pendingYRef 补滚 + 真实 onScroll 会把 scrollY 校正为真实原生偏移，二者恒同步。
+   */
   const switchTab = useCallback(
-    (
-      id: number | string,
-      index: number,
-      options?: { movePager?: boolean; animatePager?: boolean },
-    ) => {
-      const prevIndex = activeIndexRef.current;
-      const oldY = pageYsRef.current[String(activeTabRef.current)] || 0;
+    (id: number | string, index: number) => {
+      const prevKey = String(activeTabRef.current);
       const key = String(id);
-      const y = resolveTargetY(pageYsRef.current[key] || 0, oldY);
-      pageYsRef.current[key] = y;
-      scrollPageTo(key, y);
+      const oldY = prevKey === key
+        ? getRealPageY(key)
+        : (pageYSVsRef.current[prevKey] ? getRealPageY(prevKey) : (scrollY.value || 0));
+      const saved = getRealPageY(key);
+      const y = resolveAlignedY(saved, oldY);
+
       activeIndexSV.value = index;
       activeIndexRef.current = index;
-      scrollY.value = Math.abs(y - oldY) <= 0.5 ? y : withTiming(y, { duration: 180 });
       activeTabRef.current = id;
+
+      const targetY = scrollPageTo(key, y, false);
+      scrollY.value = targetY;
+
       setActiveTab(id);
-      if (options?.movePager !== false && prevIndex !== index) {
-        swiperRef.current?.scrollToOffset({ offset: index * windowWidth, animated: !!options?.animatePager });
-      }
     },
-    [resolveTargetY, windowWidth, activeIndexSV, scrollY, scrollPageTo],
+    [resolveAlignedY, getRealPageY, activeIndexSV, scrollY, scrollPageTo],
   );
 
-  // 初始高亮一级 tab 不在第 0 个时，挂载后校准一次 pager 初始位置（配合 initialScrollIndex）
-  useEffect(() => {
-    if (initialSelection.topIndex > 0 && activeIndexRef.current === initialSelection.topIndex) {
-      swiperRef.current?.scrollToOffset({ offset: initialSelection.topIndex * windowWidth, animated: false });
-    }
-  }, [initialSelection.topIndex, windowWidth]);
-
-  /** 横滑一开始就预先把目标页调整到吸顶位置，避免新页滑入时露出头部留白再跳上去 */
+  /** 横滑一开始就预先把目标页调整到共享位置，避免新页滑入时露出头部留白再跳上去 */
   const preparedRef = useRef(-1);
   useEffect(() => {
     const id = scrollX.addListener(({ value }) => {
@@ -581,29 +591,30 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
       const target = cur + (dx > 0 ? 1 : -1);
       if (target < 0 || target >= topTabs.length || preparedRef.current === target) return;
       preparedRef.current = target;
-      const curY = pageYsRef.current[String(topTabs[cur]?.id)] || 0;
+      const curY = getRealPageY(String(topTabs[cur]?.id));
       const tKey = String(topTabs[target].id);
-      const saved = pageYsRef.current[tKey] || 0;
-      const y = resolveTargetY(saved, curY);
-      if (Math.abs(y - saved) > 0.5) {
-        pageYsRef.current[tKey] = y;
-        scrollPageTo(tKey, y);
+      const saved = getRealPageY(tKey);
+      const y = resolveAlignedY(saved, curY);
+      if (Math.abs(y - saved) > 0.5 || pendingYRef.current[tKey] != null) {
+        scrollPageTo(tKey, y, false);
       }
     });
     return () => scrollX.removeListener(id);
-  }, [scrollX, windowWidth, topTabs, resolveTargetY, scrollPageTo]);
+  }, [scrollX, windowWidth, topTabs, resolveAlignedY, getRealPageY, scrollPageTo]);
 
-  // 占位 tab 同步（数据异步回来后 activeTab 仍为占位 -2，切到 findFirstMenuType1 所属一级 tab）
+  // 数据异步回来后一级 tab 从占位 -2 变为真实列表：切到第 0 个一级菜单（topIndex 恒为 0），同步高亮与 FlatList 页码
   useEffect(() => {
     if (topTabs.length && !topTabs.some((t) => String(t.id) === String(activeTabRef.current))) {
       activeTabRef.current = initialSelection.topId;
       setActiveTab(initialSelection.topId);
       activeIndexRef.current = initialSelection.topIndex;
       activeIndexSV.value = initialSelection.topIndex;
-      setSelectedLeafMap({ [String(initialSelection.topId)]: initialSelection.leaf });
       swiperRef.current?.scrollToOffset({ offset: initialSelection.topIndex * windowWidth, animated: false });
+      scrollX.setValue(initialSelection.topIndex * windowWidth);
+      const targetY = scrollPageTo(String(initialSelection.topId), 0, false);
+      scrollY.value = targetY;
     }
-  }, [topTabs, initialSelection, windowWidth, activeIndexSV]);
+  }, [topTabs, initialSelection, windowWidth, activeIndexSV, scrollX, scrollY, scrollPageTo]);
 
   /** 头部拖动手势：纵向拖动转发给当前 tab 页滚动（带动头部收起）；横向拖动吞掉，避免穿透到底层 pager 误切 tab */
   const dragStartY = useRef(0);
@@ -611,7 +622,7 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
     PanResponder.create({
       onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 5 || Math.abs(g.dx) > 10,
       onPanResponderGrant: () => {
-        dragStartY.current = pageYsRef.current[String(activeTabRef.current)] || 0;
+        dragStartY.current = getRealPageY(String(activeTabRef.current));
       },
       onPanResponderMove: (_e, g) => {
         if (Math.abs(g.dy) <= Math.abs(g.dx)) return;
@@ -627,7 +638,7 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
     PanResponder.create({
       onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 5 && Math.abs(g.dy) > Math.abs(g.dx),
       onPanResponderGrant: () => {
-        dragStartY.current = pageYsRef.current[String(activeTabRef.current)] || 0;
+        dragStartY.current = getRealPageY(String(activeTabRef.current));
       },
       onPanResponderMove: (_e, g) => {
         const key = String(activeTabRef.current);
@@ -638,13 +649,31 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
 
   const closeDropdown = useCallback(() => {
     setOpenParentId(null);
-    setCascade(null);
+    setCascadePath([]);
   }, []);
 
   /**
-   * 点一级 tab（严格对齐小程序 feeView.onNav）：
-   * - menuType === 1：设为当前选中项、收起下拉、切到该一级页并滚到吸顶位（已吸顶不动）。
-   * - menuType !== 1（父菜单）：只展开/收起下拉，不改选中项、不改一级高亮/指示器、不切正文；重复点已打开下拉只收起。
+   * 打开下拉时仅保证下拉面板完整落在屏幕可视范围内（不吸顶）：
+   * 未吸顶且 tab 栏太靠屏幕底部时，原生平滑滚出刚好放下拉的高度（严格不超过 stickyY），空间已够则完全不动。
+   */
+  const ensureDropdownFits = useCallback(() => {
+    const key = String(activeTabRef.current);
+    const curY = getRealPageY(key);
+    const sy = Math.max(stickyY, 0);
+    const h = Math.min(Math.max(curY, 0), sy);
+    const tabsBottom = padTop - h;
+    const panelH = scaleSizeH(256) + scaleSizeH(16);
+    const viewportH = viewportHRef.current || contentH;
+    if (!viewportH || tabsBottom + panelH <= viewportH) return;
+    const needY = padTop + panelH - viewportH;
+    const targetY = Math.min(Math.max(needY, curY, 0), sy);
+    if (targetY > curY + 0.5) scrollPageTo(key, targetY, true);
+  }, [padTop, stickyY, contentH, scrollPageTo, getRealPageY]);
+
+  /**
+   * 点一级 tab（先不做点击吸顶，只做选择规则）：
+   * - 叶子 tab（menuType === 1 或无子级）：设为选中项、收起下拉、切到该一级页并同步高亮，不强制吸顶。
+   * - 父菜单：只展开/收起下拉，绝不修改选中项、不改变一级高亮、不切换正文页；仅保障下拉可视空间。
    */
   const onTabPress = useCallback(
     (top: MenuNode, index: number) => {
@@ -655,110 +684,145 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
             : { ...prev, [String(top.id)]: top },
         );
         closeDropdown();
-        switchTab(top.id, index, { animatePager: Math.abs(index - activeIndexRef.current) === 1 });
+        const far = Math.abs(index - activeIndexRef.current) > 1;
+        if (index !== activeIndexRef.current) {
+          swiperRef.current?.scrollToOffset({ offset: index * windowWidth, animated: !far });
+          // 跨多页非动画瞬跳时原生 onScroll 可能不回调，显式同步 scrollX 保证指示器与目标页一致
+          if (far) scrollX.setValue(index * windowWidth);
+        }
+        switchTab(top.id, index);
         return;
       }
 
+      // 父菜单：只展开/收起下拉，绝不修改选中叶子、一级高亮或当前正文页
       if (String(openParentId) === String(top.id)) {
         closeDropdown();
         return;
       }
 
-      const currentTop = topTabs.find((t) => String(t.id) === String(activeTabRef.current));
-      const currentLeaf = (currentTop ? getSelectedLeaf(currentTop) : null) || findFirstMenuType1(topTabs) || top;
-      cascadeCacheRef.current = { paths: [], ids: [] };
-      setCascade(buildInitialCascade(top, currentLeaf.id, cascadeCacheRef.current));
+      // 展开该父菜单下拉：回显该父菜单自己记忆的选中叶子所在完整路径
+      const currentLeaf = getSelectedLeaf(top);
+      setCascadePath(buildCascadePath(top, currentLeaf));
       setOpenParentId(top.id);
-      // 对齐小程序 onNav 父菜单分支：未吸顶时滚到吸顶位，保证下拉紧贴吸顶 tab 栏
-      switchTab(activeTabRef.current, activeIndexRef.current, { movePager: false });
+      ensureDropdownFits();
     },
-    [topTabs, openParentId, getSelectedLeaf, closeDropdown, switchTab],
+    [openParentId, getSelectedLeaf, closeDropdown, switchTab, ensureDropdownFits, windowWidth, scrollX],
   );
 
-  /** 下拉项点击（对齐 selectTree.vue + feeView.onConfirm）：仅无子级叶子触发确认选中，有子级只展开下一列 */
+  /**
+   * 下拉项点击（只做二态：无子级叶子才确认选中；有子级只展开）：
+   * - 有子级：仅更新 cascadePath 展开链（截断当前层之后的列），不改选中叶子、不改一级高亮、不动正文、不关下拉。
+   * - 无子级叶子：写入该一级记忆的选中叶子并收起下拉；跨一级则切到所属一级页，同一级则按原规则保持位置（不点击吸顶）。
+   */
   const onPickMenuNode = useCallback(
-    (node: MenuNode, index: number, level: number) => {
-      if (!cascade || !openParent) return;
-      const { state: nextState, confirmed } = reduceCascadeClick(
-        cascade,
-        cascadeCacheRef.current,
-        node,
-        index,
-        level,
-        true,
-      );
-      if (!confirmed) {
-        setCascade(nextState);
+    (node: MenuNode, level: number) => {
+      if (!openParent) return;
+
+      if (hasChildren(node)) {
+        setCascadePath((prev) => [...prev.slice(0, level), node]);
         return;
       }
 
       const topKey = String(openParent.id);
-      setSelectedLeafMap((prev) => ({ ...prev, [topKey]: confirmed }));
+      setSelectedLeafMap((prev) =>
+        prev[topKey] && String(prev[topKey].id) === String(node.id)
+          ? prev
+          : { ...prev, [topKey]: node },
+      );
       closeDropdown();
       const idx = topTabs.findIndex((t) => String(t.id) === topKey);
-      if (idx >= 0) {
-        switchTab(openParent.id, idx, { animatePager: false });
+      if (idx < 0) return;
+
+      if (idx === activeIndexRef.current) {
+        // 同页换叶子：未吸顶时位置完全不动（不吸顶）；已吸顶且读进正文较深时平滑回到吸顶位置看新正文顶部
+        const key = topKey;
+        const curY = getRealPageY(key);
+        if (curY > stickyY + 0.5) scrollPageTo(key, stickyY, true);
+        return;
       }
+
+      const far = Math.abs(idx - activeIndexRef.current) > 1;
+      swiperRef.current?.scrollToOffset({ offset: idx * windowWidth, animated: !far });
+      if (far) scrollX.setValue(idx * windowWidth);
+      switchTab(openParent.id, idx);
     },
-    [cascade, openParent, topTabs, closeDropdown, switchTab],
+    [openParent, topTabs, closeDropdown, switchTab, stickyY, scrollPageTo, getRealPageY, windowWidth, scrollX],
   );
 
-  /** 横滑结束落到某一级页：该页展示其最近确认的选中项（无则 findFirstMenuType1 兜底），并同步一级高亮 */
+  /** 横滑结束：落到整页后切换一级 tab（与原版一致走 switchTab，不做点击吸顶） */
   const onSwipeEnd = useCallback(
     (e: { nativeEvent: { contentOffset: { x: number } } }) => {
+      preparedRef.current = -1;
       const i = Math.round(e.nativeEvent.contentOffset.x / windowWidth);
       const t = topTabs[i];
-      if (t && String(t.id) !== String(activeTabRef.current)) {
+      if (t && (i !== activeIndexRef.current || String(t.id) !== String(activeTabRef.current))) {
         closeDropdown();
-        switchTab(t.id, i, { movePager: false });
+        switchTab(t.id, i);
       }
     },
-    [topTabs, windowWidth, switchTab, closeDropdown],
+    [topTabs, windowWidth, closeDropdown, switchTab],
   );
 
-  // 当前激活的一级 tab（高亮与指示器直接跟随 activeTab）
+  /** 慢速拖动松手无惯性时 iOS 可能不发 onMomentumScrollEnd：兜底在 dragEnd 同步一级高亮/当前页，避免下划线动了而文字高亮不动 */
+  const onSwipeEndDrag = useCallback(
+    (e: { nativeEvent: { contentOffset: { x: number }; velocity?: { x?: number } } }) => {
+      const vx = e.nativeEvent.velocity?.x || 0;
+      if (Math.abs(vx) > 0.05) return; // 有惯性继续滑动的交给 onMomentumScrollEnd 收尾
+      preparedRef.current = -1;
+      const i = Math.round(e.nativeEvent.contentOffset.x / windowWidth);
+      const t = topTabs[i];
+      if (t && (i !== activeIndexRef.current || String(t.id) !== String(activeTabRef.current))) {
+        closeDropdown();
+        switchTab(t.id, i);
+      }
+    },
+    [topTabs, windowWidth, closeDropdown, switchTab],
+  );
+
+  // ---- 一级 tab 栏：视觉沿用原版 WebsiteTabs，文字高亮跟随 activeTab，指示器跟随 scrollX 连续插值 ----
   const activeTopTab = useMemo(() => {
     return topTabs.find((t) => String(t.id) === String(activeTab)) || topTabs[0];
   }, [topTabs, activeTab]);
 
-  // ---- 一级 tab 栏指示器：由 activeTopTab 直接驱动，与文字高亮严格同步（不受程序化跳页不触发 native onScroll 影响） ----
   const [layouts, setLayouts] = useState<Record<string, { x: number; w: number }>>({});
   const tabScrollRef = useRef<ScrollView>(null);
   const activeLayout = activeTopTab ? layouts[String(activeTopTab.id)] : undefined;
-  const indicatorX = useRef(new Animated.Value(0)).current;
-  const indicatorReadyRef = useRef(false);
+  const orderedLayouts = topTabs.map((t) => layouts[String(t.id)]);
+  const layoutsReady = orderedLayouts.length > 0 && orderedLayouts.every(Boolean);
+  // 固定 Animated 节点引用：避免开关下拉/换叶子重渲染时拆建原生 onScroll 监听导致 scrollX 丢帧、指示器卡住
+  const pagerOnScroll = useMemo(
+    () => Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: true }),
+    [scrollX],
+  );
+  const position = useMemo(
+    () => (windowWidth > 0 ? Animated.divide(scrollX, windowWidth) : null),
+    [scrollX, windowWidth],
+  );
+  const indicatorTranslateX = useMemo(() => {
+    if (!position || !layoutsReady || topTabs.length < 2) return null;
+    return position.interpolate({
+      inputRange: topTabs.map((_, i) => i),
+      outputRange: topTabs.map((t) => {
+        const l = layouts[String(t.id)] || { x: 0, w: 0 };
+        return l.x + (l.w - scaleSizeW(24)) / 2;
+      }),
+      extrapolate: 'clamp',
+    });
+  }, [position, layoutsReady, topTabs, layouts]);
 
-  useLayoutEffect(() => {
-    if (!activeLayout) return;
-    const targetX = activeLayout.x + (activeLayout.w - scaleSizeW(24)) / 2;
-    if (!indicatorReadyRef.current) {
-      indicatorReadyRef.current = true;
-      indicatorX.setValue(targetX);
-      return;
-    }
-    Animated.timing(indicatorX, {
-      toValue: targetX,
-      duration: 200,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [activeLayout, indicatorX]);
+  const onTabItemLayout = useCallback((id: number | string, x: number, w: number) => {
+    setLayouts((prev) => {
+      const cur = prev[String(id)];
+      if (cur && cur.x === x && cur.w === w) return prev;
+      return { ...prev, [String(id)]: { x, w } };
+    });
+  }, []);
 
-  // 激活一级 tab 不在可视区域时自动横滑居中露出
   useEffect(() => {
     if (!activeTopTab || !activeLayout) return;
     const target = Math.max(activeLayout.x + activeLayout.w / 2 - windowWidth / 2, 0);
     tabScrollRef.current?.scrollTo({ x: target, animated: true });
   }, [activeTopTab, activeLayout, windowWidth]);
-
-  // 离开页面时收起下拉（不改原版 StatusBar 逻辑）
-  useFocusEffect(
-    useCallback(() => {
-      return () => {
-        closeDropdown();
-      };
-    }, [closeDropdown]),
-  );
 
   const renderPage = useCallback(
     ({ item: top, index }: { item: MenuNode; index: number }) => {
@@ -767,7 +831,9 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
         tabKey: String(top.id),
         activeIndexSV,
         scrollY,
+        pageYSV: getPageYSV(String(top.id)),
         onScrollJS,
+        onDragBeginJS,
         onContentSize: onPageContentSize,
       };
       if (top.id === -1) {
@@ -779,12 +845,10 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
             minHeight={pageMinHeight}
             registerRef={registerRef}
             cpId={cpId}
-            // 提前加载第一页，切到「最新动态」即可直接看到数据
             active
           />
         );
       }
-      const leaf = getSelectedLeaf(top);
       return (
         <HtmlScrollPage
           ctx={ctx}
@@ -795,18 +859,84 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
         >
           <View style={styles.infoContent}>
             {top.id === -2 ? (
-              !data && <ActivityIndicator style={styles.contentLoading} color="#2962D4" />
+              !data && <ActivityIndicator style={styles.contentLoading} color={PRIMARY} />
             ) : (
-              <ModuleHtml html={nodeHtml(leaf)} onImagePress={onRichImagePress} />
+              <ModuleHtml html={nodeHtml(getSelectedLeaf(top))} onImagePress={onRichImagePress} />
             )}
           </View>
         </HtmlScrollPage>
       );
     },
-    [activeIndexSV, scrollY, onScrollJS, onPageContentSize, windowWidth, padTop, pageMinHeight, registerRef, cpId, data, getSelectedLeaf, onRichImagePress],
+    [activeIndexSV, scrollY, getPageYSV, onScrollJS, onDragBeginJS, onPageContentSize, windowWidth, padTop, pageMinHeight, registerRef, cpId, data, getSelectedLeaf, onRichImagePress],
   );
 
-  // 仅「江苏格陵兰传热科技有限公司」使用专属青绿新样式（上方 hooks 均已无条件执行，其它企业完全走原分支）
+  const dropdownPanel =
+    !!openParent && dropdownColumns.length > 0 ? (
+      <View style={[styles.dropdownWrap, { top: padTop - 1 }]} pointerEvents="box-none">
+        <View style={styles.dropdownPanel}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.dropdownColsRow}
+          >
+            {dropdownColumns.map((col, level) => {
+              const singleCol = dropdownColumns.length === 1 && level === 0;
+              return (
+                <ScrollView
+                  key={`col_${level}`}
+                  style={[
+                    styles.dropdownCol,
+                    singleCol
+                      ? { width: windowWidth - scaleSizeW(32) }
+                      : level === 0
+                        ? styles.dropdownColFirst
+                        : styles.dropdownColSub,
+                  ]}
+                  showsVerticalScrollIndicator={false}
+                  nestedScrollEnabled
+                >
+                  {col.map((item) => {
+                    const label = itemLabel(item);
+                    // 展开态：严格按 cascadePath[level] 的 id 匹配（每个非空列最多一项，与右侧子列一一对应）
+                    const expandedNode = cascadePath[level];
+                    const isExpanded = !hasChildren(item)
+                      ? false
+                      : !!expandedNode && String(expandedNode.id) === String(item.id);
+                    // 选中态：严格按当前已确认叶子的 id 匹配且必须是无子级叶子（父菜单永不染选中色，重名也不串台）
+                    const isSelectedLeaf =
+                      !hasChildren(item) &&
+                      !!openSelectedLeaf &&
+                      String(item.id) === String(openSelectedLeaf.id);
+                    return (
+                      <TouchableOpacity
+                        key={String(item.id)}
+                        activeOpacity={0.7}
+                        style={[styles.dropdownItem, isExpanded && styles.dropdownItemExpanded]}
+                        onPress={() => onPickMenuNode(item, level)}
+                      >
+                        <Text
+                          style={[
+                            styles.dropdownItemText,
+                            isExpanded && styles.dropdownItemTextExpanded,
+                            isSelectedLeaf && styles.dropdownItemTextSelected,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              );
+            })}
+          </ScrollView>
+        </View>
+      </View>
+    ) : null;
+
+  // 仅「江苏格陵兰传热科技有限公司」进入青绿专属头版 WebsiteGreenland（上方 hooks 均已执行）；
+  // 其它企业走下方原版升级样式（同一套原版 FlatList 骨架 + 多级菜单选择，暂不开启点击吸顶）
   if (typeof data?.name === 'string' && data.name.trim() === '江苏格陵兰传热科技有限公司') {
     return <WebsiteGreenland cpId={cpId} data={data} />;
   }
@@ -828,15 +958,16 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
           keyExtractor={(t: MenuNode) => String(t.id)}
           getItemLayout={(_data, i) => ({ length: windowWidth, offset: windowWidth * i, index: i })}
           initialScrollIndex={initialSelection.topIndex}
-          onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: true })}
+          onScroll={pagerOnScroll}
           onMomentumScrollEnd={onSwipeEnd}
+          onScrollEndDrag={onSwipeEndDrag}
           scrollEventThrottle={16}
           renderItem={renderPage}
           windowSize={Math.max(topTabs.length + 1, 3)}
           extraData={selectedLeafMap}
         />
 
-        {/* 下拉展开时点击内容区遮罩收起（zIndex 低于头部 tab 栏，不影响切换 tab / 返回 / 分享） */}
+        {/* 下拉展开时点击内容区遮罩收起（zIndex 低于共享头部 tab 栏，不影响切换 tab / 返回 / 分享） */}
         {!!openParent && <Pressable style={styles.dropdownBackdrop} onPress={closeDropdown} />}
 
         {/* 头部 + tab 栏悬浮层：随当前 tab 滚动 1:1 平移，吸顶后 tab 栏钉住 */}
@@ -969,124 +1100,65 @@ export default function WebsitePro({ cpId }: WebsiteProProps) {
             {...tabsPan.panHandlers}
           >
             <View>
-              <ScrollView
-                ref={tabScrollRef}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                scrollEnabled={topTabs.length > 0}
-              >
+              <ScrollView ref={tabScrollRef} horizontal showsHorizontalScrollIndicator={false}>
                 <View>
                   <View style={styles.tabsRow}>
-                    {topTabs.map((t, index) => {
-                      const isActive = !!activeTopTab && String(t.id) === String(activeTopTab.id);
+                    {topTabs.map((t, i) => {
+                      const isTabActive = !!activeTopTab && String(t.id) === String(activeTopTab.id);
+                      const isDropOpen = String(openParentId) === String(t.id);
                       const hasDrop = !isTopLeafTab(t);
                       return (
                         <TouchableOpacity
                           key={String(t.id)}
                           activeOpacity={0.7}
-                          onPress={() => onTabPress(t, index)}
+                          onPress={() => onTabPress(t, i)}
                           onLayout={(e) => {
                             const { x, width } = e.nativeEvent.layout;
-                            setLayouts((prev) => {
-                              const cur = prev[String(t.id)];
-                              if (cur && cur.x === x && cur.w === width) return prev;
-                              return { ...prev, [String(t.id)]: { x, w: width } };
-                            });
+                            onTabItemLayout(t.id, x, width);
                           }}
                         >
                           <View style={styles.tabInner}>
                             <Text
-                              style={[styles.tabText, isActive ? styles.tabTextActive : styles.tabTextInactive]}
+                              style={[styles.tabText, isTabActive ? styles.tabTextActive : styles.tabTextInactive]}
                               numberOfLines={1}
                             >
                               {nodeTitle(t)}
                             </Text>
                             {hasDrop && (
-                              <ChevronDownIcon size={10} color="#6C6C6C" />
+                              <View style={[styles.tabArrow, isDropOpen && { transform: [{ rotate: '180deg' }] }]}>
+                                <ChevronDownIcon size={10} color={isTabActive || isDropOpen ? PRIMARY : '#6C6C6C'} />
+                              </View>
                             )}
                           </View>
                         </TouchableOpacity>
                       );
                     })}
                   </View>
-                  <View style={styles.indicatorLayer} pointerEvents="none">
-                    {!!activeLayout && (
-                      <Animated.View
+                  {indicatorTranslateX ? (
+                    <Animated.View
+                      style={[
+                        styles.tabsIndicator,
+                        styles.tabsIndicatorAnimated,
+                        { transform: [{ translateX: indicatorTranslateX }] },
+                      ]}
+                    />
+                  ) : (
+                    activeLayout && (
+                      <View
                         style={[
                           styles.tabsIndicator,
-                          {
-                            transform: [{ translateX: indicatorX }],
-                          },
+                          { left: activeLayout.x + (activeLayout.w - scaleSizeW(24)) / 2 },
                         ]}
                       />
-                    )}
-                  </View>
+                    )
+                  )}
                 </View>
               </ScrollView>
               <View style={styles.tabsDivider} />
             </View>
           </Reanimated.View>
 
-          {/* 父菜单下拉面板：吸附在 tab 栏正下方；首列按 activeIndex 高亮，右侧列按 selectIds 高亮文字 */}
-          {!!openParent && !!cascade && dropdownColumns.length > 0 && (
-            <View style={[styles.dropdownWrap, { top: padTop - 1 }]} pointerEvents="box-none">
-              <View style={styles.dropdownPanel}>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.dropdownColsRow}
-                >
-                  {dropdownColumns.map((col, level) => {
-                    const singleCol = dropdownColumns.length === 1 && level === 0;
-                    return (
-                      <ScrollView
-                        key={`col_${level}`}
-                        style={[
-                          styles.dropdownCol,
-                          singleCol
-                            ? { width: windowWidth - scaleSizeW(32) }
-                            : level === 0
-                              ? styles.dropdownColFirst
-                              : styles.dropdownColSub,
-                        ]}
-                        showsVerticalScrollIndicator={false}
-                        nestedScrollEnabled
-                      >
-                        {col.map((item, itemIndex) => {
-                          const label = nodeTitle(item);
-                          const selected =
-                            level === 0
-                              ? itemIndex === cascade.activeIndex
-                              : cascade.selectIds.includes(label);
-                          return (
-                            <TouchableOpacity
-                              key={String(item.id)}
-                              activeOpacity={0.7}
-                              style={[
-                                styles.dropdownItem,
-                                level === 0 && selected && styles.dropdownFirstItemSelected,
-                              ]}
-                              onPress={() => onPickMenuNode(item, itemIndex, level)}
-                            >
-                              <Text
-                                style={[
-                                  styles.dropdownItemText,
-                                  level > 0 && selected && styles.dropdownItemTextSelected,
-                                ]}
-                                numberOfLines={1}
-                              >
-                                {label}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </ScrollView>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-            </View>
-          )}
+          {dropdownPanel}
         </Reanimated.View>
 
         {/* 吸顶名称栏：状态栏占位 + 企业名称，吸顶瞬间滑入 */}
@@ -1252,12 +1324,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 5,
-  },
-  tabsWrap: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: scaleSizeW(20),
-    borderTopRightRadius: scaleSizeW(20),
-    overflow: 'hidden',
+    backgroundColor: PAGE_BG,
   },
   tabsRow: {
     flexDirection: 'row',
@@ -1269,7 +1336,7 @@ const styles = StyleSheet.create({
   tabInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: scaleSizeW(4),
+    gap: scaleSizeW(5),
   },
   tabText: {
     fontSize: setSpText(15),
@@ -1282,26 +1349,25 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#000000',
   },
+  tabArrow: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   tabsDivider: {
     height: 1,
     marginHorizontal: scaleSizeW(16),
     backgroundColor: 'rgba(217,217,217,0.5)',
   },
-  indicatorLayer: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 3,
-  },
   tabsIndicator: {
     position: 'absolute',
-    left: 0,
-    top: 0,
+    bottom: 0,
     width: scaleSizeW(24),
     height: 3,
     borderRadius: 3,
     backgroundColor: PRIMARY,
+  },
+  tabsIndicatorAnimated: {
+    left: 0,
   },
   dropdownBackdrop: {
     ...StyleSheet.absoluteFill,
@@ -1347,7 +1413,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dropdownFirstItemSelected: {
+  dropdownItemExpanded: {
     backgroundColor: '#F1F4F9',
   },
   dropdownItemText: {
@@ -1358,8 +1424,17 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#6C6C6C',
   },
+  dropdownItemTextExpanded: {
+    color: '#333333',
+  },
   dropdownItemTextSelected: {
     color: PRIMARY,
+  },
+  tabsWrap: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: scaleSizeW(20),
+    borderTopRightRadius: scaleSizeW(20),
+    overflow: 'hidden',
   },
   nickOverlay: {
     position: 'absolute',
