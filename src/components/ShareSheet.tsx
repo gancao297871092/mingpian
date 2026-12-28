@@ -1,7 +1,7 @@
 import React, { forwardRef, useCallback, useImperativeHandle, useRef } from 'react';
 import { Clipboard, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
-import { shareWebpage } from 'native-wechat';
+import { shareMiniProgram, shareWebpage } from 'native-wechat';
 import Toast from 'react-native-toast-message';
 import AppBottomSheet from '@/components/AppBottomSheet';
 import { initWechat, isWechatAvailable } from '@/utils/wechat';
@@ -14,9 +14,23 @@ const OSS_ORIGIN = 'https://sdfaaf.oss-cn-hangzhou.aliyuncs.com';
 const toOssOrigin = (u: string) => u.replace(/^https:\/\/static\.cqwqjl\.com/, OSS_ORIGIN);
 const toShareThumb = (u?: string) =>
   u ? `${toOssOrigin(u.split('?x-oss-process=')[0])}?x-oss-process=image/resize,w_96/format,jpg/quality,q_70` : undefined;
+/** 小程序卡片封面（5:4 裁剪小图，避免原图超 128KB 被 iOS/Android 拒绝） */
+const toMiniProgramThumb = (u?: string) =>
+  u
+    ? `${toOssOrigin(u.split('?x-oss-process=')[0])}?x-oss-process=image/resize,m_fill,w_200,h_160/format,jpg/quality,q_75`
+    : undefined;
+
+/** 小程序原始 ID（gh_xxx，对应 AppID wxba0aa357f5ce5d86，与 WebsiteShare 一致） */
+export const DEFAULT_MINI_PROGRAM_USER_NAME = 'gh_e0ace5730087';
 
 const WX_SCENE_SESSION = 0;
 const WX_SCENE_TIMELINE = 1;
+
+/** 微信 OpenSDK 用户取消（-2）/拒绝（-4）时不重试、不弹失败提示 */
+const isWechatCancel = (err: unknown): boolean => {
+  const raw = String((err as { message?: string })?.message ?? err ?? '');
+  return /\(-2\)/.test(raw) || /\(-4\)/.test(raw) || raw.includes('cancel');
+};
 
 export interface ShareSheetHandle {
   present: () => void;
@@ -24,17 +38,21 @@ export interface ShareSheetHandle {
 }
 
 export interface ShareSheetProps {
-  /** 分享落地页（H5）链接 */
+  /** 分享落地页链接（朋友圈 / 复制链接 / 小程序卡片兜底 webpageUrl） */
   url: string;
   title: string;
   description?: string;
   /** 微信卡片缩略图（头像 / 企业 Logo 等） */
   coverUrl?: string;
+  /** 小程序页面路径（不含前导 /，如 pages/home/companyHome/companyHome?id=1）；传了之后「分享到微信」优先发小程序卡片 */
+  miniProgramPath?: string;
+  /** 小程序原始 ID（gh_xxx），默认万企佳连小程序 */
+  miniProgramUserName?: string;
 }
 
-/** 通用分享弹层：分享到微信、朋友圈、复制链接（对齐动态详情分享交互） */
+/** 通用分享弹层：分享到微信、朋友圈、复制链接（传 miniProgramPath 时微信好友发小程序卡片，失败自动降级网页卡片） */
 const ShareSheet = forwardRef<ShareSheetHandle, ShareSheetProps>(function ShareSheetInner(
-  { url, title, description, coverUrl },
+  { url, title, description, coverUrl, miniProgramPath, miniProgramUserName },
   ref,
 ) {
   const sheetRef = useRef<BottomSheetModal>(null);
@@ -49,6 +67,26 @@ const ShareSheet = forwardRef<ShareSheetHandle, ShareSheetProps>(function ShareS
     [],
   );
 
+  /** 网页链接分享（先带缩略图，封面下载失败退化为无封面；用户取消不重试） */
+  const shareWebpageWithFallback = useCallback(
+    async (scene: number) => {
+      const base = {
+        title,
+        description: description || title,
+        scene,
+        webpageUrl: url,
+      };
+      const cover = toShareThumb(coverUrl);
+      try {
+        await shareWebpage(cover ? { ...base, coverUrl: cover } : base);
+      } catch (err) {
+        if (isWechatCancel(err)) throw err;
+        await shareWebpage(base);
+      }
+    },
+    [url, title, description, coverUrl],
+  );
+
   const shareToWechat = useCallback(
     async (scene: number) => {
       if (busyRef.current) return;
@@ -60,28 +98,42 @@ const ShareSheet = forwardRef<ShareSheetHandle, ShareSheetProps>(function ShareS
           return;
         }
         sheetRef.current?.dismiss();
-        const base = {
-          title,
-          description: description || title,
-          scene,
-          webpageUrl: url,
-        };
-        const cover = toShareThumb(coverUrl);
-        try {
-          await shareWebpage(cover ? { ...base, coverUrl: cover } : base);
-        } catch {
-          // 封面下载失败等场景：退化为无封面再试一次，保证分享可用
-          await shareWebpage(base);
+        if (scene === WX_SCENE_SESSION && miniProgramPath) {
+          try {
+            const mpThumb = toMiniProgramThumb(coverUrl);
+            const request: Parameters<typeof shareMiniProgram>[0] = {
+              userName: miniProgramUserName || DEFAULT_MINI_PROGRAM_USER_NAME,
+              path: miniProgramPath,
+              miniProgramType: 0,
+              scene: WX_SCENE_SESSION,
+              webpageUrl: url,
+              title: title || '分享',
+              description: description || title || '分享',
+              // 原生端缺 key 会直接崩（Android getBoolean / iOS 强转），必填
+              withShareTicket: false,
+              coverUrl: mpThumb || '',
+            };
+            // native-wechat 类型写 miniProgramType，但双端原生实际读小写 "miniprogramType"
+            await shareMiniProgram({ ...request, miniprogramType: 0 } as any);
+          } catch (miniError) {
+            if (isWechatCancel(miniError)) return;
+            // 小程序卡片失败（封面下载失败 / 低版本微信等）降级为网页卡片分享给好友
+            console.warn('[wechatShare] mini program share failed, fallback to webpage:', miniError);
+            await shareWebpageWithFallback(WX_SCENE_SESSION);
+          }
+        } else {
+          await shareWebpageWithFallback(scene);
         }
         Toast.show({ type: 'success', text1: '已分享' });
       } catch (error) {
-        console.warn('[wechatShare] share webpage failed:', error);
+        if (isWechatCancel(error)) return;
+        console.warn('[wechatShare] share failed:', error);
         Toast.show({ type: 'error', text1: '分享失败，请稍后重试' });
       } finally {
         busyRef.current = false;
       }
     },
-    [url, title, description, coverUrl],
+    [miniProgramPath, miniProgramUserName, coverUrl, url, title, description, shareWebpageWithFallback],
   );
 
   const copyLink = useCallback(() => {

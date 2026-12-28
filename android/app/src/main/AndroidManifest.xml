@@ -63,6 +63,7 @@
         <data android:path="/cardDetail" />
         <data android:path="/companyPage" />
         <data android:path="/companyWebsite" />
+        <data android:path="/cooperationIntent" />
       </intent-filter>
     </activity>
 

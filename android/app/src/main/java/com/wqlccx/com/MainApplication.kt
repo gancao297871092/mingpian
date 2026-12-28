@@ -31,6 +31,13 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    // Debug 包 dev server 固定 8082（与 iOS / npm start 统一；RN DevInternalSettings 读默认 SharedPreferences 的 debug_http_host）
+    if (BuildConfig.DEBUG) {
+      getSharedPreferences("${packageName}_preferences", MODE_PRIVATE)
+        .edit()
+        .putString("debug_http_host", "localhost:8082")
+        .apply()
+    }
     // 隐私合规：默认关闭极光 SDK 数据采集，用户在首启隐私弹窗同意后由 JS 调 JCore.setAuth(true) 再 init
     JCollectionAuth.setAuth(this, false)
     loadReactNative(this)

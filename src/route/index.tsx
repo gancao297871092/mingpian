@@ -202,6 +202,10 @@ const linking: LinkingOptions<RootStackParamList> = {
       cardDetail: 'cardDetail',
       companyPage: 'companyPage',
       companyWebsite: 'companyWebsite',
+      cooperationIntentView: {
+        path: 'cooperationIntent',
+        parse: { intentId: Number, signalId: Number, taskId: Number, deliveryId: Number },
+      },
       userHome: { path: 'userHome', parse: { userId: Number } },
     },
   },

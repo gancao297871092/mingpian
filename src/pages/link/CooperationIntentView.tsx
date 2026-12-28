@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { AppTextInput as TextInput } from '@/components/AppTextInput';
 import AppImage from '@/components/AppImage';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import SafeView from '@/components/SafeView';
 import AppBottomSheet from '@/components/AppBottomSheet';
+import ShareSheet, { type ShareSheetHandle } from '@/components/ShareSheet';
 import { API } from '@/api';
 import { useUserStore } from '@/store/user';
 import { SCREEN_WIDTH, scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
@@ -97,8 +98,8 @@ export default function CooperationIntentView() {
   const route = useRoute<RouteProp<RootStackParamList, 'cooperationIntentView'>>();
   const intentId = route.params?.intentId;
   const signalId = route.params?.signalId;
-  /** 分享按钮仅对两个来源开放（原型批注）：链接-合作中心-等待对方「查看申请」、链接-我的信号-查看进展 */
-  const showShare = route.params?.showShare === true;
+  const taskId = route.params?.taskId;
+  const deliveryId = route.params?.deliveryId;
   const myCompanyName = useUserStore(s => s.userInfo?.cpName ?? s.userInfo?.wqUser?.cpName ?? '');
   const [data, setData] = useState<IntentViewData>(EMPTY);
   const [submitting, setSubmitting] = useState(false);
@@ -107,6 +108,7 @@ export default function CooperationIntentView() {
   const [declineReason, setDeclineReason] = useState('');
   const [declineOther, setDeclineOther] = useState('');
   const declineRef = useRef<BottomSheetModal>(null);
+  const shareSheetRef = useRef<ShareSheetHandle>(null);
   const scrollY = useRef(new Animated.Value(0)).current;
 
   const load = useCallback(async () => {
@@ -249,15 +251,28 @@ export default function CooperationIntentView() {
     onRespond(2, msg);
   }, [declineOther, declineReason, onRespond]);
 
-  const onShare = useCallback(async () => {
-    const text = [data.companyName, data.quote].filter(Boolean).join('\n');
-    if (!text) return;
-    try {
-      await Share.share({ message: text });
-    } catch {
-      // 用户取消或系统不支持，静默
-    }
-  }, [data.companyName, data.quote]);
+  const targetIntentId = intentId ?? data.intentId;
+  /** 正式意向书按 intentId 分享；信号进展/草稿预览（仅 signalId）按 signalId 分享只读模板预览 */
+  const canShare = !!(targetIntentId || signalId);
+
+  const onShare = useCallback(() => {
+    if (!targetIntentId && !signalId) return;
+    shareSheetRef.current?.present();
+  }, [targetIntentId, signalId]);
+
+  const shareQuery = [
+    targetIntentId
+      ? `intentId=${encodeURIComponent(String(targetIntentId))}`
+      : `signalId=${encodeURIComponent(String(signalId))}`,
+    ...(taskId !== undefined && taskId !== null && String(taskId) !== ''
+      ? [`taskId=${encodeURIComponent(String(taskId))}`]
+      : []),
+    ...(deliveryId !== undefined && deliveryId !== null && String(deliveryId) !== ''
+      ? [`deliveryId=${encodeURIComponent(String(deliveryId))}`]
+      : []),
+  ].join('&');
+  const shareUrl = `https://cp.cqwqjl.com/cooperationIntent?${shareQuery}`;
+  const shareMiniProgramPath = `pages/home/cooperationIntent/cooperationIntent?${shareQuery}`;
 
   /** 头部底色：滚动 0~60px 内渐变为纯白 */
   const navbarBgOpacity = scrollY.interpolate({
@@ -280,10 +295,12 @@ export default function CooperationIntentView() {
           <ChevronLeftIcon size={18} />
         </TouchableOpacity>
         <Text style={styles.navTitle}>合作意向书</Text>
-        {showShare ? (
+        {canShare ? (
           <TouchableOpacity
             activeOpacity={0.85}
             style={styles.glassBtn}
+            accessibilityRole="button"
+            accessibilityLabel="分享合作意向书"
             onPress={onShare}
           >
             <ShareIntentIcon />
@@ -445,6 +462,15 @@ export default function CooperationIntentView() {
           </TouchableOpacity>
         </View>
       </AppBottomSheet>
+
+      <ShareSheet
+        ref={shareSheetRef}
+        url={shareUrl}
+        miniProgramPath={shareMiniProgramPath}
+        title={data.companyName ? `${data.companyName}的合作意向书` : '合作意向书'}
+        description={data.quote ? data.quote.slice(0, 60) : '诚邀您查看合作意向，共商合作'}
+        coverUrl={data.companyLogo}
+      />
     </SafeView>
   );
 }

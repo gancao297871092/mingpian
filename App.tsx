@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Image, Linking, Platform, StatusBar, StyleSheet } from 'react-native';
+import { Animated, AppState, Image, Linking, Platform, StatusBar, StyleSheet, TurboModuleRegistry } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -41,6 +41,38 @@ const LAUNCH_MIN_MS = 800;
 const appStartedAt = Date.now();
 /** 距离最短展示时长还剩多少毫秒 */
 const launchRemaining = () => Math.max(0, LAUNCH_MIN_MS - (Date.now() - appStartedAt));
+
+/**
+ * Android 原生 RNBootSplashView 挂在 decorView（整屏含状态栏/导航栏），JS overlay 在非 edge-to-edge
+ * （Android 14 及以下）位于 content 内（不含状态栏/导航栏）。读取 RNBootSplash 原生常量做负边距补偿，
+ * 使 JS overlay 边界与 decorView 完全一致，BootSplash.hide(fade:false) 切换瞬间元素零位移。
+ *（与 react-native-bootsplash 自带 useHideAnimation 的补偿逻辑一致）
+ */
+type BootSplashConstants = { statusBarHeight?: number; navigationBarHeight?: number };
+const getLaunchInsetCompensation = () => {
+  if (Platform.OS !== 'android') return undefined;
+  let statusBarHeight = StatusBar.currentHeight ?? 0;
+  let navigationBarHeight = 0;
+  let edgeToEdge = Number(Platform.Version) >= 35;
+  try {
+    const bs = TurboModuleRegistry.get<{ getConstants: () => BootSplashConstants }>('RNBootSplash');
+    const c = bs?.getConstants();
+    if (c?.statusBarHeight != null) statusBarHeight = c.statusBarHeight;
+    if (c?.navigationBarHeight != null) navigationBarHeight = c.navigationBarHeight;
+  } catch {
+    // 读取失败时用 StatusBar.currentHeight 兜底
+  }
+  try {
+    const di = TurboModuleRegistry.get<{ getConstants: () => { isEdgeToEdge?: boolean } }>('DeviceInfo');
+    const v = di?.getConstants?.()?.isEdgeToEdge;
+    if (typeof v === 'boolean') edgeToEdge = v;
+  } catch {
+    // 读取失败时按 API 版本判断
+  }
+  if (edgeToEdge) return undefined;
+  return { marginTop: -statusBarHeight, marginBottom: -navigationBarHeight };
+};
+const launchInsetCompensation = getLaunchInsetCompensation();
 
 /** 全站统一暗色胶囊提示（对齐原型「验证码已发送」样式），success/error/info 视觉一致 */
 const AppToast = (props: ToastConfigParams<any>) => props.isVisible ? (
@@ -198,7 +230,7 @@ function Root() {
       )}
       {showLaunch && (
         <Animated.View
-          style={[styles.launch, { opacity: launchOpacity }]}
+          style={[styles.launch, launchInsetCompensation, { opacity: launchOpacity }]}
           onLayout={() => {
             if (launchStarted.current) return;
             launchStarted.current = true;
@@ -218,7 +250,9 @@ function Root() {
             }, launchRemaining());
           }}
         >
-          <Image source={{ uri: 'bootsplash_logo' }} style={styles.wordmark} />
+          <Image source={{ uri: 'splash_bg' }} style={styles.launchBg} resizeMode="stretch" fadeDuration={0} />
+          <Image source={{ uri: 'splash_slogan' }} style={styles.launchSlogan} resizeMode="stretch" fadeDuration={0} />
+          <Image source={{ uri: 'splash_brand' }} style={styles.launchBrand} resizeMode="stretch" fadeDuration={0} />
         </Animated.View>
       )}
     </QueryClientProvider>
@@ -240,18 +274,12 @@ function App() {
 }
 
 /**
- * 与原生启动屏（BootTheme → drawable/bootsplash_logo）同一张图、同一几何：
- * bootsplash 各密度桶 logo 固有尺寸均为 288dp、屏幕居中，这里直接按名引用同一 drawable、
- * 以 288dp 居中渲染，BootSplash.hide(fade:false) 瞬间零跳变。
- *（此前用 58.46% 屏宽的独立词标图，与原生方形 logo 构图不一致，切换瞬间「突然放大」。）
- *
- * 垂直居中补偿：原生 splash 以整块屏幕（含状态栏区）居中。
- * - Android 15+（targetSdk ≥ 35 强制 edge-to-edge）：overlay 也覆盖整块屏幕，同坐标系，无需补偿；
- * - Android 14 及以下：overlay 布局在状态栏之下，中心比整屏中心低状态栏半高，需上移补偿。
+ * 与原生启动屏（Android drawable/compat_splash_screen.xml、iOS BootSplash.storyboard）同一套几何参数，
+ * 底图用 resizeMode="stretch" 铺满整屏（同原生 gravity="fill" / scaleToFill）：
+ * - Slogan：985x100 @3x → 328.3333 x 33.3333，水平居中，距整屏顶部 331；
+ * - 品牌行：120 x 32，水平居中，距整屏底部 81。
+ * 直接引用 drawable-nodpi 同名资源，与原生层共用同一份打包图片，零重复体积。
  */
-const launchStatusBarOffset =
-  Platform.OS === 'android' && Number(Platform.Version) < 35 ? (StatusBar.currentHeight ?? 0) / 2 : 0;
-
 const styles = StyleSheet.create({
   root: {
     flex: 1,
@@ -262,18 +290,30 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
+    backgroundColor: '#ECF2FF',
   },
-  wordmark: {
+  launchBg: {
     position: 'absolute',
-    top: '50%',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  },
+  launchSlogan: {
+    position: 'absolute',
+    top: 331,
     left: '50%',
-    width: 288,
-    height: 288,
-    marginTop: -144 - launchStatusBarOffset,
-    marginLeft: -144,
-    resizeMode: 'contain',
+    width: 328.3333,
+    height: 33.3333,
+    marginLeft: -164.16665,
+  },
+  launchBrand: {
+    position: 'absolute',
+    bottom: 81,
+    left: '50%',
+    width: 120,
+    height: 32,
+    marginLeft: -60,
   },
 });
 

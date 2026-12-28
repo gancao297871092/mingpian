@@ -15,8 +15,8 @@ import { storageUtils } from '@/utils/storage';
  * 6. App 内自己复制的链接不弹 → markSelfCopiedLink（复制动作处调用，原文比对）
  */
 
-/** 从任意文本中提取本站动态 id（文本可能是整段分享口令，宽松匹配） */
-const BBS_LINK_RE = /(?:cp\.cqwqjl\.com|bbsDetail)\S*?[?&]id=(\d+)/;
+/** 从任意文本中提取本站动态 id（文本可能是整段分享口令，宽松匹配；排除 companyPage/cardDetail 等同样带 id 参数的链接） */
+const BBS_LINK_RE = /(?:https?:\/\/cp\.cqwqjl\.com\/(?:bbsDetail|index\.html)?|mingpian:\/\/bbsDetail|bbsDetail)\?(?:[^\s#&]*&)?id=(\d+)/;
 export function extractBbsId(text?: string | null): string | null {
   if (!text) return null;
   const m = text.match(BBS_LINK_RE);

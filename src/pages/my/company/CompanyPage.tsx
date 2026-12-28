@@ -41,7 +41,8 @@ import { CertCompanySheet } from '@/components/badge/CertSheets';
 import CompanyPostList from './CompanyPostList';
 import CompanyGallery from './CompanyGallery';
 import { openNavigation } from '@/pages/company/website/common';
-import { ChevronDownIcon } from '@/pages/company/website/icons';
+import { ChevronDownIcon, ShareIcon } from '@/pages/company/website/icons';
+import ShareSheet, { type ShareSheetHandle } from '@/components/ShareSheet';
 
 const STICKY_NICK_H = 46;
 /** 简介默认最大行数：超过 2 行才显示「展开/收起」 */
@@ -607,8 +608,25 @@ export default function CompanyPage() {
   /** 金V判定：已通过实地核查（authTypeList 含 LOCATION）；「认证企业」弹窗 */
   const locationVerified = auths.includes('LOCATION');
   const certSheetRef = useRef<BottomSheetModal>(null);
+  const shareSheetRef = useRef<ShareSheetHandle>(null);
+
+  /** 分享链接：小程序卡片直达小程序企业主页（companyHome），朋友圈/复制链接走 Universal Link（未装 App 落 H5 引导） */
+  const shareUserId =
+    routeUserId !== undefined && routeUserId !== null && String(routeUserId) !== ''
+      ? routeUserId
+      : data?.userId;
+  const shareParamsQuery = [
+    `id=${encodeURIComponent(String(cpId ?? ''))}`,
+    ...(shareUserId !== undefined && shareUserId !== null && String(shareUserId) !== ''
+      ? [`userId=${encodeURIComponent(String(shareUserId))}`]
+      : []),
+  ].join('&');
+  const shareUrl = `https://cp.cqwqjl.com/companyPage?${shareParamsQuery}`;
+  const shareMiniProgramPath = `pages/home/companyHome/companyHome?${shareParamsQuery}`;
   const browseCount = data?.countBrowse ?? data?.viewCount ?? 0;
   const intro = (data?.desTxt || (data?.des || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()) ?? '';
+  const shareDescription =
+    intro.length > 60 ? `${intro.slice(0, 60)}…` : intro || '邀您查看企业主页';
 
   /** 发私信目标：优先路由参数 userId（来源列表已知企业联系人），否则取企业详情接口返回的企业主账号 */
   const targetUserId = Number(routeUserId ?? data?.userId) || 0;
@@ -891,6 +909,16 @@ export default function CompanyPage() {
             >
               <BackArrowIcon size={20} color={barDark ? '#000000' : '#1A1A1A'} />
             </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="分享企业主页"
+              style={[styles.backCircle, barDark && styles.backCircleOnSticky]}
+              onPress={() => shareSheetRef.current?.present()}
+            >
+              <ShareIcon size={18} color="#1A1A1A" />
+            </TouchableOpacity>
           </View>
         </View>
       </View>
@@ -899,6 +927,14 @@ export default function CompanyPage() {
         ref={certSheetRef}
         gold={locationVerified}
         since={locationVerified ? data?.locationAuthTime : data?.checkTime}
+      />
+      <ShareSheet
+        ref={shareSheetRef}
+        url={shareUrl}
+        miniProgramPath={shareMiniProgramPath}
+        title={data?.name || '企业主页'}
+        description={shareDescription}
+        coverUrl={data?.avatar}
       />
     </SafeView>
   );

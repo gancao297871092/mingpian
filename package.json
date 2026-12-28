@@ -7,7 +7,7 @@
     "android:channels": "cd android && ./build-channels.sh",
     "ios": "react-native run-ios",
     "lint": "eslint .",
-    "start": "react-native start",
+    "start": "react-native start --port 8082",
     "test": "jest",
     "postinstall": "patch-package"
   },

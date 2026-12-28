@@ -88,8 +88,62 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     appDelegate.reactNativeFactory?.startReactNative(
       withModuleName: "RnBaseTemplate",
       in: window,
-      launchOptions: nil
+      launchOptions: makeLaunchOptions(from: connectionOptions)
     )
+  }
+
+  // 启用 Scene 后，系统把 URL Scheme 与 Universal Link 回调投递到 SceneDelegate 而非 AppDelegate，
+  // 必须在此转发给 AppDelegate（内部调用 RCTLinkingManager 发 RCTOpenURLNotification），
+  // 否则微信登录/分享返回（native-wechat 只监听 RCTOpenURLNotification）和深链都会丢回调。
+  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    for context in URLContexts {
+      appDelegate.application(
+        UIApplication.shared,
+        open: context.url,
+        options: makeOpenURLOptions(from: context.options)
+      )
+    }
+  }
+
+  func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    appDelegate.application(
+      UIApplication.shared,
+      continue: userActivity,
+      restorationHandler: { _ in }
+    )
+  }
+
+  /// 将冷启动 Scene.ConnectionOptions 转成 UIKit 非 Scene 模式同构的 launchOptions，
+  /// 供 Linking.getInitialURL()（React Navigation 深链、App.tsx 链接直达标记）读取。
+  private func makeLaunchOptions(from connectionOptions: UIScene.ConnectionOptions) -> [AnyHashable: Any]? {
+    if let context = connectionOptions.urlContexts.first {
+      return ["UIApplicationLaunchOptionsURLKey": context.url]
+    }
+    if let activity = connectionOptions.userActivities.first,
+       activity.activityType == NSUserActivityTypeBrowsingWeb {
+      return [
+        "UIApplicationLaunchOptionsUserActivityDictionaryKey": [
+          "UIApplicationLaunchOptionsUserActivityTypeKey": activity.activityType,
+          "UIApplicationLaunchOptionsUserActivityKey": activity
+        ]
+      ]
+    }
+    return nil
+  }
+
+  private func makeOpenURLOptions(
+    from sceneOptions: UIScene.OpenURLOptions
+  ) -> [UIApplication.OpenURLOptionsKey: Any] {
+    var options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+    if let sourceApplication = sceneOptions.sourceApplication {
+      options[.sourceApplication] = sourceApplication
+    }
+    if let annotation = sceneOptions.annotation {
+      options[.annotation] = annotation
+    }
+    return options
   }
 }
 
@@ -148,9 +202,11 @@ class ReactNativeDelegate: ExpoReactNativeFactoryDelegate {
 
   override func bundleURL() -> URL? {
 #if DEBUG
-    RCTBundleURLProvider.sharedSettings().jsBundleURL(forBundleRoot: "index")
+    // dev server 固定 8082（与 Android / npm start 统一）
+    RCTBundleURLProvider.sharedSettings().jsLocation = "localhost:8082"
+    return RCTBundleURLProvider.sharedSettings().jsBundleURL(forBundleRoot: "index")
 #else
-    Bundle.main.url(forResource: "main", withExtension: "jsbundle")
+    return Bundle.main.url(forResource: "main", withExtension: "jsbundle")
 #endif
   }
 
