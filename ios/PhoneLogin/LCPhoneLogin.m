@@ -120,18 +120,20 @@ static CGFloat LCWidthForText(NSAttributedString *text) {
 
 /// 协议勾选框图片（未勾选：灰边白底圆；已勾选：蓝圆白勾，设计稿 12x12 正圆）
 static UIImage *LCCheckboxImage(BOOL checked) {
-  CGSize size = CGSizeMake(28, 28); // @2x，实际显示 14pt
+  // UIGraphicsBeginImageContextWithOptions 的 size 单位是 pt（scale=0 取屏幕倍率），
+  // 之前传 28x28 会生成 28pt 图，塞进 12x12 按钮导致圆圈溢出，这里直接用 12x12pt 绘制。
+  CGSize size = CGSizeMake(12, 12);
   UIGraphicsBeginImageContextWithOptions(size, NO, 0);
-  CGRect box = CGRectMake(1, 1, 26, 26);
+  CGRect box = CGRectMake(0.5, 0.5, 11, 11);
   UIBezierPath *path = [UIBezierPath bezierPathWithOvalInRect:box];
   if (checked) {
     [LCColor(0x29, 0x62, 0xD4) setFill];
     [path fill];
     UIBezierPath *tick = [UIBezierPath bezierPath];
-    [tick moveToPoint:CGPointMake(8, 14.5)];
-    [tick addLineToPoint:CGPointMake(12.5, 19)];
-    [tick addLineToPoint:CGPointMake(20.5, 9.5)];
-    [tick setLineWidth:2.4];
+    [tick moveToPoint:CGPointMake(3.2, 6.2)];
+    [tick addLineToPoint:CGPointMake(5.3, 8.3)];
+    [tick addLineToPoint:CGPointMake(9.0, 4.0)];
+    [tick setLineWidth:1.2];
     [tick setLineCapStyle:kCGLineCapRound];
     [tick setLineJoinStyle:kCGLineJoinRound];
     [[UIColor whiteColor] setStroke];
@@ -139,13 +141,132 @@ static UIImage *LCCheckboxImage(BOOL checked) {
   } else {
     [[UIColor whiteColor] setFill];
     [path fill];
-    [path setLineWidth:2.0];
+    [path setLineWidth:1.0];
     [LCColor(0xC4, 0xC4, 0xC4) setStroke];
     [path stroke];
   }
   UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
   UIGraphicsEndImageContext();
   return image;
+}
+
+/**
+ * 授权页协议排版修正：
+ * SDK 会把透明的运营商协议文字一并拼进 tv_privacy，尾部隐形文字折出“第二行”，
+ * 导致 tv_privacy 高度约为两行、checkBoxVerticalCenter 把勾选框中心拉低到两行之间。
+ * 这里在 SDK 每次布局完成后（首帧绘制前）替换为干净的两个协议链接，并把勾选框对齐第一行文字中线。
+ */
+static void LCAlignPrivacyViews(UIView *container, CGFloat checkBoxWH, UIFont *font) {
+  if (!container || checkBoxWH <= 0 || !font) return;
+
+  // tv_privacy（UITextView）与 btn_check（12x12 UIButton）都是登录页视图的直接子视图，按类型/尺寸定位
+  UITextView *tv = nil;
+  for (UIView *candidateHost = container.superview; candidateHost && !tv;
+       candidateHost = candidateHost.superview) {
+    for (UIView *sub in candidateHost.subviews) {
+      if (![sub isKindOfClass:[UITextView class]]) continue;
+      UITextView *candidate = (UITextView *)sub;
+      NSString *content = candidate.text.length > 0 ? candidate.text : candidate.attributedText.string;
+      if ([content containsString:@"用户协议"] && [content containsString:@"隐私政策"]) {
+        tv = candidate;
+        break;
+      }
+    }
+  }
+  if (!tv) return;
+
+  UIButton *btn = nil;
+  UIView *btnHost = tv.superview ?: container.superview;
+  for (UIView *sub in btnHost.subviews) {
+    if (![sub isKindOfClass:[UIButton class]]) continue;
+    CGSize size = sub.frame.size;
+    if (fabs(size.width - checkBoxWH) < 1.0 && fabs(size.height - checkBoxWH) < 1.0 &&
+        fabs(CGRectGetMidY(sub.frame) - CGRectGetMidY(tv.frame)) < checkBoxWH * 3) {
+      btn = (UIButton *)sub;
+      break;
+    }
+  }
+  if (!btn) return;
+
+  UIColor *linkColor = LCColor(0x29, 0x62, 0xD4);
+  UIColor *baseColor = LCColor(0x00, 0x00, 0x00);
+  NSString *userName = @"《用户协议》";
+  NSString *privacyName = @"《隐私政策》";
+  NSString *expected = [NSString stringWithFormat:@"我已阅读并同意%@和%@", userName, privacyName];
+  NSUInteger userLinkIndex = [expected rangeOfString:userName].location;
+
+  BOOL textDirty = !([tv.attributedText.string isEqualToString:expected] &&
+      tv.attributedText.length > userLinkIndex &&
+      [tv.attributedText attribute:NSLinkAttributeName atIndex:userLinkIndex effectiveRange:NULL]);
+
+  if (textDirty) {
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    style.alignment = NSTextAlignmentLeft;
+    style.lineBreakMode = NSLineBreakByWordWrapping;
+
+    NSDictionary *baseAttrs = @{
+      NSFontAttributeName : font,
+      NSForegroundColorAttributeName : baseColor,
+      NSParagraphStyleAttributeName : style
+    };
+    NSMutableDictionary *userAttrs = [baseAttrs mutableCopy];
+    userAttrs[NSForegroundColorAttributeName] = linkColor;
+    NSURL *userURL = [NSURL URLWithString:kAgreementUserSureURL];
+    if (userURL) userAttrs[NSLinkAttributeName] = userURL;
+
+    NSMutableDictionary *privacyAttrs = [baseAttrs mutableCopy];
+    privacyAttrs[NSForegroundColorAttributeName] = linkColor;
+    NSURL *privacyURL = [NSURL URLWithString:kAgreementPrivatesURL];
+    if (privacyURL) privacyAttrs[NSLinkAttributeName] = privacyURL;
+
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc]
+        initWithString:@"我已阅读并同意" attributes:baseAttrs];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:userName attributes:userAttrs]];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"和" attributes:baseAttrs]];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:privacyName attributes:privacyAttrs]];
+
+    tv.attributedText = text;
+    tv.font = font;
+    tv.textColor = baseColor;
+    tv.textContainerInset = UIEdgeInsetsZero;
+    tv.scrollEnabled = NO;
+    tv.linkTextAttributes = @{
+      NSForegroundColorAttributeName : linkColor,
+      NSUnderlineStyleAttributeName : @(NSUnderlineStyleNone)
+    };
+  }
+
+  // 重算去掉隐形运营商协议后的单行尺寸（SDK 之前用两行高度算过 frame）
+  UIView *superView = tv.superview ?: container.superview;
+  CGFloat hostWidth = CGRectGetWidth(superView.bounds);
+  CGRect tvFrame = tv.frame;
+  CGFloat leftMargin = CGRectGetMinX(btn.frame);
+  if (leftMargin < 0) leftMargin = MAX(0, tvFrame.origin.x - checkBoxWH);
+  CGFloat maxTextWidth = MAX(0, hostWidth - tvFrame.origin.x - leftMargin);
+  CGSize fitSize = [tv sizeThatFits:CGSizeMake(maxTextWidth, CGFLOAT_MAX)];
+  if (fitSize.height <= 0) fitSize.height = ceil(font.lineHeight);
+
+  tv.frame = CGRectMake(tvFrame.origin.x, tvFrame.origin.y, fitSize.width, fitSize.height);
+
+  // 第一行文字中线（textContainerInset.top = 0 时等于首行 lineFragmentRect 的 midY）
+  CGFloat firstLineMidY = fitSize.height * 0.5;
+  if (tv.attributedText.length > 0) {
+    [tv.layoutManager ensureLayoutForTextContainer:tv.textContainer];
+    NSRange glyphRange = [tv.layoutManager glyphRangeForCharacterRange:NSMakeRange(0, 1)
+                                                actualCharacterRange:NULL];
+    if (glyphRange.length > 0) {
+      CGRect lineRect = [tv.layoutManager lineFragmentRectForGlyphAtIndex:glyphRange.location
+                                                         effectiveRange:NULL];
+      if (lineRect.size.height > 0) {
+        firstLineMidY = tv.textContainerInset.top + CGRectGetMidY(lineRect);
+      }
+    }
+  }
+
+  btn.frame = CGRectMake(CGRectGetMinX(tv.frame) - checkBoxWH,
+                         CGRectGetMinY(tv.frame) + firstLineMidY - checkBoxWH * 0.5,
+                         checkBoxWH,
+                         checkBoxWH);
 }
 
 @interface LCPhoneLogin ()
@@ -413,7 +534,8 @@ RCT_EXPORT_METHOD(close) {
   model.checkBoxIsChecked = NO;
   model.checkBoxWH = 12;
   model.checkBoxImages = @[ LCCheckboxImage(NO), LCCheckboxImage(YES) ];
-  model.checkBoxVerticalCenter = YES;
+  // 关闭按整个协议框垂直居中（隐形第二行会把勾选框拉低），改由 LCAlignPrivacyViews 对齐第一行中线
+  model.checkBoxVerticalCenter = NO;
   model.privacyOne = @[ @"《用户协议》", kAgreementUserSureURL ];
   model.privacyTwo = @[ @"《隐私政策》", kAgreementPrivatesURL ];
   model.privacyColors = @[ LCColor(0x00, 0x00, 0x00), LCColor(0x29, 0x62, 0xD4) ];
@@ -539,6 +661,7 @@ RCT_EXPORT_METHOD(close) {
       return;
     }
     container.frame = CGRectMake(0, 0, contentViewFrame.size.width, contentViewFrame.size.height);
+    LCAlignPrivacyViews(container, 12, [UIFont systemFontOfSize:12]);
 
     UIView *heroTitle = [container viewWithTag:1004];
     UIView *heroSub = [container viewWithTag:1005];

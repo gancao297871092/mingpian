@@ -23,7 +23,7 @@ interface Props {
 
 /** 「我的」和他人主页共用资料区（Figma 分组12 新版：4439:8468 / 4476:10283）：
  * 头像 90×90 白边 4px 上跨渐变 31px（负 margin 实现）；下方白区依次
- * 昵称(20 Semibold #000)+V标+Logo 触发区 / 「账号：LCxxx ⧉ | IP: 城市」行 / 签名。
+ * 昵称(20 Semibold #000)+V标+Logo 触发区 / 「万企号：xxx ⧉ | IP: 城市」行 / 签名。
  * 旧版「已实名」灰标签与蓝字企业名行已按标识规范移除（企业名收进认证弹窗）。 */
 export default function ProfileIdentity({ user, displayName, badgeUser, onNamePress, rightSlot }: Props) {
   const account = formatLcNo(user?.lcNo);
@@ -65,7 +65,7 @@ export default function ProfileIdentity({ user, displayName, badgeUser, onNamePr
                 Toast.show({ type: 'success', text1: `已复制万企号 ${account}` });
               }}
             >
-              <Text style={styles.account} numberOfLines={1}>账号：{account}</Text>
+              <Text style={styles.account} numberOfLines={1}>万企号：{account}</Text>
               <Svg width={scaleSizeW(12)} height={scaleSizeW(12)} viewBox="0 0 12 12" fill="none">
                 <Rect x={4} y={1} width={7} height={7} rx={1} stroke="#6C6C6C" />
                 <Path d="M8 9v1a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h1" stroke="#6C6C6C" />

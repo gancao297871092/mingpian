@@ -24,6 +24,7 @@ import { useUserStore } from '@/store/user';
 import { setDetailCache } from '@/utils/detailCache';
 import { usePageList } from '@/hooks/usePageList';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
+import { ossVideoSnapshot } from '@/utils/videoUrl';
 import type { PageList } from '@/utils/request';
 import type { RootStackParamList } from '@/route/map';
 
@@ -33,11 +34,6 @@ interface FetchParams {
   tab?: string;
 }
 
-function ossVideoSnapshot(videoUrl: string): string {
-  if (!videoUrl) return '';
-  return `${videoUrl}?x-oss-process=video/snapshot,t_0,f_jpg,w_388,h_640,m_fast`;
-}
-
 function transformBbsToItem(bbs: any, cardWidth: number): WaterfallItem {
   const media = bbs.mediaLinkList?.[0]?.media;
   const isVideo = media?.fileType === 'video';
@@ -45,7 +41,7 @@ function transformBbsToItem(bbs: any, cardWidth: number): WaterfallItem {
   const imageUrl = useLongCover
     ? bbs.coverUrl
     : isVideo
-      ? (bbs.posterUrl || bbs.coverUrl || ossVideoSnapshot(media?.mdUrl || ''))
+      ? (bbs.posterUrl || bbs.coverUrl || ossVideoSnapshot(media?.mdUrl, 0, 388, 640))
       : (media?.mdUrl || bbs.posterUrl || bbs.coverUrl || '');
   // 独立封面没有宽高信息，不使用正文首图的尺寸。
   const originalWidth = !useLongCover && media?.width ? parseInt(media.width, 10) : 194;

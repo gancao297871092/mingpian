@@ -5,6 +5,7 @@ import { UserIdentityBadges, badgeUserFromVo, type BadgeUser } from '@/component
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { formatLikeCount } from '@/utils/format';
 import { formatPushTime } from '@/pages/square/bbsDetail/detailTransform';
+import { ossVideoSnapshot } from '@/utils/videoUrl';
 import { CardEyeIcon, CardLikeIcon } from '../myIcons';
 
 /** 列表首屏加载占位 */
@@ -118,16 +119,11 @@ export function mapLikedComment(c: any): LikedCommentData {
   };
 }
 
-function ossVideoSnapshot(videoUrl: string): string {
-  if (!videoUrl) return '';
-  return `${videoUrl}?x-oss-process=video/snapshot,t_0,f_jpg,w_388,h_640,m_fast`;
-}
-
 export function mapPost(bbs: any): PostCardData {
   const media = bbs.mediaLinkList?.[0]?.media;
   const isVideo = media?.fileType === 'video';
   const imageUrl = isVideo
-    ? bbs.posterUrl || bbs.coverUrl || ossVideoSnapshot(media?.mdUrl || '')
+    ? bbs.posterUrl || bbs.coverUrl || ossVideoSnapshot(media?.mdUrl, 0, 388, 640)
     : media?.mdUrl || bbs.posterUrl || bbs.coverUrl || '';
   const w = media?.width ? parseInt(media.width, 10) : 194;
   const h = media?.height ? parseInt(media.height, 10) : 237;

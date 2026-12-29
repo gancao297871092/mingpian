@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
   Animated,
-  Modal,
+  BackHandler,
   Platform,
   StyleSheet,
   Text,
@@ -87,21 +87,66 @@ export function AppAlertHost() {
   const scale = useRef(new Animated.Value(0.92)).current;
   const opacity = useRef(new Animated.Value(0)).current;
   const visible = !!options;
-
-  useEffect(() => {
-    if (!visible) return;
-    scale.setValue(0.92);
-    opacity.setValue(0);
-    Animated.parallel([
-      Animated.timing(opacity, { toValue: 1, duration: 160, useNativeDriver: true }),
-      Animated.spring(scale, { toValue: 1, damping: 18, stiffness: 260, useNativeDriver: true }),
-    ]).start();
-  }, [visible, opacity, scale]);
+  /** 关闭淡出动画播完后再卸载普通 View，避免原生 <Modal> Dialog 窗口在安卓 Fabric 频繁开关时残留灰蒙层 */
+  const [mounted, setMounted] = useState(false);
+  const mountedRef = useRef(false);
+  const animSeqRef = useRef(0);
+  /** 淡出期间暂存最后一次内容，防止标题/按钮先变空白闪一下 */
+  const renderedOptionsRef = useRef<AppAlertOptions | null>(null);
+  if (options) renderedOptionsRef.current = options;
 
   const close = useCallback(() => {
     currentAlert = null;
     emit();
   }, []);
+
+  useEffect(() => {
+    const seq = ++animSeqRef.current;
+    opacity.stopAnimation();
+    scale.stopAnimation();
+    if (visible) {
+      const freshOpen = !mountedRef.current;
+      mountedRef.current = true;
+      setMounted(true);
+      if (freshOpen) {
+        opacity.setValue(0);
+        scale.setValue(0.92);
+      }
+      Animated.parallel([
+        Animated.timing(opacity, { toValue: 1, duration: freshOpen ? 160 : 100, useNativeDriver: true }),
+        Animated.spring(scale, { toValue: 1, damping: 18, stiffness: 260, useNativeDriver: true }),
+      ]).start();
+      return;
+    }
+    if (!mountedRef.current) return;
+    Animated.timing(opacity, { toValue: 0, duration: 120, useNativeDriver: true }).start(({ finished }) => {
+      if (finished && animSeqRef.current === seq) {
+        mountedRef.current = false;
+        setMounted(false);
+      }
+    });
+  }, [visible, opacity, scale]);
+
+  // 普通 View 不自动吞返回键：自行接管；cancelable=false 时只吞返回不关闭
+  useEffect(() => {
+    if (!visible) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (options?.cancelable !== false) {
+        close();
+        options?.onDismiss?.();
+      }
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, options, close]);
+
+  const displayOptions = options ?? renderedOptionsRef.current;
+  const buttons = displayOptions?.buttons?.length ? displayOptions.buttons : [{ text: '我知道了' }];
+  // 设计稿顺序：操作按钮在上，取消/次要按钮在下
+  const orderedButtons = [
+    ...buttons.filter(b => b.style !== 'cancel'),
+    ...buttons.filter(b => b.style === 'cancel'),
+  ];
 
   const onPressButton = useCallback(
     (button: AppAlertButton) => {
@@ -114,80 +159,79 @@ export function AppAlertHost() {
     [close],
   );
 
-  const buttons = options?.buttons?.length ? options.buttons : [{ text: '我知道了' }];
-  // 设计稿顺序：操作按钮在上，取消/次要按钮在下
-  const orderedButtons = [
-    ...buttons.filter(b => b.style !== 'cancel'),
-    ...buttons.filter(b => b.style === 'cancel'),
-  ];
-
-  if (Platform.OS === 'ios') return null;
+  if (Platform.OS === 'ios' || !mounted) return null;
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      statusBarTranslucent
-      animationType="fade"
-      onRequestClose={() => {
-        // cancelable 默认 true（对齐系统 Alert）：显式传 false 时才禁止返回键关闭
-        if (options?.cancelable !== false) {
-          close();
-          options?.onDismiss?.();
-        }
-      }}
-    >
-      <View style={styles.mask}>
-        <Animated.View
-          accessibilityViewIsModal
-          style={[styles.shadow, { opacity, transform: [{ scale }] }]}
-        >
-          <View style={styles.card}>
-            <View style={styles.body}>
-              <Text style={styles.title}>{options?.title}</Text>
-              {!!options?.message && <Text style={styles.message}>{options.message}</Text>}
-            </View>
-            <View style={styles.buttons}>
-              {orderedButtons.map((button, index) => {
-                const variant =
-                  button.style === 'destructive'
-                    ? 'destructive'
-                    : button.style === 'cancel' || orderedButtons.length === 1
-                      ? 'secondary'
-                      : 'primary';
-                return (
-                  <TouchableOpacity
-                    key={`${button.text}-${index}`}
-                    activeOpacity={0.8}
-                    style={[
-                      styles.button,
-                      variant === 'primary' && styles.buttonPrimary,
-                      variant === 'secondary' && styles.buttonSecondary,
-                      variant === 'destructive' && styles.buttonSecondary,
-                    ]}
-                    onPress={() => onPressButton(button)}
-                  >
-                    <Text
+    <View style={styles.host} pointerEvents="auto">
+      <Animated.View style={[styles.fill, { opacity }]} pointerEvents="auto">
+        <View style={styles.mask}>
+          <Animated.View
+            accessibilityViewIsModal
+            style={[styles.shadow, { transform: [{ scale }] }]}
+          >
+            <View style={styles.card}>
+              <View style={styles.body}>
+                <Text style={styles.title}>{displayOptions?.title}</Text>
+                {!!displayOptions?.message && <Text style={styles.message}>{displayOptions.message}</Text>}
+              </View>
+              <View style={styles.buttons}>
+                {orderedButtons.map((button, index) => {
+                  const variant =
+                    button.style === 'destructive'
+                      ? 'destructive'
+                      : button.style === 'cancel' || orderedButtons.length === 1
+                        ? 'secondary'
+                        : 'primary';
+                  return (
+                    <TouchableOpacity
+                      key={`${button.text}-${index}`}
+                      activeOpacity={0.8}
                       style={[
-                        styles.buttonText,
-                        variant === 'primary' && styles.buttonTextPrimary,
-                        variant === 'destructive' && styles.buttonTextDestructive,
+                        styles.button,
+                        variant === 'primary' && styles.buttonPrimary,
+                        variant === 'secondary' && styles.buttonSecondary,
+                        variant === 'destructive' && styles.buttonSecondary,
                       ]}
+                      onPress={() => onPressButton(button)}
                     >
-                      {button.text}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+                      <Text
+                        style={[
+                          styles.buttonText,
+                          variant === 'primary' && styles.buttonTextPrimary,
+                          variant === 'destructive' && styles.buttonTextDestructive,
+                        ]}
+                      >
+                        {button.text}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
-          </View>
-        </Animated.View>
-      </View>
-    </Modal>
+          </Animated.View>
+        </View>
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  host: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 2000,
+    elevation: 20,
+  },
+  fill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
   mask: {
     flex: 1,
     alignItems: 'center',

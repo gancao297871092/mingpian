@@ -212,10 +212,12 @@ function Root() {
   return (
     <QueryClientProvider client={queryClient}>
       <RootNavigator />
-      <AppAlertHost />
+      <View style={styles.globalOverlayHost} pointerEvents="box-none">
+        <AppAlertHost />
+        <SwitchAccountSheetHost />
+        <OperatorSessionExpiredHost />
+      </View>
       <BindPhoneSheetHost />
-      <SwitchAccountSheetHost />
-      <OperatorSessionExpiredHost />
       <Toast config={toastConfig} topOffset={80} />
       <PushBannerHost />
       <AppUpdateDialogHost />
@@ -283,6 +285,14 @@ function App() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  globalOverlayHost: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    zIndex: 100,
   },
   launch: {
     position: 'absolute',

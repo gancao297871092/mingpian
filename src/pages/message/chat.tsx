@@ -51,6 +51,7 @@ import { setFollow, toggleFollow, useFollowStore } from '@/store/follow';
 import { scaleSizeH, scaleSizeW, setSpText, SCREEN_WIDTH } from '@/utils/screenUtils';
 import { ensureInteractVerified } from '@/utils/interactGuard';
 import { storageUtils } from '@/utils/storage';
+import { goUserHome } from '@/route/navigationRef';
 import type { RootStackParamList } from '@/route/map';
 
 const BLUE = '#075CFF';
@@ -788,14 +789,14 @@ export default function MessageChat() {
       const msgCard = isCardMsg ? parseNewCardMessage(msg.content || '') : null;
       const card = isCardMsg ? null : parseCardMessage(msg.content || '');
       const posterCardMsg = msgCard?.url ? msgCard : card;
-      // 气泡旁头像：点对方气泡旁头像跳对方个人主页，点自己气泡旁头像跳自己的个人主页
+      // 气泡旁头像：点对方气泡旁头像跳对方个人主页，点自己气泡旁头像跳「我的」tab（统一走 goUserHome）
       const avatarTargetId = isSelf ? myId : peerUserId;
       const avatarNode = (
         <TouchableOpacity
           activeOpacity={0.7}
           hitSlop={4}
           disabled={!avatarTargetId}
-          onPress={() => avatarTargetId && navigation.navigate('userHome', { userId: avatarTargetId })}
+          onPress={() => goUserHome(avatarTargetId)}
         >
           {isSelf ? (
             myAvatar ? (

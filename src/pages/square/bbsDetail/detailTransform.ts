@@ -1,4 +1,5 @@
 import { badgeUserFromVo, type BadgeUser } from '@/components/badge/UserBadge';
+import { ossVideoSnapshot, videoPlayUrl } from '@/utils/videoUrl';
 
 export interface DetailData {
   id: string;
@@ -37,11 +38,6 @@ export interface DetailData {
   isVideo: boolean;
   posterUrl: string;
   videoUrl: string;
-}
-
-export function ossVideoSnapshot(videoUrl: string, t = 0): string {
-  if (!videoUrl) return '';
-  return `${videoUrl}?x-oss-process=video/snapshot,t_${t},f_jpg,w_750,h_1000,m_fast`;
 }
 
 export function formatPushTime(t?: string): string {
@@ -114,6 +110,6 @@ export function transformDetail(bbs: any): DetailData {
     mediaHeight: Number(firstMedia?.height) || 0,
     isVideo: firstMedia?.fileType === 'video',
     posterUrl: bbs.posterUrl || '',
-    videoUrl: firstMedia?.fileType === 'video' ? firstMedia?.mdUrl || '' : '',
+    videoUrl: firstMedia?.fileType === 'video' ? videoPlayUrl(firstMedia) : '',
   };
 }

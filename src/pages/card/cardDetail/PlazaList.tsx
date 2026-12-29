@@ -11,6 +11,7 @@ import ListFooter from '@/components/ListFooter';
 import { useBbsInteractionStore } from '@/store/bbsInteraction';
 import { setDetailCache } from '@/utils/detailCache';
 import { scaleSizeW } from '@/utils/screenUtils';
+import { ossVideoSnapshot } from '@/utils/videoUrl';
 import type { RootStackParamList } from '@/route/map';
 
 interface PlazaListProps {
@@ -26,16 +27,11 @@ const PLAZA_CARD_ID = '__plaza_card__';
 
 type FeedItem = WaterfallItem & { isPlazaCard?: boolean };
 
-function ossVideoSnapshot(videoUrl: string): string {
-  if (!videoUrl) return '';
-  return `${videoUrl}?x-oss-process=video/snapshot,t_0,f_jpg,w_388,h_640,m_fast`;
-}
-
 function transformBbsToItem(bbs: any): WaterfallItem {
   const media = bbs.mediaLinkList?.[0]?.media;
   const isVideo = media?.fileType === 'video';
   const imageUrl = isVideo
-    ? bbs.posterUrl || bbs.coverUrl || ossVideoSnapshot(media?.mdUrl || '')
+    ? bbs.posterUrl || bbs.coverUrl || ossVideoSnapshot(media?.mdUrl, 0, 388, 640)
     : media?.mdUrl || bbs.posterUrl || bbs.coverUrl || '';
   const originalWidth = media?.width ? parseInt(media.width, 10) : 194;
   const originalHeight = media?.height ? parseInt(media.height, 10) : 200;

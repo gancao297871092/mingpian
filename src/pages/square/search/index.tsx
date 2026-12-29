@@ -36,6 +36,7 @@ import { setFollow } from '@/store/follow';
 import { useBbsInteractionStore } from '@/store/bbsInteraction';
 import { useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
+import { ossVideoSnapshot } from '@/utils/videoUrl';
 import { storageUtils } from '@/utils/storage';
 import { goUserHome } from '@/route/navigationRef';
 import type { RootStackParamList } from '@/route/map';
@@ -163,11 +164,6 @@ function LocationIcon() {
   return <SearchLocationIcon size={14} />;
 }
 
-function ossVideoSnapshot(videoUrl: string): string {
-  if (!videoUrl) return '';
-  return `${videoUrl}?x-oss-process=video/snapshot,t_0,f_jpg,w_388,h_640,m_fast`;
-}
-
 /** 后端返回可能是数组或 PageInfo（{list, pages}），统一取出；综合模式企业分页信息在 data.pageInfo */
 function pickList(data: any, key: string): { list: any[]; pages: number } {
   const v = data?.[key];
@@ -226,7 +222,7 @@ function mapBbs(bbs: any): WaterfallItem {
   const imageUrl = useLongCover
     ? bbs.coverUrl
     : isVideo
-      ? (bbs.posterUrl || bbs.poster || bbs.coverUrl || ossVideoSnapshot(media?.mdUrl || ''))
+      ? (bbs.posterUrl || bbs.poster || bbs.coverUrl || ossVideoSnapshot(media?.mdUrl, 0, 388, 640))
       : (media?.mdUrl || bbs.posterUrl || bbs.poster || bbs.coverUrl || '');
   // 独立封面没有宽高信息，不使用正文首图的尺寸。
   const w = !useLongCover && media?.width ? parseInt(media.width, 10) : 194;

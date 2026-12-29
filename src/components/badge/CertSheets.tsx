@@ -79,7 +79,7 @@ export interface AccountCertData {
   cpAvatar?: string | null;
   /** 职务（staff，保留传参；2026-12-21 设计稿更新后附属行不再拼接职务） */
   position?: string;
-  /** 时间行：operator/realname 传实名通过时间，staff 传入企时间 */
+  /** 时间行：staff 传入企时间，realname 传实名通过时间，operator 传 authRealTime（空时调用方兜底授权创建时间 cpJoinTime） */
   since?: string | null;
   /** 自己视角显示「前往认证中心」条 */
   isSelf?: boolean;

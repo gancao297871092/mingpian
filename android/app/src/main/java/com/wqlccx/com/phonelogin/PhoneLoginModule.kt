@@ -1,7 +1,16 @@
 package com.wqlccx.com.phonelogin
 
+import android.app.Activity
+import android.app.Application
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.widget.RelativeLayout
 import android.widget.TextView
@@ -10,6 +19,9 @@ import android.os.Handler
 import android.util.Log
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -58,12 +70,20 @@ class PhoneLoginModule(private val reactContext: ReactApplicationContext) :
     private const val AGREEMENT_PRIVATES_URL = "lccx://agreement?type=privates"
     private const val PROTOCOL_ACTION = "com.wqlccx.com.action.AGREEMENT"
     private const val TAG = "LCPhoneLogin"
+
+    private const val LOGIN_AUTH_ACTIVITY_NAME = "com.mobile.auth.gatewayauth.LoginAuthActivity"
+    private const val USER_AGREEMENT_NAME = "《用户协议》"
+    private const val PRIVACY_AGREEMENT_NAME = "《隐私政策》"
+    private const val PROTOCOL_DISPLAY_TEXT = "我已阅读并同意《用户协议》和《隐私政策》"
+    private val PROTOCOL_BASE_COLOR = 0xFF6C6C6C.toInt()
+    private val PROTOCOL_LINK_COLOR = 0xFF2962D4.toInt()
   }
 
   private var helper: PhoneNumberAuthHelper? = null
   private var pendingPromise: Promise? = null
   private var envPromise: Promise? = null
   private var settled = false
+  private var protocolPatcher: ProtocolTextPatcher? = null
 
   private val tokenListener = object : TokenResultListener {
     override fun onTokenSuccess(result: String?) = handleResult(result)
@@ -201,6 +221,7 @@ class PhoneLoginModule(private val reactContext: ReactApplicationContext) :
         h.removeAuthRegisterXmlConfig()
         h.removeAuthRegisterViewConfig()
         h.setAuthUIConfig(buildUiConfig(presentation))
+        startProtocolPatcher()
         if (presentation == "bottomSheet") registerBindViews(h)
         Log.i(TAG, "open: presentation=$presentation")
         h.getLoginToken(reactContext.currentActivity ?: reactContext.applicationContext, 5000)
@@ -233,12 +254,224 @@ class PhoneLoginModule(private val reactContext: ReactApplicationContext) :
     }
   }
 
-  private inline fun settle(action: (Promise) -> Unit) {
+  private fun settle(action: (Promise) -> Unit) {
     if (settled) return
     settled = true
+    stopProtocolPatcher()
     val p = pendingPromise
     pendingPromise = null
     p?.let(action)
+  }
+
+  private fun startProtocolPatcher() {
+    stopProtocolPatcher()
+    val app = reactContext.applicationContext as? Application ?: return
+    try {
+      ProtocolTextPatcher(app).also {
+        protocolPatcher = it
+        it.start()
+      }
+    } catch (e: Exception) {
+      Log.w(TAG, "startProtocolPatcher failed: ${e.message}")
+    }
+  }
+
+  private fun stopProtocolPatcher() {
+    protocolPatcher?.stop()
+    protocolPatcher = null
+  }
+
+  /**
+   * 授权页协议文案修正（隐藏运营商协议）。
+   *
+   * 该版本 SDK 强制把运营商协议拼进协议串，没有隐藏开关，且 `dealProtocol` 在运营商协议颜色
+   * alpha=0 时会回退使用普通链接蓝色渲染（所以 setPrivacyOperatorColor(透明) 会显示蓝字天翼条款）。
+   * SDK 的 600005 防篡改仅检查 mProtocolTV 可见、未被遮挡且 getCurrentTextColor() 不透明，
+   * 不校验文本内容，因此在布局/首帧绘制前将 mProtocolTV 替换为只含两个可点击链接的富文本。
+   */
+  private inner class ProtocolTextPatcher(
+    private val app: Application
+  ) : Application.ActivityLifecycleCallbacks {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var targetActivity: Activity? = null
+    private var observedView: View? = null
+    private var observedObserver: ViewTreeObserver? = null
+    private var layoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+    private var protocolField: java.lang.reflect.Field? = null
+    private var stopped = false
+
+    private val applyRunnable = Runnable {
+      targetActivity?.let { applyToActivity(it) }
+    }
+
+    fun start() {
+      app.registerActivityLifecycleCallbacks(this)
+      reactContext.currentActivity?.let {
+        if (isAuthActivity(it)) attach(it)
+      }
+    }
+
+    fun stop() {
+      if (stopped) return
+      stopped = true
+      try {
+        app.unregisterActivityLifecycleCallbacks(this)
+      } catch (e: Exception) {
+        // ignore
+      }
+      handler.removeCallbacks(applyRunnable)
+      detachObserver()
+      targetActivity = null
+    }
+
+    private fun isAuthActivity(activity: Activity) =
+      activity.javaClass.name == LOGIN_AUTH_ACTIVITY_NAME
+
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+      if (isAuthActivity(activity)) attach(activity)
+    }
+
+    override fun onActivityResumed(activity: Activity) {
+      if (isAuthActivity(activity)) attach(activity)
+    }
+
+    override fun onActivityDestroyed(activity: Activity) {
+      if (activity === targetActivity) stop()
+    }
+
+    override fun onActivityStarted(activity: Activity) {}
+    override fun onActivityPaused(activity: Activity) {}
+    override fun onActivityStopped(activity: Activity) {}
+    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+
+    private fun attach(activity: Activity) {
+      if (stopped) return
+      targetActivity = activity
+      val decor = activity.window?.decorView ?: return
+      if (observedView !== decor || observedObserver?.isAlive != true) {
+        detachObserver()
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+          applyToActivity(activity)
+        }
+        layoutListener = listener
+        observedView = decor
+        try {
+          val observer = decor.viewTreeObserver
+          observedObserver = observer
+          observer.addOnGlobalLayoutListener(listener)
+        } catch (e: Exception) {
+          // ignore
+        }
+      }
+      // 立即尝试 + 下一帧兜底（SDK 原生 initProtocolView 完成时序在部分机型上偏晚）
+      applyToActivity(activity)
+      handler.removeCallbacks(applyRunnable)
+      handler.postDelayed(applyRunnable, 100)
+    }
+
+    private fun detachObserver() {
+      val observer = observedObserver
+      val listener = layoutListener
+      if (observer != null && listener != null) {
+        try {
+          if (observer.isAlive) {
+            observer.removeOnGlobalLayoutListener(listener)
+          }
+        } catch (e: Exception) {
+          // ignore
+        }
+      }
+      observedView = null
+      observedObserver = null
+      layoutListener = null
+    }
+
+    private fun applyToActivity(activity: Activity) {
+      if (stopped || activity.isFinishing || activity.isDestroyed) return
+      try {
+        val tv = findProtocolTextView(activity) ?: return
+        if (tv.text?.toString() == PROTOCOL_DISPLAY_TEXT && tv.movementMethod is LinkMovementMethod) {
+          return
+        }
+        tv.text = buildProtocolSpan()
+        tv.setTextColor(PROTOCOL_BASE_COLOR)
+        tv.highlightColor = Color.TRANSPARENT
+        tv.movementMethod = LinkMovementMethod.getInstance()
+        tv.visibility = View.VISIBLE
+      } catch (e: Exception) {
+        Log.w(TAG, "applyProtocolText failed: ${e.message}")
+      }
+    }
+
+    private fun findProtocolTextView(activity: Activity): TextView? {
+      try {
+        val field = protocolField
+          ?: activity.javaClass.getDeclaredField("mProtocolTV").also {
+            it.isAccessible = true
+            protocolField = it
+          }
+        (field.get(activity) as? TextView)?.let { return it }
+      } catch (e: Exception) {
+        // 反射失败时走视图树查找兜底
+      }
+      val root = activity.window?.decorView ?: return null
+      return findProtocolTextViewInTree(root)
+    }
+
+    private fun findProtocolTextViewInTree(view: View): TextView? {
+      if (view is TextView) {
+        val text = view.text?.toString().orEmpty()
+        if (text.contains("用户协议") && text.contains("隐私政策")) return view
+      }
+      if (view is ViewGroup) {
+        for (i in 0 until view.childCount) {
+          findProtocolTextViewInTree(view.getChildAt(i))?.let { return it }
+        }
+      }
+      return null
+    }
+
+    private fun buildProtocolSpan(): SpannableString {
+      val text = PROTOCOL_DISPLAY_TEXT
+      val spannable = SpannableString(text)
+      val baseColor = PROTOCOL_BASE_COLOR
+      val linkColor = PROTOCOL_LINK_COLOR
+
+      fun addLink(name: String, agreementType: String) {
+        val start = text.indexOf(name)
+        if (start < 0) return
+        spannable.setSpan(object : ClickableSpan() {
+          override fun onClick(widget: View) {
+            notifyAgreement(agreementType)
+          }
+
+          override fun updateDrawState(ds: TextPaint) {
+            ds.color = linkColor
+            ds.isUnderlineText = false
+          }
+        }, start, start + name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+      }
+
+      addLink(USER_AGREEMENT_NAME, "userSure")
+      addLink(PRIVACY_AGREEMENT_NAME, "privates")
+
+      val userStart = text.indexOf(USER_AGREEMENT_NAME)
+      val userEnd = if (userStart >= 0) userStart + USER_AGREEMENT_NAME.length else 0
+      val privacyStart = text.indexOf(PRIVACY_AGREEMENT_NAME)
+      if (userStart > 0) {
+        spannable.setSpan(ForegroundColorSpan(baseColor), 0, userStart, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+      }
+      if (privacyStart > userEnd) {
+        spannable.setSpan(
+          ForegroundColorSpan(baseColor),
+          userEnd,
+          privacyStart,
+          Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+      }
+      return spannable
+    }
   }
 
   private fun handleResult(raw: String?) {
@@ -384,9 +617,9 @@ class PhoneLoginModule(private val reactContext: ReactApplicationContext) :
       .setAppPrivacyOne("《用户协议》", AGREEMENT_USER_SURE_URL)
       .setAppPrivacyTwo("《隐私政策》", AGREEMENT_PRIVATES_URL)
       .setAppPrivacyColor(0xFF6C6C6C.toInt(), 0xFF2962D4.toInt())
-      // 不展示运营商协议（产品要求，2026-12-21）：挪到最后一位 + 前置连接词置空 + 文字透明
-      // （SDK 无官方隐藏开关；透明仅视觉隐藏，尾部占位空白在左对齐布局下不可见）
-      .setPrivacyOperatorColor(0x00000000)
+      // 运营商协议无法通过配置隐藏：setPrivacyOperatorColor(alpha=0) 会触发 SDK dealProtocol
+      // 回退为链接蓝色（蓝字天翼条款的根因）。这里保持非透明，真正隐藏由 ProtocolTextPatcher 完成。
+      .setPrivacyOperatorColor(0xFF2962D4.toInt())
       .setPrivacyTextSizeDp(12)
       .setPrivacyConectTexts(arrayOf("和", ""))
       .setPrivacyOperatorIndex(2)

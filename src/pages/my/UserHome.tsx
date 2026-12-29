@@ -669,14 +669,14 @@ export default function UserHome() {
         description={profile?.cpName || wqUser?.des || '来万企佳连查看 Ta 的动态'}
         coverUrl={wqUser?.avatar}
       />
-      {/* 「认证账号」弹窗：预览/自己主页显示「前往认证中心」条；员工时间行用入企时间 */}
+      {/* 「认证账号」弹窗：预览/自己主页显示「前往认证中心」条；员工时间行用入企时间；运营号 authRealTime 为空时兜底授权创建时间（cpJoinTime） */}
       <CertAccountSheet
         ref={certSheetRef}
         variant={identityOf(badgeUser) === 'none' ? 'realname' : (identityOf(badgeUser) as 'operator' | 'staff' | 'realname')}
         cpName={profile?.cpName || wqUser?.cpName}
         cpAvatar={badgeUser.cpAvatar}
         position={profile?.position || ''}
-        since={identityOf(badgeUser) === 'staff' ? profile?.cpJoinTime : wqUser?.authRealTime}
+        since={identityOf(badgeUser) === 'staff' ? profile?.cpJoinTime : (wqUser?.authRealTime || (identityOf(badgeUser) === 'operator' ? profile?.cpJoinTime : undefined))}
         isSelf={isSelf}
         onPressCompany={companyCpId ? () => {
           certSheetRef.current?.dismiss();

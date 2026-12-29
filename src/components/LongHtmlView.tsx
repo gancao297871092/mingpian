@@ -6,6 +6,7 @@ import Video from 'react-native-video';
 import AppImage from '@/components/AppImage';
 import { scaleSizeH, scaleSizeW } from '@/utils/screenUtils';
 import { parseTopics } from '@/utils/bbsContent';
+import { ossVideoSnapshot, videoPlayUrl } from '@/utils/videoUrl';
 
 /** video 标签替换为 OSS 截帧 img（render-html 不支持 video 标签）；img 统一加 OSS 缩放参数避免加载原图 */
 export function normalizeLongHtmlForPreview(html: string): string {
@@ -13,7 +14,7 @@ export function normalizeLongHtmlForPreview(html: string): string {
     .replace(/<video\b[^>]*>/gi, tag => {
       const m = tag.match(/src=["']([^"']+)["']/i);
       if (!m) return '';
-      const poster = `${m[1]}?x-oss-process=video/snapshot,t_0,f_jpg,w_750,h_1000,m_fast`;
+      const poster = ossVideoSnapshot(m[1]);
       return `<img class="ql-video-preview" src="${poster}" />`;
     })
     .replace(/<\/video>/gi, '')
@@ -75,7 +76,7 @@ function renderTopicPlainText(text: string, onTopicPress?: (topic: string) => vo
 /** 视频截帧图 → 点击内联播放 */
 function RichVideoBox({ poster }: { poster: string }) {
   const [playing, setPlaying] = useState(false);
-  const videoSrc = poster.replace(/\?x-oss-process=.*$/, '');
+  const videoSrc = videoPlayUrl(poster);
   if (playing) {
     return (
       <Video

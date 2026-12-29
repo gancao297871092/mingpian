@@ -439,7 +439,6 @@ const styles = StyleSheet.create({
   },
   phonePrefix: {
     fontSize: setSpText(15),
-    lineHeight: setSpText(20),
     color: GRAY,
   },
   phoneInput: {
@@ -447,12 +446,10 @@ const styles = StyleSheet.create({
     minWidth: scaleSizeW(45),
     maxWidth: scaleSizeW(200),
     fontSize: setSpText(15),
-    lineHeight: setSpText(20),
     color: '#000000',
   },
   codeBtn: {
     fontSize: setSpText(15),
-    lineHeight: setSpText(20),
     color: PRIMARY,
     marginLeft: scaleSizeW(18),
   },

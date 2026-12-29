@@ -18,7 +18,7 @@ import { API } from '@/api';
 import LongHtmlView from '@/components/LongHtmlView';
 import VideoPlayerModal from '@/components/VideoPlayerModal';
 import { scaleSizeH, scaleSizeW, setSpText, SCREEN_WIDTH } from '@/utils/screenUtils';
-import { ossVideoSnapshot } from '@/pages/square/bbsDetail/detailTransform';
+import { ossVideoSnapshot, videoPlayUrl } from '@/utils/videoUrl';
 import CompanyPostList from '@/pages/my/company/CompanyPostList';
 import { BackArrowIcon } from '@/pages/my/myIcons';
 import { NavIcon, PlayTriangleIcon, ShareIcon } from './icons';
@@ -69,11 +69,9 @@ export function mediaUrl(item: any): string {
   return item?.media?.mdUrl || item?.mdUrl || '';
 }
 
-/** 视频播放地址：优先 mdUrlOss 第一段的 OSS 源站真实视频（CDN 地址可能存的是截帧图，直接播放会黑屏） */
+/** 视频播放地址：优先 mdUrlOss 第一段并统一走 OSS 源站（CDN 地址可能缓存的是截帧图，直接播放会失败） */
 export function mediaVideoUrl(item: any): string {
-  const oss = item?.media?.mdUrlOss || item?.mdUrlOss || '';
-  const origin = String(oss).split(';')[0];
-  return origin || mediaUrl(item);
+  return videoPlayUrl(item);
 }
 
 export function mediaThumb(item: any): string {

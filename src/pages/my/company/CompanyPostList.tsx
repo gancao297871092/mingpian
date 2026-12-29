@@ -11,7 +11,7 @@ import GoSquareCard from '@/components/GoSquareCard';
 import ListFooter from '@/components/ListFooter';
 import { useBbsInteractionStore } from '@/store/bbsInteraction';
 import { setDetailCache } from '@/utils/detailCache';
-import { ossVideoSnapshot } from '@/pages/square/bbsDetail/detailTransform';
+import { ossVideoSnapshot } from '@/utils/videoUrl';
 import { scaleSizeW } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import type { TabHandle } from '../tabs/common';
@@ -54,7 +54,7 @@ function transformBbsToItem(bbs: any, cardWidth: number): WaterfallItem {
   const media = bbs.mediaLinkList?.[0]?.media;
   const isVideo = media?.fileType === 'video';
   const imageUrl = isVideo
-    ? bbs.posterUrl || bbs.coverUrl || ossVideoSnapshot(media?.mdUrl || '')
+    ? bbs.posterUrl || bbs.coverUrl || ossVideoSnapshot(media?.mdUrl, 0, 388, 640)
     : media?.mdUrl || bbs.posterUrl || bbs.coverUrl || '';
   const originalWidth = media?.width ? parseInt(media.width, 10) : 194;
   const originalHeight = media?.height ? parseInt(media.height, 10) : 200;

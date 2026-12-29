@@ -2,11 +2,10 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 import {
   ActivityIndicator,
   Animated,
+  BackHandler,
   Dimensions,
   Easing,
   type LayoutChangeEvent,
-  Modal,
-  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -18,7 +17,7 @@ import Svg, { Path } from 'react-native-svg';
 import { API } from '@/api';
 import AppImage from '@/components/AppImage';
 import { bindPush } from '@/utils/push';
-import { resetToHome, resetToLogin } from '@/route/navigationRef';
+import { resetAfterAccountSwitch, resetToLogin } from '@/route/navigationRef';
 import { useUserStore, type OperatorAccount } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 
@@ -32,10 +31,13 @@ import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
  * - 运营号之间互切：直接携带暂存的 personalToken 调 /auth/switchAccount 切入目标，不经过 switchToPersonal 避免身份来回闪。
  *
  * 实现要点：
- * - 使用原生 <Modal> + Animated 面板滑入（对齐 AgreementSheet），不用 gorhom BottomSheetModal。
- *   此前真我 GT7 Pro（Android 15）频繁来回切号偶发「全屏蒙灰无面板」：根因是 lazy mounted / rAF present /
- *   dismiss 三套状态交错导致 gorhom Portal 的 backdrop 残留，且切号改 token 触发列表清空重拉、
- *   resetToHome 与弹层关闭同时进行。原生 Dialog 由窗口系统整体显隐，遮罩与面板同生共灭，不会残留孤儿蒙层。
+ * - 不用原生 <Modal>（Android 上它会创建独立 WindowManager Dialog 窗口），也不用 gorhom BottomSheetModal；
+ *   AppAlert / 运营号失效提示同样改为普通 View，消除频繁开关原生 Dialog 窗口竞态。
+ * - 灰蒙层残留的另一主因在页面转场：旧 afterSwitch 等接口返回后才调 resetToHome（强制跳广场 tab），
+ *   触发 react-native-screens 450ms 转场（安卓 13+ alpha 0→1 fillAfter=true），连切打断动画会把半透明 alpha 冻结在 Fragment 上。
+ *   现改为切号当下调用 resetAfterAccountSwitch()：保留当前 tab、无动画（animation:'none'）同步重置栈。
+ * - 改为根节点普通绝对定位 View + Animated 原生驱动：随 React 卸载同步从父容器移除，不可能残留原生窗口；
+ *   切号请求进行中锁定关闭（返回键/遮罩/X 均不可打断），避免半截关闭动画与重开交错。
  * - 全局仅需在 App 根节点挂一个 <SwitchAccountSheetHost />，各处通过 openSwitchAccount() 唤起。
  */
 
@@ -84,6 +86,12 @@ export function SwitchAccountSheetHost() {
   const switchingRef = useRef<number | null>(null);
   const progress = useRef(new Animated.Value(0)).current;
   const [sheetHeight, setSheetHeight] = useState(0);
+  /** 关闭动画结束后才真正从树中卸载 View；重开会递增 animSeqRef 使旧回调失效 */
+  const [mounted, setMounted] = useState(false);
+  const mountedRef = useRef(false);
+  const animSeqRef = useRef(0);
+  /** 切号轮次号：丢弃上一轮迟到的 switchAccount / userInfo 收尾（防止旧轮次关闭新弹层或乱 resetToHome） */
+  const switchSeqRef = useRef(0);
 
   const personalUserInfo = useUserStore(s => s.personalUserInfo);
   const userInfo = useUserStore(s => s.userInfo);
@@ -95,26 +103,59 @@ export function SwitchAccountSheetHost() {
   const switchToOperator = useUserStore(s => s.switchToOperator);
   const switchToPersonal = useUserStore(s => s.switchToPersonal);
 
-  const close = useCallback(() => {
+  /** force=true 供切号完成后的收尾主动关闭；用户侧关闭在切号进行中忽略，保持面板与 loading 稳定 */
+  const close = useCallback((force = false) => {
+    if (!force && switchingRef.current !== null) return;
+    if (!snapshot.visible) return;
     snapshot = { visible: false };
     emit();
   }, []);
 
-  // 面板从底部滑出；关闭直接交由原生 Modal fade 收起（原生窗口整体淡出，无 JS 卸载竞态）
+  const syncMounted = useCallback((next: boolean) => {
+    mountedRef.current = next;
+    setMounted(next);
+  }, []);
+
+  // 普通 View 挂载/卸载 + Animated 滑入滑出；无原生 Dialog 窗口动画竞态
+  useEffect(() => {
+    const seq = ++animSeqRef.current;
+    progress.stopAnimation();
+    if (visible) {
+      syncMounted(true);
+      progress.setValue(0);
+      Animated.timing(progress, {
+        toValue: 1,
+        duration: 240,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+      return;
+    }
+    if (!mountedRef.current) return;
+    Animated.timing(progress, {
+      toValue: 0,
+      duration: 180,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished && animSeqRef.current === seq) syncMounted(false);
+    });
+  }, [visible, progress, syncMounted]);
+
+  // 普通 View 不拦截系统返回键，自行接管：弹层可见期间返回只关弹层（切号中只吞返回不动作）
   useEffect(() => {
     if (!visible) return;
-    progress.setValue(0);
-    Animated.timing(progress, {
-      toValue: 1,
-      duration: 260,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [visible, progress]);
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      close();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, close]);
 
   const translateY = progress.interpolate({
     inputRange: [0, 1],
     outputRange: [sheetHeight || WINDOW_HEIGHT * 0.5, 0],
+    extrapolate: 'clamp',
   });
 
   const onSheetLayout = (e: LayoutChangeEvent) => {
@@ -141,7 +182,7 @@ export function SwitchAccountSheetHost() {
         const code = String(error?.response?.data?.code ?? error?.code ?? error?.response?.status ?? '');
         if (error?.response?.status === 401 || ['401', '10001', '10002', '10003'].includes(code)) {
           // 个人凭证也失效，不能继续选号，完整重新登录（草稿保留）。
-          close();
+          close(true);
           useUserStore.getState().logout();
           resetToLogin();
           Toast.show({ type: 'info', text1: '个人账号登录已过期，请重新登录' });
@@ -151,23 +192,26 @@ export function SwitchAccountSheetHost() {
     return () => { cancelled = true; };
   }, [visible, setSwitchList, close]);
 
-  /** 切号后公共收尾：先关弹层再刷新用户信息 + 重绑推送 + 回首页，避免导航重置与弹层关闭抢跑 */
+  /** 切号后公共收尾：关弹层并无动画重置栈（留在当前 tab）→ 刷新用户信息 + 重绑推送；seq 过期则后续收尾作废 */
   const afterSwitch = useCallback(
-    async (toastText: string) => {
-      close();
+    async (toastText: string, seq: number) => {
+      close(true);
+      // 在切号当下立即无动画重置（不再等接口返回后才异步触发页面跳转动画；保留当前 tab 不硬跳广场）
+      resetAfterAccountSwitch();
       // 新身份与乐观资料快照已在 store 中原子就位；此处仅拉精确字段覆盖，期间页面不会空成未登录态
       const expectedToken = useUserStore.getState().token;
       try {
         const res = await API.user.info();
+        if (seq !== switchSeqRef.current) return;
         // 防迟到响应覆盖：拉取期间若又切了账号，丢弃旧身份结果
         if (res.data && useUserStore.getState().token === expectedToken) setUserInfo(res.data);
       } catch {
+        if (seq !== switchSeqRef.current) return;
         // 静默：保留乐观快照，各页面 focus 时会自行刷新
       }
-      // 请求期间若新身份也被判定失效，不提示切换成功。
-      if (!useUserStore.getState().token) return;
+      // 请求期间若新身份也被判定失效，不执行过时收尾
+      if (seq !== switchSeqRef.current || !useUserStore.getState().token) return;
       bindPush();
-      resetToHome();
       Toast.show({ type: 'success', text1: toastText });
     },
     [setUserInfo, close],
@@ -178,18 +222,21 @@ export function SwitchAccountSheetHost() {
     if (switchingRef.current !== null || useUserStore.getState().currentAccount === 'personal') return;
     switchingRef.current = -1;
     setSwitching(-1);
+    const seq = ++switchSeqRef.current;
     try {
       switchToPersonal();
       if (!useUserStore.getState().token) {
-        close();
+        close(true);
         useUserStore.getState().logout();
         resetToLogin();
         return;
       }
-      await afterSwitch('已切换至个人号');
+      await afterSwitch('已切换至个人号', seq);
     } finally {
-      switchingRef.current = null;
-      setSwitching(null);
+      if (switchSeqRef.current === seq) {
+        switchingRef.current = null;
+        setSwitching(null);
+      }
     }
   }, [switchToPersonal, afterSwitch, close]);
 
@@ -207,7 +254,7 @@ export function SwitchAccountSheetHost() {
       }
       const personalToken = s.currentAccount === 'personal' ? s.token : s.personalToken;
       if (!personalToken) {
-        close();
+        close(true);
         useUserStore.getState().logout();
         resetToLogin();
         Toast.show({ type: 'info', text1: '个人账号登录已过期，请重新登录' });
@@ -215,21 +262,25 @@ export function SwitchAccountSheetHost() {
       }
       switchingRef.current = account.targetUserId;
       setSwitching(account.targetUserId);
+      const seq = ++switchSeqRef.current;
       try {
         const res = await API.auth.switchAccount({ targetUserId: account.targetUserId }, personalToken);
+        if (seq !== switchSeqRef.current) return;
         const operatorToken = res.data?.token;
         if (!operatorToken) throw new Error('no token');
         switchToOperator(account, operatorToken);
-        await afterSwitch(`已切换至「${account.nickname ?? account.realName ?? '运营号'}」`);
+        await afterSwitch(`已切换至「${account.nickname ?? account.realName ?? '运营号'}」`, seq);
       } catch (e: any) {
         // 非 401 业务错误已由拦截器弹窗（errorPresented）；运营号态下个人凭证 401 拦截器不清当前态也不弹窗，这里补提示
         const rawCode = e?.code ?? e?.response?.data?.code ?? e?.response?.status;
-        if (!e?.errorPresented && ['401', '10001', '10002', '10003'].includes(String(rawCode))) {
+        if (seq === switchSeqRef.current && !e?.errorPresented && ['401', '10001', '10002', '10003'].includes(String(rawCode))) {
           Toast.show({ type: 'info', text1: '个人账号登录已失效，请重新登录后再切换' });
         }
       } finally {
-        switchingRef.current = null;
-        setSwitching(null);
+        if (switchSeqRef.current === seq) {
+          switchingRef.current = null;
+          setSwitching(null);
+        }
       }
     },
     [switchToOperator, afterSwitch, close],
@@ -310,112 +361,109 @@ export function SwitchAccountSheetHost() {
     </TouchableOpacity>
   );
 
+  if (!mounted) return null;
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      statusBarTranslucent
-      onRequestClose={close}
-    >
-      <View style={styles.overlay}>
+    <View style={styles.overlay} pointerEvents="auto">
+      <Animated.View style={[StyleSheet.absoluteFill, styles.maskBg, { opacity: progress }]} pointerEvents="auto">
         <TouchableOpacity
           style={StyleSheet.absoluteFill}
           activeOpacity={1}
-          onPress={close}
+          onPress={() => close()}
           accessible={false}
         />
-        <Animated.View style={{ transform: [{ translateY }] }} onLayout={onSheetLayout}>
-          <View style={[styles.sheet, { paddingBottom: insets.bottom }]}>
-            <View style={styles.handleWrap}>
-              <View style={styles.handleBar} />
-            </View>
-            <View style={styles.header}>
-              <Text style={styles.title}>切换账号</Text>
-              <TouchableOpacity style={styles.closeBtn} activeOpacity={0.7} onPress={close} accessibilityLabel="关闭">
-                <Svg width={scaleSizeW(14)} height={scaleSizeW(14)} viewBox="0 0 14 14" fill="none">
-                  <Path d="M2 2l10 10M12 2L2 12" stroke="#333333" strokeWidth={1.5} strokeLinecap="round" />
-                </Svg>
-              </TouchableOpacity>
-            </View>
-            <View style={styles.list}>
-              {renderRow('personal', {
-                avatar: personalAvatar,
-                name: personalName,
-                tag: '个人号',
-                tagVariant: 'personal',
-                sub: personalSub || undefined,
-                active: currentAccount === 'personal',
-                rowSwitching: switching === -1,
-                onPress: onSwitchToPersonal,
-              })}
-              {switchList.map(acc =>
-                renderRow(`op-${acc.targetUserId}`, {
-                  avatar: acc.avatar,
-                  name: acc.nickname || acc.realName || '运营号',
-                  tag: '运营号',
-                  master: acc.role === 2,
-                  sub: [acc.companyName, ...(acc.positions ?? [])].filter(Boolean).join('·'),
-                  unread: acc.unreadCount,
-                  active: currentAccount === 'operator' && operatorAccount?.targetUserId === acc.targetUserId,
-                  rowSwitching: switching === acc.targetUserId,
-                  onPress: () => onSwitchToOperator(acc),
-                }),
-              )}
-              {loading ? <ActivityIndicator style={styles.loading} size="small" color="#2962D4" /> : null}
-            </View>
+      </Animated.View>
+      <Animated.View style={{ transform: [{ translateY }] }} onLayout={onSheetLayout}>
+        <View style={[styles.sheet, { paddingBottom: insets.bottom }]}>
+          <View style={styles.handleWrap}>
+            <View style={styles.handleBar} />
           </View>
-        </Animated.View>
-      </View>
-    </Modal>
+          <View style={styles.header}>
+            <Text style={styles.title}>切换账号</Text>
+            <TouchableOpacity style={styles.closeBtn} activeOpacity={0.7} onPress={() => close()} accessibilityLabel="关闭">
+              <Svg width={scaleSizeW(14)} height={scaleSizeW(14)} viewBox="0 0 14 14" fill="none">
+                <Path d="M2 2l10 10M12 2L2 12" stroke="#333333" strokeWidth={1.5} strokeLinecap="round" />
+              </Svg>
+            </TouchableOpacity>
+          </View>
+          <View style={styles.list}>
+            {renderRow('personal', {
+              avatar: personalAvatar,
+              name: personalName,
+              tag: '个人号',
+              tagVariant: 'personal',
+              sub: personalSub || undefined,
+              active: currentAccount === 'personal',
+              rowSwitching: switching === -1,
+              onPress: onSwitchToPersonal,
+            })}
+            {switchList.map(acc =>
+              renderRow(`op-${acc.targetUserId}`, {
+                avatar: acc.avatar,
+                name: acc.nickname || acc.realName || '运营号',
+                tag: '运营号',
+                master: acc.role === 2,
+                sub: [acc.companyName, ...(acc.positions ?? [])].filter(Boolean).join('·'),
+                unread: acc.unreadCount,
+                active: currentAccount === 'operator' && operatorAccount?.targetUserId === acc.targetUserId,
+                rowSwitching: switching === acc.targetUserId,
+                onPress: () => onSwitchToOperator(acc),
+              }),
+            )}
+            {loading ? <ActivityIndicator style={styles.loading} size="small" color="#2962D4" /> : null}
+          </View>
+        </View>
+      </Animated.View>
+    </View>
   );
 }
 
-/** 运营号凭证失效时强制确认；关闭选账号弹层后仍需处理失效身份。 */
+/** 运营号凭证失效时强制确认；关闭选账号弹层后仍需处理失效身份（普通 View 渲染，无原生 Dialog 窗口）。 */
 export function OperatorSessionExpiredHost() {
   const expired = useUserStore(s => s.operatorSessionExpired);
   const { visible: sheetVisible } = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  const [choosing, setChoosing] = useState(false);
-  const openAfterDismiss = useRef(false);
+  const show = expired && !sheetVisible;
+
   useEffect(() => {
-    if (!sheetVisible) setChoosing(false);
-  }, [sheetVisible, expired]);
-  const choose = () => {
-    setChoosing(true);
-    if (Platform.OS === 'ios') openAfterDismiss.current = true;
-    else requestAnimationFrame(openSwitchAccount);
-  };
+    if (!show) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [show]);
+
+  if (!show) return null;
   return (
-    <Modal
-      visible={expired && !sheetVisible && !choosing}
-      transparent
-      statusBarTranslucent
-      animationType="fade"
-      onRequestClose={() => {}}
-      onDismiss={() => {
-        if (!openAfterDismiss.current) return;
-        openAfterDismiss.current = false;
-        openSwitchAccount();
-      }}
-    >
+    <View style={[StyleSheet.absoluteFill, styles.expiredOverlay]} pointerEvents="auto">
       <View style={styles.expiredMask}>
         <View style={styles.expiredCard} accessibilityViewIsModal>
           <Text style={styles.expiredTitle}>运营号登录已失效</Text>
           <Text style={styles.expiredMessage}>当前运营号已无法继续使用，请切换至个人号或其他可用账号。</Text>
-          <TouchableOpacity style={styles.expiredButton} activeOpacity={0.8} onPress={choose}>
+          <TouchableOpacity style={styles.expiredButton} activeOpacity={0.8} onPress={openSwitchAccount}>
             <Text style={styles.expiredButtonText}>切换账号</Text>
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1000,
+    elevation: 10,
     justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  maskBg: {
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+  },
+  expiredOverlay: {
+    zIndex: 1100,
+    elevation: 11,
   },
   sheet: {
     backgroundColor: '#F6F7FB',

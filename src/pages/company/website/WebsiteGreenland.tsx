@@ -1109,7 +1109,7 @@ export default function WebsiteGreenland({ cpId, data }: WebsiteGreenlandProps) 
       <CertCompanySheet
         ref={certSheetRef}
         gold
-        since={locationVerified ? data?.locationAuthTime : undefined}
+        since={locationVerified ? data?.locationAuthTime : data?.checkTime}
       />
 
       {/* 图片查看器（与升级版一致） */}

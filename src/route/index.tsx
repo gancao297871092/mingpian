@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useSyncExternalStore } from 'react';
 import { Text } from 'react-native';
 import { NavigationContainer, DefaultTheme, DarkTheme, type LinkingOptions } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -7,7 +7,7 @@ import { useTheme } from '@/theme';
 import { useSettingStore } from '@/store/setting';
 import { useUserStore } from '@/store/user';
 import LiquidGlassTabBar from '@/components/LiquidGlassTabBar';
-import { navigationRef } from './navigationRef';
+import { getSilentNavigation, navigationRef, subscribeSilentNavigation } from './navigationRef';
 import type { RootStackParamList, MainTabParamList } from './map';
 
 import Home from '@/pages/square/home';
@@ -213,6 +213,8 @@ const linking: LinkingOptions<RootStackParamList> = {
 
 export default function RootNavigator() {
   const navTheme = useNavTheme();
+  // 切号重置导航期间关闭原生 Fragment 转场动画（避免频繁连切打断 450ms 动画残留灰层）
+  const silentNavigation = useSyncExternalStore(subscribeSilentNavigation, getSilentNavigation, getSilentNavigation);
   return (
     <NavigationContainer ref={navigationRef} theme={navTheme} linking={linking}>
       <Stack.Navigator
@@ -222,6 +224,7 @@ export default function RootNavigator() {
         screenOptions={{
           headerTitleAlign: 'center',
           headerBackButtonDisplayMode: 'minimal',
+          animation: silentNavigation ? 'none' : undefined,
         }}
       >
         <Stack.Screen
