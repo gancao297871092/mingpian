@@ -141,6 +141,8 @@ interface UserState {
   personalToken: string | null;
   /** 切入运营号前保存个人资料，切回时立即恢复，避免短暂串号。 */
   personalUserInfo: UserInfo | null;
+  /** 各运营号最近一次拉到的完整资料缓存（key=影子号 userId 字符串）：切号瞬间先恢复完整资料，接口返回后再覆盖 */
+  operatorInfoCache: Record<string, UserInfo>;
   operatorSessionExpired: boolean;
   invalidateOperatorSession: () => void;
   /** 运营号 token（个人号身份时为 null） */
@@ -171,6 +173,7 @@ export const useUserStore = create<UserState>()(
       userInfo: null,
       personalToken: null,
       personalUserInfo: null,
+      operatorInfoCache: {},
       operatorSessionExpired: false,
       invalidateOperatorSession: () => {
         storageUtils.remove('token');
@@ -194,23 +197,64 @@ export const useUserStore = create<UserState>()(
         } else {
           storageUtils.remove('userInfo');
         }
-        set({ userInfo });
+        set(state => {
+          if (!userInfo) return { userInfo };
+          if (state.currentAccount === 'operator' && userInfo.wqUser?.id) {
+            return {
+              userInfo,
+              operatorInfoCache: {
+                ...(state.operatorInfoCache || {}),
+                [String(userInfo.wqUser.id)]: userInfo,
+              },
+            };
+          }
+          // 个人号资料同步进个人快照，保证切回个人号时 localStorage/快照与当前一致
+          if (state.currentAccount === 'personal' && Number(userInfo.wqUser?.userType) !== 1) {
+            return { userInfo, personalUserInfo: userInfo };
+          }
+          return { userInfo };
+        });
       },
       setSwitchList: switchList => set({ switchList }),
       switchToOperator: (account, operatorToken) => {
         set(state => {
-          // 从个人号切入时暂存个人号 token；运营号之间互切（理论上 1 对 1 不会发生）不覆盖
+          // 从个人号切入时暂存个人号 token/资料；运营号之间互切保留已有个人快照，不覆盖、不闪个人身份
           const personalToken = state.currentAccount === 'personal' ? state.token : state.personalToken;
           const personalUserInfo = state.currentAccount === 'personal' ? state.userInfo : state.personalUserInfo;
-          // 新身份资料尚未返回时不能继续展示旧账号资料。
-          storageUtils.remove('userInfo');
+          // 先放目标运营号的乐观资料（switchList 快照 + 上次完整资料缓存），与 operatorToken 原子切换：
+          // 既不展示旧账号资料，也绝不出现 token 有值但 userInfo=null 的「未登录/蓝底默认头像」空窗。
+          const cached = state.operatorInfoCache?.[String(account.targetUserId)];
+          const cachedWq = cached?.wqUser;
+          const name = account.nickname || account.realName || cachedWq?.username || cachedWq?.nickname || '运营号';
+          const avatar = account.avatar || cachedWq?.avatar;
+          const position = account.positions?.[0] ?? cached?.position ?? cachedWq?.position;
+          const optimisticInfo: UserInfo = {
+            ...cached,
+            wqUser: {
+              ...cachedWq,
+              id: account.targetUserId,
+              username: name,
+              nickname: account.nickname || cachedWq?.nickname || name,
+              realName: account.realName ?? cachedWq?.realName,
+              avatar,
+              userType: 1,
+              cpId: account.cpId ?? cachedWq?.cpId,
+              cpName: account.companyName || cachedWq?.cpName,
+              position,
+            },
+            cpId: account.cpId ?? cached?.cpId,
+            cpName: account.companyName || cached?.cpName,
+            position,
+            isMaster: account.role === 2 ? 1 : 0,
+          };
           if (operatorToken) {
             storageUtils.set('token', operatorToken);
           }
+          storageUtils.setObject('userInfo', optimisticInfo);
           return {
             personalToken,
             personalUserInfo,
-            userInfo: null,
+            userInfo: optimisticInfo,
             operatorSessionExpired: false,
             operatorToken,
             operatorAccount: account,
@@ -246,6 +290,7 @@ export const useUserStore = create<UserState>()(
         set({
           personalToken: null,
           personalUserInfo: null,
+          operatorInfoCache: {},
           operatorSessionExpired: false,
           operatorToken: null,
           currentAccount: 'personal',
@@ -260,6 +305,7 @@ export const useUserStore = create<UserState>()(
           userInfo: null,
           personalToken: null,
           personalUserInfo: null,
+          operatorInfoCache: {},
           operatorSessionExpired: false,
           operatorToken: null,
           currentAccount: 'personal',

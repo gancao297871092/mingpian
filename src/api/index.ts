@@ -42,12 +42,17 @@ export namespace API {
       return request.get<{ list: import('@/store/user').OperatorAccount[] }>('/auth/switchList', { authToken });
     }
     /**
-     * 切号（个人号 → 运营号）：后端校验通过后签发影子号新 token。
+     * 切号：后端校验通过后签发影子号新 token。
+     * authToken 可显式指定个人号凭证（运营号互切时直接携带暂存的 personalToken 调接口，无需先把当前身份切回个人号）。
      * 切回个人号无需调接口，直接换回本地保存的个人号 token（useUserStore.switchToPersonal）。
      * 失败 msg 由拦截器直接弹提示（目标非运营号/已停用/未绑定你/已离职）。
      */
-    export function switchAccount(data: { targetUserId: number }) {
-      return request.post<{ token: string; userId: number; cpId: number }>('/auth/switchAccount', data);
+    export function switchAccount(data: { targetUserId: number }, authToken?: string) {
+      return request.post<{ token: string; userId: number; cpId: number }>(
+        '/auth/switchAccount',
+        data,
+        authToken ? { authToken } : undefined,
+      );
     }
   }
 

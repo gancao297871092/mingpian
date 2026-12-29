@@ -29,7 +29,7 @@ import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
  * - 切入运营号：/auth/switchAccount 换影子号 token（个人号 token 暂存 store，切回时直接恢复）。
  * - 切回个人号：不调接口，直接换回本号 token。
  * - 切号成功后：刷新 /user/base/info、重绑推送（设备关联到新身份 userId）。
- * - 运营号之间互切：先切回个人号再链式切入目标（同一用户的个人号 token 才有权调 switchAccount）。
+ * - 运营号之间互切：直接携带暂存的 personalToken 调 /auth/switchAccount 切入目标，不经过 switchToPersonal 避免身份来回闪。
  *
  * 实现要点：
  * - 使用原生 <Modal> + Animated 面板滑入（对齐 AgreementSheet），不用 gorhom BottomSheetModal。
@@ -155,11 +155,14 @@ export function SwitchAccountSheetHost() {
   const afterSwitch = useCallback(
     async (toastText: string) => {
       close();
+      // 新身份与乐观资料快照已在 store 中原子就位；此处仅拉精确字段覆盖，期间页面不会空成未登录态
+      const expectedToken = useUserStore.getState().token;
       try {
         const res = await API.user.info();
-        if (res.data) setUserInfo(res.data);
+        // 防迟到响应覆盖：拉取期间若又切了账号，丢弃旧身份结果
+        if (res.data && useUserStore.getState().token === expectedToken) setUserInfo(res.data);
       } catch {
-        // 静默：各页面 focus 时会自行刷新
+        // 静默：保留乐观快照，各页面 focus 时会自行刷新
       }
       // 请求期间若新身份也被判定失效，不提示切换成功。
       if (!useUserStore.getState().token) return;
@@ -190,7 +193,7 @@ export function SwitchAccountSheetHost() {
     }
   }, [switchToPersonal, afterSwitch, close]);
 
-  /** 切入运营号（运营号身份下点其他运营号时，先切回个人号再链式切入） */
+  /** 切入运营号（运营号互切也直接携带暂存的 personalToken 调 switchAccount，不经过 switchToPersonal 避免身份来回跳） */
   const onSwitchToOperator = useCallback(
     async (account: OperatorAccount) => {
       const s = useUserStore.getState();
@@ -202,25 +205,34 @@ export function SwitchAccountSheetHost() {
       ) {
         return;
       }
+      const personalToken = s.currentAccount === 'personal' ? s.token : s.personalToken;
+      if (!personalToken) {
+        close();
+        useUserStore.getState().logout();
+        resetToLogin();
+        Toast.show({ type: 'info', text1: '个人账号登录已过期，请重新登录' });
+        return;
+      }
       switchingRef.current = account.targetUserId;
       setSwitching(account.targetUserId);
       try {
-        if (useUserStore.getState().currentAccount === 'operator') {
-          switchToPersonal();
-        }
-        const res = await API.auth.switchAccount({ targetUserId: account.targetUserId });
+        const res = await API.auth.switchAccount({ targetUserId: account.targetUserId }, personalToken);
         const operatorToken = res.data?.token;
         if (!operatorToken) throw new Error('no token');
         switchToOperator(account, operatorToken);
         await afterSwitch(`已切换至「${account.nickname ?? account.realName ?? '运营号'}」`);
-      } catch {
-        // 失败文案由拦截器 toast；身份状态未变更
+      } catch (e: any) {
+        // 非 401 业务错误已由拦截器弹窗（errorPresented）；运营号态下个人凭证 401 拦截器不清当前态也不弹窗，这里补提示
+        const rawCode = e?.code ?? e?.response?.data?.code ?? e?.response?.status;
+        if (!e?.errorPresented && ['401', '10001', '10002', '10003'].includes(String(rawCode))) {
+          Toast.show({ type: 'info', text1: '个人账号登录已失效，请重新登录后再切换' });
+        }
       } finally {
         switchingRef.current = null;
         setSwitching(null);
       }
     },
-    [switchToPersonal, switchToOperator, afterSwitch],
+    [switchToOperator, afterSwitch, close],
   );
 
   const personalInfo = currentAccount === 'personal' ? userInfo : personalUserInfo;
