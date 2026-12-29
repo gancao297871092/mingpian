@@ -23,7 +23,6 @@ import {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
-  KeyboardState,
   cancelAnimation,
   useAnimatedKeyboard,
   useAnimatedReaction,
@@ -40,10 +39,22 @@ import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 const BLUE = '#2962D4';
 const BACKDROP_OPACITY = 0.25;
 const FADE_DURATION = 200;
-/** 关闭滑出/淡出收尾时长（略大于动画时长） */
-const UNMOUNT_DELAY = FADE_DURATION + 30;
-/** 关闭态卡片向下移出屏幕底部的位移（远大于卡片最大高度，彻底移出屏幕且不影响原生可见性/交互标志） */
+/** 关闭滑出/淡出收尾时长（与淡出动画时长一致；期间吞掉残余触摸与返回键防穿透） */
+const UNMOUNT_DELAY = FADE_DURATION;
+/** iOS 关闭态卡片下移距离（iOS 原逻辑保持不变） */
 const HIDDEN_OFFSET = 480;
+/** 安卓关闭态卡片底边低于屏幕底边的间距（dp）：刚好把卡片完全移出屏幕底部即可，不做超大位移 */
+const ANDROID_CLOSED_EXTRA = 24;
+/** 安卓高度归零稳定判定阈值（dp）与稳定时长（ms）：确保收键盘 InsetsAnimation 的 onEnd 已结束再发 show */
+const ANDROID_KB_LOW_DP = 2;
+const ANDROID_LOW_STABLE_MS = 50;
+/** 安卓两次 programmatic show 之间的最大等待兜底（ms）：HyperOS 收键盘动画实测 ~423ms */
+const ANDROID_HIDE_MAX_WAIT_MS = 560;
+/** 安卓 UI 线程判定「本会话键盘已真实展开」的高度阈值（dp，全高约 262dp）与持续时长（ms） */
+const ANDROID_SESSION_OPEN_MIN_DP = 120;
+const ANDROID_SESSION_OPEN_HOLD_MS = 100;
+/** 安卓 UI 线程判定「键盘已被系统/用户收到底」的高度阈值（dp） */
+const ANDROID_SESSION_CLOSE_MAX_DP = 32;
 
 /**
  * 键盘避让策略（与聊天页 message/chat.tsx 完全同源）：
@@ -84,52 +95,90 @@ interface PositionCardProps {
  * - 卡片底边屏幕坐标 = screenBottom - keyboard.height + hiddenOffset（hiddenOffset 作用在外层 cardSlot 上），
  *   与键盘顶边（screenBottom - keyboard.height）的差恒为 hiddenOffset（始终 ≥ 0），
  *   因此卡片底边永远不低于键盘顶边，多余部分被键盘窗口盖住，任何一帧都不会悬空。
- * - 键盘被系统侧收起（IME 收起键 / 下滑手势）时，CLOSING 第一帧即通知 RN 关闭浮层，与键盘同步下落，
- *   不等 keyboardDidHide（动画结束才触发）导致卡片滞留屏幕底部。
+ * - 键盘被系统侧收起（IME 收起键 / 下滑手势 / 返回交给 IME 处理）时，不直接信 Reanimated 的
+ *   keyboard.state === CLOSING（其 Keyboard.kt 在动画打断时用 mActiveTransitionCounter 奇偶翻转 state，
+ *   重开时会误翻成 CLOSING），而是只看逐帧真实高度 keyboard.height：
+ *   1) 本会话高度曾 ≥120dp 持续满 100ms（证明键盘确实升起并稳定展开过，过滤瞬时全高快照毛刺与上轮收动画残留）；
+ *   2) 随后高度落到 ≤32dp（确认收到底，非轻微回弹），才携带本会话 sessionId 通知 JS 关闭。
  */
 function AndroidKeyboardCard({
   dragOffset,
   kbHeightMirror,
-  onClosing,
+  sessionMirror,
+  confirmedOpenMirror,
+  onKeyboardDismissed,
+  onCardLayout,
   children,
 }: PositionCardProps & {
   kbHeightMirror: SharedValue<number>;
-  onClosing: () => void;
+  sessionMirror: SharedValue<number>;
+  confirmedOpenMirror: SharedValue<boolean>;
+  onKeyboardDismissed: (session: number) => void;
+  onCardLayout: (e: LayoutChangeEvent) => void;
 }) {
   const keyboard = useAnimatedKeyboard({
     isStatusBarTranslucentAndroid: true,
     isNavigationBarTranslucentAndroid: true,
   });
 
-  // 把 UI 线程实时键盘高度同步到共享镜像，供 JS 侧重试判断「键盘是否已在升起途中」
-  useAnimatedReaction(
-    () => keyboard.height.value,
-    h => {
-      'worklet';
-      kbHeightMirror.value = h;
-    },
-    [kbHeightMirror],
-  );
+  const observedSession = useSharedValue(-1);
+  const aboveSince = useSharedValue(0);
+  const dismissSent = useSharedValue(false);
 
   useAnimatedReaction(
-    () => keyboard.state.value,
-    (state, prev) => {
+    () => [keyboard.height.value, sessionMirror.value] as const,
+    ([h, sid]) => {
       'worklet';
+      kbHeightMirror.value = h;
+      if (sid !== observedSession.value) {
+        observedSession.value = sid;
+        confirmedOpenMirror.value = false;
+        aboveSince.value = 0;
+        dismissSent.value = false;
+      }
+      if (h >= ANDROID_SESSION_OPEN_MIN_DP) {
+        if (aboveSince.value === 0) {
+          aboveSince.value = Date.now();
+        } else if (
+          !confirmedOpenMirror.value &&
+          Date.now() - aboveSince.value >= ANDROID_SESSION_OPEN_HOLD_MS
+        ) {
+          confirmedOpenMirror.value = true;
+        }
+      } else {
+        aboveSince.value = 0;
+      }
+
       if (
-        state === KeyboardState.CLOSING &&
-        prev !== KeyboardState.CLOSING
+        confirmedOpenMirror.value &&
+        !dismissSent.value &&
+        h <= ANDROID_SESSION_CLOSE_MAX_DP
       ) {
-        scheduleOnRN(onClosing);
+        dismissSent.value = true;
+        confirmedOpenMirror.value = false;
+        scheduleOnRN(onKeyboardDismissed, sid);
       }
     },
-    [onClosing],
+    [
+      kbHeightMirror,
+      sessionMirror,
+      confirmedOpenMirror,
+      onKeyboardDismissed,
+    ],
   );
 
   const style = useAnimatedStyle(() => ({
     transform: [{ translateY: -keyboard.height.value + dragOffset.value }],
   }));
 
-  return <Animated.View style={[styles.card, style]}>{children}</Animated.View>;
+  return (
+    <Animated.View
+      style={[styles.card, style]}
+      onLayout={onCardLayout}
+    >
+      {children}
+    </Animated.View>
+  );
 }
 
 /** iOS 贴键盘卡片：位置由 iosKbHeight（keyboardWillChangeFrame 驱动）决定 */
@@ -154,25 +203,27 @@ function IOSKeyboardCard({
 /**
  * 评论输入浮层（对齐聊天页输入框的键盘可靠性）：
  *
- * 1. 安卓「有时键盘要弹 2 次」根因：旧实现 140ms/340ms 查 Keyboard.isVisible() 未 true 就 blur()+focus()。
- *    而 RN 的 isVisible() 要等 keyboardDidShow（键盘 ~300ms 升起动画结束）才变 true，中途检查必为 false，
- *    blur() 原生会 hideSoftInput，把正在升起的键盘收掉再重弹，导致一次弹窗变成连续弹 2 次。
- *    现改为：TextInput 常驻挂载、close 仅在 onPress 触摸事件分发内同步 focus 一次；兜底重试绝不 blur，
- *    只在键盘确实未弹起时补调 focus（原生 focus 每次都会 showSoftInput，已弹起时为幂等空操作）。
- *
- * 2. iOS「有时键盘弹不出」根因：旧实现外层容器 pointerEvents 在 'none'/'auto' 间切换（iOS 对应父视图
- *    userInteractionEnabled 的 YES/NO），在 useLayoutEffect 里 focus 时 Fabric 原生 props 尚未提交，
- *    UITextView 在 userInteractionEnabled=NO 下短暂成为第一响应者后被 UIKit 撤回，随即触发 keyboardWillHide
- *    把输入框关掉，连重试也被 isClosingRef 拦住。
- *    现改为：输入框及全部祖先容器 pointerEvents 恒为 'box-none'/'auto'（永不为 'none'），关闭态仅通过外层
- *    translateY 把卡片整体移到屏幕下方 480px 处（视觉与触摸完全隐藏，但 userInteractionEnabled 恒为 YES、
- *    始终在 window 内），openInput 在 onPress 手势回调里当帧同步 focus 即可一次成功。
- *
- * 3. 迟到键盘事件隔离（快速关开不互杀）：
- *    - closeInput 第一行即把 visibleRef 置 false，本轮关闭引发的 keyboardWillHide/keyboardDidHide 到达时直接忽略；
- *    - 重开时若上一轮 hide 事件晚于 openInput 才到 JS：iOS 利用原生通知严格按序派发（旧 willHide 必先于新 willShow）
- *      判断「本会话 open 之后是否已收到 show」，未收到 show 前的 willHide 一律视为旧会话迟到事件忽略；
- *      Android 同理用 kbShownSeqRef 只接受本会话 keyboardDidShow 之后的 keyboardDidHide。
+ * 1. 安卓快速「收回→再打开」闪现收回 / 弹不出的根因（HyperOS 小米 14 实测日志）：
+ *    - 收键盘 InsetsAnimation 固定约 423ms；在收动画中途调 showSoftInput 会触发 InsetsController
+ *      cancelAnimation 旧 hide 的回调，导致新 show 被服务端 abort（PHASE_SERVER_ABORT_SHOW_IME_POST_LAYOUT）
+ *      或卡在半途永远不 onShown（键盘高度始终为 0）。
+ *    - 打断瞬间 WindowInsets 先给一帧全高 786px 再回落到 0 / isVisible 抖动，RN ReactRootView 据此连发
+ *      keyboardDidShow → keyboardDidHide；而 Keyboard.isVisible() 在 hide 途中也长期为 true。
+ *      旧守卫依赖 Keyboard.isVisible() 和 keyboardDidShow 打上的标记，会在新弹层刚打开 9~13ms 被旧会话
+ *      的迟到 didHide / CLOSING 误杀（闪现收回）；重试条件也因 isVisible() 卡在 true 永远不执行（弹不出）。
+ *    现修复：
+ *    - 安卓会话隔离只认 openSession 编号 + UI 线程真实高度曲线（confirmedOpen），不用 Keyboard.isVisible() 和
+ *      keyboardDidShow 做任何打开/关闭归属判断；所有 keyboard 侧关闭回调都带 sessionId 严格匹配当前会话。
+ *    - 正常打开（距上次收键盘 ≥560ms，或高度已归零稳定）在 onPress 内同步 focus；
+ *      收键盘动画中途重开则先让卡片平滑就位，轮询等键盘高度真实 ≤2dp 稳定 50ms（最长 560ms 兜底）后再一次性 focus，
+ *      绝不往在途的 hide 动画里塞 showSoftInput；重试只看 kbHeightSV 与 isFocused，绝不 blur。
+ *    - closeInput 在安卓只调一次 blur()（原生已含 clearFocus + hideSoftInput），不再叠加 Keyboard.dismiss() 二次 blur。
+
+ * 2. 关闭期防穿透：关闭滑出/淡出的 200ms 内，遮罩继续拦截触摸（但不重复 closeInput），返回键也继续消费；
+ *    同时已滑落的卡片在安卓置 pointerEvents='none'（安卓 pointerEvents 只参与触摸命中判定，不影响 focus/visibility），
+ *    让用户在关闭后立刻点底部「留下你的看法」能 100% 直达底部按钮重开，且多按返回不会误退详情页。
+
+ * 3. iOS 逻辑保持原有已验证行为不变（pointerEvents 恒非 none、willHide 因果时序过滤）。
  */
 const CommentInputSheet = forwardRef<
   CommentInputSheetHandle,
@@ -182,6 +233,7 @@ const CommentInputSheet = forwardRef<
   ref,
 ) {
   const [visible, setVisible] = useState(false);
+  const [isExiting, setIsExiting] = useState(false);
   const [text, setText] = useState('');
   const [closingPlaceholder, setClosingPlaceholder] = useState<string | null>(
     null,
@@ -192,18 +244,17 @@ const CommentInputSheet = forwardRef<
   const visibleRef = useRef(false);
   const isClosingRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimer1Ref = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimer2Ref = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const openSessionRef = useRef(0);
-  /** iOS：本会话 open 的时间戳 */
+  /** 本会话 open 的时间戳 */
   const openedAtRef = useRef(0);
   /** iOS：最近一次「键盘正在/已经升起」事件时间戳（keyboardWillShow / 有高度 willChangeFrame / didShow） */
   const lastShowAtRef = useRef(0);
-  /** Android：最近一次收到 keyboardDidShow 时所属的 openSession（防止旧 keyboardDidHide 关新会话） */
-  const kbShownSeqRef = useRef(-1);
-  /** Android：上一次 closeInput 的时间戳（区分键盘稳定展开与仍在下落途中） */
-  const lastCloseAtRef = useRef(0);
+  /** Android：最近一次请求收键盘（blur）的时间戳，用于判断收动画是否仍在播放 */
+  const lastHideAtRef = useRef(0);
 
   const placeholderRef = useRef(placeholder);
   placeholderRef.current = placeholder;
@@ -216,7 +267,7 @@ const CommentInputSheet = forwardRef<
 
   /** 遮罩淡入进度 0~1（乘 BACKDROP_OPACITY） */
   const backdropProgress = useSharedValue(0);
-  /** 关闭态卡片整体向屏幕下方偏移的距离（打开=0，关闭→480 滑出屏幕外） */
+  /** 关闭态卡片整体向屏幕下方偏移的距离（打开=0；关闭时安卓=卡片高+24，iOS=480） */
   const hiddenOffset = useSharedValue(HIDDEN_OFFSET);
   const dragOffset = useSharedValue(0);
   /** iOS 键盘当前可见高度（由 keyboardWillChangeFrame 驱动，初始 0） */
@@ -225,21 +276,12 @@ const CommentInputSheet = forwardRef<
   const overlayHeightSV = useSharedValue(Dimensions.get('window').height);
   /** Android 实时键盘高度镜像（由 AndroidKeyboardCard 的 useAnimatedKeyboard 在 UI 线程逐帧写入） */
   const kbHeightSV = useSharedValue(0);
-
-  const clearOpenTimers = useCallback(() => {
-    if (closeTimerRef.current) {
-      clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-    if (retryTimer1Ref.current) {
-      clearTimeout(retryTimer1Ref.current);
-      retryTimer1Ref.current = null;
-    }
-    if (retryTimer2Ref.current) {
-      clearTimeout(retryTimer2Ref.current);
-      retryTimer2Ref.current = null;
-    }
-  }, []);
+  /** Android 卡片测量高度（dp），决定关闭时刚好移出屏幕所需的最小位移 */
+  const cardHeightSV = useSharedValue(220);
+  /** Android 当前 open 会话编号镜像（传给 UI 线程 reaction 做会话隔离） */
+  const kbSessionSV = useSharedValue(0);
+  /** Android 本会话键盘是否已真实稳定展开（仅由 UI 线程逐帧高度判定写入，供 keyboardDidHide 兜底判断读取） */
+  const kbConfirmedOpenSV = useSharedValue(false);
 
   const clearRetryTimers = useCallback(() => {
     if (retryTimer1Ref.current) {
@@ -252,56 +294,84 @@ const CommentInputSheet = forwardRef<
     }
   }, []);
 
+  const clearOpenTimers = useCallback(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    if (focusTimerRef.current) {
+      clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
+    }
+    clearRetryTimers();
+  }, [clearRetryTimers]);
+
   /**
    * 唯一关闭入口（幂等）：
    * 遮罩点击、发送、安卓返回键、键盘被系统收起——全部走这里。
-   * 第一帧即置 visibleRef=false，后续本轮关闭产生的 keyboardWillHide / keyboardDidHide 都不会重复进入。
+   * 第一帧即置 visibleRef=false，后续任何迟到回调重入都会被直接忽略且无任何副作用。
    */
   const closeInput = useCallback(
     (fromKeyboard = false) => {
       if (!visibleRef.current) {
-        if (!fromKeyboard) Keyboard.dismiss();
+        // 已关闭/正在关闭时的重入：纯空操作，绝不调 Keyboard.dismiss() 误伤刚重开的新键盘
         return;
       }
       visibleRef.current = false;
       isClosingRef.current = true;
-      lastCloseAtRef.current = Date.now();
-      clearRetryTimers();
+      clearOpenTimers();
 
-      // 必须 blur（部分安卓 ROM 只 dismiss 键盘不清焦点，下次 focus 不会重弹键盘）；
-      // 安卓 blur 内部已调 hideSoftInput，iOS blur 会触发 keyboardWillHide（此时 visibleRef 已为 false 不会重入）
-      inputRef.current?.blur();
-      if (!fromKeyboard) Keyboard.dismiss();
+      if (Platform.OS === 'android') {
+        // 键盘侧主动收起（fromKeyboard）时，收动画已经跑了约 350ms，时间戳回拨避免下次打开白等一整段
+        lastHideAtRef.current = fromKeyboard ? Date.now() - 320 : Date.now();
+        kbConfirmedOpenSV.value = false;
+        setIsExiting(true);
+        // 安卓 blur 原生内部已包含 clearFocus() + hideSoftInput，只调一次，避免二次解绑输入连接
+        inputRef.current?.blur();
+      } else {
+        inputRef.current?.blur();
+        if (!fromKeyboard) Keyboard.dismiss();
+      }
       inputRef.current?.clear();
       setText('');
 
       setClosingPlaceholder(placeholderRef.current);
-      // 立即停止遮罩触摸拦截与返回键占用（输入框本身 pointerEvents 不动，只随 hiddenOffset 滑出屏外）
       setVisible(false);
 
       backdropProgress.value = withTiming(0, {
         duration: FADE_DURATION,
         easing: Easing.out(Easing.cubic),
       });
-      hiddenOffset.value = withTiming(HIDDEN_OFFSET, {
-        duration: FADE_DURATION,
-        easing: Easing.out(Easing.cubic),
-      });
+      hiddenOffset.value = withTiming(
+        Platform.OS === 'android'
+          ? cardHeightSV.value + ANDROID_CLOSED_EXTRA
+          : HIDDEN_OFFSET,
+        {
+          duration: FADE_DURATION,
+          easing: Easing.out(Easing.cubic),
+        },
+      );
 
-      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       closeTimerRef.current = setTimeout(() => {
         closeTimerRef.current = null;
         isClosingRef.current = false;
+        setIsExiting(false);
         setClosingPlaceholder(null);
       }, UNMOUNT_DELAY);
 
       // 立即同步一次业务侧清理（清空 replyTarget），保证下一次发送不会带上过期回复目标
       onCloseRef.current?.();
     },
-    [backdropProgress, clearRetryTimers, hiddenOffset],
+    [
+      backdropProgress,
+      cardHeightSV,
+      clearOpenTimers,
+      hiddenOffset,
+      kbConfirmedOpenSV,
+    ],
   );
 
-  /** 打开输入框：必须在 onPress 用户手势回调中同步调用，当帧完成 focus */
+  /** 打开输入框：正常场景在 onPress 用户手势回调中同步 focus */
   const openInput = useCallback(() => {
     openSessionRef.current += 1;
     const session = openSessionRef.current;
@@ -311,18 +381,13 @@ const CommentInputSheet = forwardRef<
     openedAtRef.current = Date.now();
 
     if (Platform.OS === 'android') {
-      // 若打开时键盘已稳定展开（非上一轮关闭下落途中），直接归属本会话，防止中途漏发 didShow；
-      // 若上一轮正在收键盘（isVisible 尚未随 didHide 归零），不绑定，等本轮真正的 keyboardDidShow
-      kbShownSeqRef.current =
-        Keyboard.isVisible() && Date.now() - lastCloseAtRef.current > 450
-          ? session
-          : -1;
+      setIsExiting(false);
+      kbSessionSV.value = session;
+      kbConfirmedOpenSV.value = false;
     }
 
     setClosingPlaceholder(null);
     dragOffset.value = 0;
-    // 从当前隐藏位移平滑收拢到 0（关闭静止时为 480、关闭途中重开时为当前值）：
-    // 卡片贴着键盘顶边从屏幕下沿随键盘一起升起，绝不先在屏幕底部/半空闪一下再跳位
     hiddenOffset.value = withTiming(0, {
       duration: FADE_DURATION,
       easing: Easing.out(Easing.cubic),
@@ -333,29 +398,82 @@ const CommentInputSheet = forwardRef<
     });
     setVisible(true);
 
-    // 关键：TextInput 常驻原生窗口、祖先链 pointerEvents 恒非 'none'，在 onPress 触摸分发内同步 focus 一次成功
-    inputRef.current?.focus();
+    if (Platform.OS === 'ios') {
+      // iOS 保持原有逻辑不变
+      inputRef.current?.focus();
+      const retryIfNeeded = () => {
+        if (!visibleRef.current || isClosingRef.current) return;
+        if (openSessionRef.current !== session) return;
+        if (!inputRef.current?.isFocused()) inputRef.current?.focus();
+      };
+      retryTimer1Ref.current = setTimeout(retryIfNeeded, 280);
+      retryTimer2Ref.current = setTimeout(retryIfNeeded, 600);
+      return;
+    }
 
-    // 非打断式兜底（绝不 blur！）：仅当键盘确实仍未弹起（kbHeight<=5 且 isVisible=false）才补 focus。
-    // 键盘已在升起途中（kbHeight>5，即便 keyboardDidShow 尚未到达 isVisible 仍为 false）绝不重复 focus，
-    // 避免重复 showSoftInput 打断当前正在播放的键盘动画。
-    const retryIfNeeded = () => {
+    // ===== Android 单发 focus + 条件重试（绝不 blur、绝不看 Keyboard.isVisible()） =====
+    const doFocus = () => {
       if (!visibleRef.current || isClosingRef.current) return;
       if (openSessionRef.current !== session) return;
-      if (Platform.OS === 'ios') {
-        if (!inputRef.current?.isFocused()) inputRef.current?.focus();
-      } else if (kbHeightSV.value <= 5 && !Keyboard.isVisible()) {
-        inputRef.current?.focus();
-      }
+      inputRef.current?.focus();
     };
-    retryTimer1Ref.current = setTimeout(retryIfNeeded, 280);
-    retryTimer2Ref.current = setTimeout(retryIfNeeded, 600);
+    const scheduleRetriesFrom = (baseDelay: number) => {
+      const retryIfNeeded = () => {
+        if (!visibleRef.current || isClosingRef.current) return;
+        if (openSessionRef.current !== session) return;
+        // 键盘已在升起途中（kbHeight>5）且输入框有焦点时绝不重复 focus；只在完全没动时补 focus
+        if (kbHeightSV.value <= 5 || !inputRef.current?.isFocused()) {
+          inputRef.current?.focus();
+        }
+      };
+      retryTimer1Ref.current = setTimeout(retryIfNeeded, baseDelay + 320);
+      retryTimer2Ref.current = setTimeout(retryIfNeeded, baseDelay + 850);
+    };
+
+    const now = Date.now();
+    const sinceHide =
+      lastHideAtRef.current > 0 ? now - lastHideAtRef.current : Infinity;
+    // 距上次 hide 已足够久，或高度已归零满 120ms（说明收动画早已结束）：立即在触摸回调内同步 focus
+    if (
+      sinceHide >= ANDROID_HIDE_MAX_WAIT_MS ||
+      (kbHeightSV.value <= ANDROID_KB_LOW_DP && sinceHide >= 120)
+    ) {
+      doFocus();
+      scheduleRetriesFrom(0);
+      return;
+    }
+
+    // 收键盘动画仍在播放：先让卡片就位，等键盘高度真实降到 ≤2dp 稳定 50ms 后再一次性 focus
+    let lowSince = 0;
+    const pollUntilHideSettled = () => {
+      focusTimerRef.current = null;
+      if (!visibleRef.current || isClosingRef.current) return;
+      if (openSessionRef.current !== session) return;
+      const nowMs = Date.now();
+      const hideElapsed = nowMs - lastHideAtRef.current;
+
+      if (kbHeightSV.value <= ANDROID_KB_LOW_DP) {
+        if (lowSince === 0) lowSince = nowMs;
+      } else {
+        lowSince = 0;
+      }
+      const settled = lowSince > 0 && nowMs - lowSince >= ANDROID_LOW_STABLE_MS;
+      if (settled || hideElapsed >= ANDROID_HIDE_MAX_WAIT_MS) {
+        doFocus();
+        scheduleRetriesFrom(Date.now() - now);
+        return;
+      }
+      focusTimerRef.current = setTimeout(pollUntilHideSettled, 20);
+    };
+    focusTimerRef.current = setTimeout(pollUntilHideSettled, 20);
   }, [
     backdropProgress,
     clearOpenTimers,
     dragOffset,
     hiddenOffset,
+    kbConfirmedOpenSV,
     kbHeightSV,
+    kbSessionSV,
   ]);
 
   useImperativeHandle(
@@ -367,8 +485,14 @@ const CommentInputSheet = forwardRef<
     [openInput, closeInput],
   );
 
-  // 安卓返回键：输入框打开期间一律消费返回事件，同时收起键盘和输入框，绝不穿透给导航退页。
-  useAndroidBackClose(visible, () => closeInput(false));
+  // 安卓返回键：打开期间一律消费返回并收起；关闭滑出的 200ms 内也继续消费返回（防连按穿透退页）
+  const handleBackPress = useCallback(() => {
+    if (visibleRef.current) closeInput(false);
+  }, [closeInput]);
+  useAndroidBackClose(
+    visible || (Platform.OS === 'android' && isExiting),
+    handleBackPress,
+  );
 
   // iOS：与聊天页一致——用 keyboardWillChangeFrame 的真实 duration 驱动；交互式下滑无 duration 时逐帧直接跟手
   const syncIosKeyboardFrame = useCallback(
@@ -408,27 +532,19 @@ const CommentInputSheet = forwardRef<
           if (!visibleRef.current) syncIosKeyboardFrame(e);
           return;
         }
-        // 因果时序过滤：若本会话 open 之后还没收到过任何键盘升起事件（willShow/willChangeFrame>0/didShow），
-        // 这条 willHide 必是上一轮收键盘迟到的通知（原生严格按序派发，旧 willHide 一定先于新 willShow 到达）。
-        // 迟到 hide 既不关闭新会话，也不能改 iosKbHeight（否则输入框会无故往下一沉）。
         if (lastShowAtRef.current < openedAtRef.current) return;
         syncIosKeyboardFrame(e);
         closeInput(true);
       }),
       Keyboard.addListener('keyboardDidShow', e => {
-        if (Platform.OS === 'android') {
-          if (visibleRef.current) {
-            kbShownSeqRef.current = openSessionRef.current;
-          }
-          return;
-        }
+        // 安卓：keyboardDidShow 在过渡打断/高度变化时可能重复或误发，打开归属完全由 UI 线程真实高度判定
+        if (Platform.OS === 'android') return;
         lastShowAtRef.current = Date.now();
         const winH = Dimensions.get('window').height;
         const targetH = Math.max(
           0,
           Math.min(winH, winH - e.endCoordinates.screenY),
         );
-        // 兜底对齐终值（正常情况下 withTiming 已精确到达 targetH）
         if (
           visibleRef.current &&
           !isClosingRef.current &&
@@ -439,19 +555,19 @@ const CommentInputSheet = forwardRef<
       }),
       Keyboard.addListener('keyboardDidHide', () => {
         if (Platform.OS !== 'ios') {
-          // 兜底：正常路径已由 AndroidKeyboardCard 在 CLOSING 第一帧触发 closeInput。
-          // 只接受本会话弹起过键盘后的 keyboardDidHide，上一轮迟到的 didHide 绝不关新会话。
+          // 安卓兜底：正常路径已由 AndroidKeyboardCard 按真实高度曲线触发关闭。
+          // 仅当本会话键盘确实稳定升起过、且距打开已超过 500ms 才接受 didHide，拒绝过渡抖动/旧会话迟到事件。
           if (
             visibleRef.current &&
             !isClosingRef.current &&
-            kbShownSeqRef.current === openSessionRef.current
+            kbConfirmedOpenSV.value &&
+            Date.now() - openedAtRef.current > 500
           ) {
             closeInput(true);
           }
           return;
         }
         if (visibleRef.current && !isClosingRef.current) {
-          // iOS 兜底：个别路径只发 didHide 未发 willHide
           if (lastShowAtRef.current >= openedAtRef.current) closeInput(true);
         }
       }),
@@ -460,21 +576,37 @@ const CommentInputSheet = forwardRef<
       subs.forEach(s => s.remove());
       clearOpenTimers();
     };
-  }, [clearOpenTimers, closeInput, iosKbHeight, syncIosKeyboardFrame]);
+  }, [
+    clearOpenTimers,
+    closeInput,
+    iosKbHeight,
+    kbConfirmedOpenSV,
+    syncIosKeyboardFrame,
+  ]);
 
-  /** Android 键盘被系统侧收起（CLOSING 第一帧回调）：随键盘同步关闭输入浮层 */
-  const handleAndroidKeyboardClosing = useCallback(() => {
-    if (Platform.OS !== 'android') return;
-    if (!visibleRef.current || isClosingRef.current) return;
-    // 若本次 open 后键盘从未在本会话升起（上一轮的 CLOSING 残留回调），不关闭新会话
-    if (
-      kbShownSeqRef.current !== openSessionRef.current &&
-      !Keyboard.isVisible()
-    ) {
-      return;
-    }
-    closeInput(true);
-  }, [closeInput]);
+  /** Android 键盘被系统侧收起（UI 线程确认高度曲线收到底）：携带会话编号严格匹配当前会话后同步关闭 */
+  const handleAndroidKeyboardDismissed = useCallback(
+    (sid: number) => {
+      if (Platform.OS !== 'android') return;
+      if (sid !== openSessionRef.current) return;
+      if (!visibleRef.current || isClosingRef.current) return;
+      closeInput(true);
+    },
+    [closeInput],
+  );
+
+  const handleAndroidCardLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const h = e.nativeEvent.layout.height;
+      if (h <= 0) return;
+      cardHeightSV.value = h;
+      // 未打开/未在关闭动画时，直接把隐藏位移收紧到「卡片高 + 24」，刚好完全移出屏幕底部
+      if (!visibleRef.current && !isClosingRef.current) {
+        hiddenOffset.value = h + ANDROID_CLOSED_EXTRA;
+      }
+    },
+    [cardHeightSV, hiddenOffset],
+  );
 
   const handleOverlayLayout = useCallback(
     (e: LayoutChangeEvent) => {
@@ -531,7 +663,9 @@ const CommentInputSheet = forwardRef<
     opacity: backdropProgress.value * BACKDROP_OPACITY,
   }));
   const hiddenOffsetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: hiddenOffset.value }],
+    // 钳制 ≥0：withTiming 首帧 runtime 偶发为负时 easing 可能产出负 progress，
+    // 保证卡片底边屏幕坐标 = screenBottom - keyboard.height + hiddenOffset 恒不低于键盘顶
+    transform: [{ translateY: Math.max(0, hiddenOffset.value) }],
   }));
   // iOS 遮罩底边与卡片底边/键盘顶边逐帧对齐：不把键盘区域压暗、不干扰玻璃键盘底色
   const backdropHeightStyle = useAnimatedStyle(() => ({
@@ -540,6 +674,8 @@ const CommentInputSheet = forwardRef<
       overlayHeightSV.value - iosKbHeight.value + dragOffset.value,
     ),
   }));
+
+  const backdropActive = visible || (Platform.OS === 'android' && isExiting);
 
   const cardBody = (
     <>
@@ -583,7 +719,7 @@ const CommentInputSheet = forwardRef<
       onLayout={Platform.OS === 'ios' ? handleOverlayLayout : undefined}
     >
       <Animated.View
-        pointerEvents={visible ? 'auto' : 'none'}
+        pointerEvents={backdropActive ? 'auto' : 'none'}
         style={[
           Platform.OS === 'ios' ? styles.backdropClip : StyleSheet.absoluteFill,
           Platform.OS === 'ios' && backdropHeightStyle,
@@ -594,13 +730,19 @@ const CommentInputSheet = forwardRef<
         >
           <Pressable
             style={StyleSheet.absoluteFill}
-            onPress={() => closeInput(false)}
+            onPress={() => {
+              // 关闭动画期间只拦截触摸不重复 closeInput，也不穿透给底层详情页
+              if (visibleRef.current) closeInput(false);
+            }}
           />
         </Animated.View>
       </Animated.View>
-      {/* 卡片槽位：常驻 box-none，仅在外层叠加 translateY 移出屏幕外；内部输入框容器永不改 pointerEvents/透明度 */}
+      {/* 卡片槽位：安卓关闭/关闭动画中 pointerEvents='none'（仅跳过触摸命中，不影响 focus/原生可见性），
+          让重开点击立刻穿透滑出中的卡片直达底部按钮；iOS 恒为 box-none */}
       <Animated.View
-        pointerEvents="box-none"
+        pointerEvents={
+          Platform.OS === 'android' && !visible ? 'none' : 'box-none'
+        }
         style={[styles.cardSlot, hiddenOffsetStyle]}
       >
         {Platform.OS === 'ios' ? (
@@ -611,7 +753,10 @@ const CommentInputSheet = forwardRef<
           <AndroidKeyboardCard
             dragOffset={dragOffset}
             kbHeightMirror={kbHeightSV}
-            onClosing={handleAndroidKeyboardClosing}
+            sessionMirror={kbSessionSV}
+            confirmedOpenMirror={kbConfirmedOpenSV}
+            onKeyboardDismissed={handleAndroidKeyboardDismissed}
+            onCardLayout={handleAndroidCardLayout}
           >
             {cardBody}
           </AndroidKeyboardCard>
