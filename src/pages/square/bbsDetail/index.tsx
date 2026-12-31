@@ -838,7 +838,7 @@ export default function BbsDetail() {
           setComments(prev => (page === 1 ? mapped : [...prev, ...mapped]));
           setCommentPage(page);
           setCommentPages(res.data?.pages || 1);
-          setCommentCount(res.data?.total ?? 0);
+          if (res.data?.commentCount != null) setCommentCount(res.data.commentCount);
         })
         .catch(() => { });
     },
@@ -1404,6 +1404,7 @@ export default function BbsDetail() {
         }
 
         setDetail(d);
+        setCommentCount(res.data?.commentCount ?? 0);
         setAiInsight(res.data?.aiInsight ?? []);
         setLiked(d.isLiked);
         setFaved(d.isFaved);

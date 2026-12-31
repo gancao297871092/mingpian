@@ -678,9 +678,9 @@ export namespace API {
     export function add(data: { bbsId: number; parentId?: number; replyToUserId?: number; replyToCommentId?: number; content: string }) {
       return request.post<any>('/bbs/comment/publish', data);
     }
-    /** 一级评论分页（置顶+权重排序，含前3条二级预览） */
+    /** total 仅用于一级分页，commentCount 包含全部有效二级回复。 */
     export function list(params: { bbsId: number; pageNum?: number; pageSize?: number }) {
-      return request.get<{ list: any[]; total: number; pageNum: number; pages: number }>(
+      return request.get<{ list: any[]; total: number; commentCount: number; pageNum: number; pages: number }>(
         '/bbs/comment/list',
         { params },
       );
