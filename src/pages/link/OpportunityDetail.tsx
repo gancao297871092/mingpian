@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeView from '@/components/SafeView';
 import ShareSheet, { type ShareSheetHandle } from '@/components/ShareSheet';
 import { API } from '@/api';
-import type { LinkBasisItem, LinkOpportunityDetail } from '@/api';
+import type { LinkBasisItem, LinkDirectionSection, LinkOpportunityDetail } from '@/api';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import type { RootStackParamList } from '@/route/map';
 import { splitAnalysis } from './linkFormat';
@@ -30,6 +30,8 @@ interface OpportunityView {
   title: string;
   stage: string;
   analysis: string;
+  /** 结构化分节（有值优先渲染；与方向详情一致：• 粗体黑标题 + 灰正文，节间空一行） */
+  sections: LinkDirectionSection[];
   evidences: LinkBasisItem[];
   companyName: string;
   companyLogo?: string;
@@ -43,6 +45,7 @@ const EMPTY: OpportunityView = {
   title: '',
   stage: '',
   analysis: '',
+  sections: [],
   evidences: [],
   companyName: '',
 };
@@ -69,6 +72,7 @@ export default function OpportunityDetail() {
         title: opp.title ?? '',
         stage: detail.stage ?? '',
         analysis: opp.aiAnalysis ?? '',
+        sections: detail.sections ?? [],
         evidences: detail.basisList ?? [],
         companyName: detail.company?.name ?? '',
         companyLogo: detail.company?.avatar || undefined,
@@ -139,8 +143,21 @@ export default function OpportunityDetail() {
             contentFit="cover"
           />
           <View style={styles.analysisCard}>
-            {!!analysis.lead && <Text style={styles.analysisLead}>{analysis.lead}</Text>}
-            {!!analysis.body && <Text style={styles.analysisBody}>{analysis.body}</Text>}
+            {data.sections.length > 0 ? (
+              // 结构化分节渲染（参考方向详情：• 粗体黑标题 + 灰正文，节间距=一空行 24）
+              data.sections.map((sec, i) => (
+                <View key={`${sec.title}-${i}`} style={i > 0 ? styles.sectionItem : undefined}>
+                  <Text style={styles.sectionTitle}>• {sec.title}</Text>
+                  {!!sec.content && <Text style={styles.sectionContent}>{sec.content}</Text>}
+                </View>
+              ))
+            ) : (
+              // 历史数据无 sections 时回退 aiAnalysis 纯文本（引导句 + 正文）
+              <>
+                {!!analysis.lead && <Text style={styles.analysisLead}>{analysis.lead}</Text>}
+                {!!analysis.body && <Text style={styles.analysisBody}>{analysis.body}</Text>}
+              </>
+            )}
           </View>
         </View>
 
@@ -375,6 +392,21 @@ const styles = StyleSheet.create({
   },
   analysisBody: {
     marginTop: scaleSizeH(10),
+    fontSize: setSpText(14),
+    lineHeight: setSpText(24),
+    color: TEXT_SUB,
+  },
+  /** 商机分析分节（与方向详情一致：14px/24，标题粗体黑，正文灰 #6C6C6C，节间空一行） */
+  sectionItem: {
+    marginTop: scaleSizeH(24),
+  },
+  sectionTitle: {
+    fontSize: setSpText(14),
+    lineHeight: setSpText(24),
+    fontWeight: '600',
+    color: '#000000',
+  },
+  sectionContent: {
     fontSize: setSpText(14),
     lineHeight: setSpText(24),
     color: TEXT_SUB,

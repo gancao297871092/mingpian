@@ -1052,6 +1052,8 @@ export namespace API {
         totalLimit?: number;
         /** 同 totalLimit */
         currentLimit?: number;
+        /** 免费上限（固定 3，扩容后不变） */
+        freeLimit?: number;
       }
       /** 运营者席位列表（含空置席位与配额字段） */
       export function list() {
@@ -1634,6 +1636,8 @@ export interface LinkOpportunityDetail {
   relBbsList?: any[];
   basisList?: LinkBasisItem[];
   matchCount?: number;
+  /** 结构化商机分析分节（有值时优先于 aiAnalysis 渲染，与方向详情 sections 口径一致） */
+  sections?: LinkDirectionSection[];
 }
 
 export interface LinkDirection {
@@ -1836,8 +1840,14 @@ export interface LinkLead {
   /** 1意向书 / 2信号 / 3广场 / 4官网 / 5匹配 */
   source?: number;
   sourceId?: number;
-  /** source=2(信号) 时=来源信号标题（我方信号/对方信号，合作中心卡片展示用；后端待补充下发） */
+  /** source=2(信号) 时=来源信号标题（我方信号/对方信号，合作中心/合作池卡片展示用） */
   sourceSignalTitle?: string;
+  /** 我方信号触达的投放明细 ID（非空即为我方触达行，企业名脱敏；对方申请行为空） */
+  deliveryId?: number | null;
+  /** 我方信号触达的来源信号 ID（wq_signal.id） */
+  signalId?: number | null;
+  /** 我方信号触达关联的合作意向书 ID（wq_cooperation_intent.id，未生成时为空） */
+  intentId?: number | null;
   targetCpId?: number;
   targetUserId?: number;
   title?: string;
@@ -1852,6 +1862,10 @@ export interface LinkLead {
 
 export interface LinkLeadItem {
   lead: LinkLead;
+  /** 我方触达行（pageCooperation 投递行）额外下发的顶层字段，同 lead.deliveryId/signalId/intentId */
+  deliveryId?: number | null;
+  signalId?: number | null;
+  intentId?: number | null;
   contactStage?: string;
   targetCompanyName?: string;
   targetCompanyLogo?: string;
@@ -1873,6 +1887,10 @@ export interface LinkLeadDetail {
 /** 企业合作池项（/lead/pool） */
 export interface LinkLeadPoolItem {
   lead: LinkLead;
+  /** 我方触达行（docked 中 deliveryId 非空）额外下发的顶层字段；对方申请行为空 */
+  deliveryId?: number | null;
+  signalId?: number | null;
+  intentId?: number | null;
   /** 已对接时=接手人姓名，待接手=null */
   ownerUserName?: string | null;
   targetCompanyName?: string;

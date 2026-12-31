@@ -209,7 +209,7 @@ export default function TouchTaskDetail() {
                     style={styles.capBtn}
                     onPress={() => {
                       if (detail.signalId != null) {
-                        navigation.navigate('cooperationIntentView', { signalId: String(detail.signalId) });
+                        navigation.navigate('cooperationIntentView', { signalId: String(detail.signalId), showShare: true });
                       }
                     }}
                   >

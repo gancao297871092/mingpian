@@ -39,8 +39,14 @@ interface OpportunityItem {
   message?: string;
   actionText?: string;
   actionTone?: 'light' | 'solid';
-  /** 来源单据：意向书 ID（source=1） */
+  /** 意向书 ID（source=1 取 lead.sourceId；我方信号触达行取后端下发的 intentId） */
   intentId?: number;
+  /** 我方信号触达的来源信号 ID（intentId 为空时兜底按信号预览合作意向书） */
+  signalId?: number;
+  /** 我方信号触达的投放明细 ID（分享链接透传用） */
+  deliveryId?: number;
+  /** 已对接未同意时在方式标签后追加「等待对方」（原型批注） */
+  showWaitingTag?: boolean;
   /** 线索 ID（接手/沟通等后续动作） */
   leadId?: number;
   /** 沟通对象用户 ID（「继续沟通」跳留言会话） */
@@ -49,44 +55,42 @@ interface OpportunityItem {
 }
 
 /**
- * 线索来源 → 卡片标签。
+ * 方式标签（设计口径：只有「我方触达」和「对方申请」，没有「信号匹配」）。
+ * pool（企业合作池）：deliveryId 非空=我方运营号发出的信号触达 →「我方触达」；对方发来并入池的申请 →「对方申请」。
  * mine（合作中心）：pool=1 是企业池接手来的（对方发来的）→「对方申请」；其余我方发出的 →「我方触达」。
- * pool（企业合作池）：source=1 意向书 →「对方申请」，source=2 信号 →「信号匹配」。
  */
-function sourceLabel(source: number | undefined, topTab: TopTab, pool?: number): string {
-  if (topTab === 'mine') {
-    return pool === 1 ? '对方申请' : '我方触达';
-  }
-  if (source === 1) return '对方申请';
-  if (source === 2) return '信号匹配';
-  if (source === 5) return '平台匹配';
-  if (source === 3) return '广场';
-  if (source === 4) return '官网';
-  return '对方申请';
+function sourceLabel(isOurTouch: boolean): string {
+  return isOurTouch ? '我方触达' : '对方申请';
 }
 
-/** 合作池卡片：本企业收到的合作机会（对方企业视角） */
+/** 合作池卡片：待接手=本企业收到的申请；已对接=我方触达（deliveryId 非空，脱敏）+ 已接手的对方申请（明文） */
 function toPoolItem(item: LinkLeadPoolItem, sub: PoolSub): OpportunityItem {
   const lead: LinkLead = item.lead ?? ({} as LinkLead);
+  const deliveryId = item.deliveryId ?? lead.deliveryId ?? undefined;
+  const signalId = item.signalId ?? lead.signalId ?? undefined;
+  const isOurTouch = deliveryId != null || Number(lead.pool) === 0;
+  const signalTitle = lead.sourceSignalTitle || lead.title || '';
   return {
-    id: String(lead.id),
-    leadId: lead.id,
+    // 我方触达行可能尚未生成 wq_lead（lead.id 为 null），优先用 deliveryId 保证 key 唯一
+    id: deliveryId != null ? `delivery_${deliveryId}` : `lead_${lead.id ?? ''}`,
+    leadId: lead.id ?? undefined,
     company: item.targetCompanyName || lead.title || '合作企业',
     logo: item.targetCompanyLogo || undefined,
     badge: companyBadgeOf(item.targetCompanyKind, item.targetCompanyLocationVerified),
     sub: item.targetCompanyTypes || '',
     statusTag: sub === 'docked' ? (item.ownerUserName ? `${item.ownerUserName}负责` : '已对接') : '待接手',
     statusTone: 'blue',
-    sourceTag: sourceLabel(lead.source, 'pool', lead.pool),
+    sourceTag: sourceLabel(isOurTouch),
+    showWaitingTag: sub === 'docked' && Number(lead.status ?? 0) === 0,
     timeTag: formatRelativeTime(lead.updateTime || lead.createTime),
-    message: lead.sourceSignalTitle
-      ? `对方正在寻找「${lead.sourceSignalTitle}」开展合作，您可能符合其合作方向。`
-      : sub === 'pending'
-        ? `对方希望就「${lead.title || '合作方向'}」开展合作，您可能符合其合作方向。`
-        : `来源：${sourceLabel(lead.source, 'pool')} · ${lead.title || '合作机会'}`,
-    actionText: sub === 'pending' ? '查看详情' : undefined, // 已对接暂不调详情（产品口径 2026-10-30）
+    message: isOurTouch
+      ? `来源信号：${signalTitle || '合作信号'}`
+      : `对方正在寻找「${signalTitle || '合作机会'}」开展合作，您可能符合其合作方向。`,
+    actionText: sub === 'pending' ? '查看详情' : undefined, // 已对接仅作企业内部台账，无按钮（产品口径/原型批注）
     actionTone: 'light',
-    intentId: lead.source === 1 ? lead.sourceId : undefined,
+    intentId: (lead.source === 1 ? lead.sourceId : item.intentId ?? lead.intentId) ?? undefined,
+    signalId,
+    deliveryId,
   };
 }
 
@@ -97,6 +101,10 @@ function toMineItem(item: LinkLeadItem, sub: MineSub): OpportunityItem {
   const isConnected = lead.status === 3;
   /** 对方发来的（企业池接手，pool=1）；否则我方发出的 */
   const isPeerApply = lead.pool === 1;
+  const deliveryId = item.deliveryId ?? lead.deliveryId ?? undefined;
+  const signalId = item.signalId ?? lead.signalId ?? undefined;
+  // 信号触达行 lead.source=2 且 lead.sourceId 是信号回应 ID（未回应时为 null），意向书 ID 须读下发的 intentId
+  const intentId = (item.intentId ?? lead.intentId ?? (lead.source === 1 ? lead.sourceId : undefined)) ?? undefined;
   let message: string | undefined;
   if (isPeerApply) {
     // 对方发来的：显示对方信号标题（来源信号）
@@ -110,20 +118,22 @@ function toMineItem(item: LinkLeadItem, sub: MineSub): OpportunityItem {
     message = '你已向对方发送合作申请，等待对方查看并回应。';
   }
   return {
-    id: String(lead.id),
-    leadId: lead.id,
+    id: deliveryId != null ? `delivery_${deliveryId}` : `lead_${lead.id ?? ''}`,
+    leadId: lead.id ?? undefined,
     company: item.targetCompanyName || lead.title || '合作企业',
     logo: item.targetCompanyLogo || undefined,
     badge: companyBadgeOf(item.targetCompanyKind, item.targetCompanyLocationVerified),
     sub: isConnected ? `${stage ?? '待联系'}` : item.targetCompanyTypes || '',
     statusTag: sub === 'waiting' ? '等待对方' : '沟通中',
     statusTone: 'blue',
-    sourceTag: sourceLabel(lead.source, 'mine', lead.pool),
+    sourceTag: sourceLabel(!isPeerApply),
     timeTag: formatRelativeTime(lead.updateTime || lead.createTime),
     message,
     actionText: sub === 'waiting' ? '查看申请' : '继续沟通',
     actionTone: 'solid',
-    intentId: lead.source === 1 ? lead.sourceId : undefined,
+    intentId,
+    signalId,
+    deliveryId,
     peerUserId: lead.targetUserId ?? undefined,
     contactStage: stage,
   };
@@ -178,6 +188,11 @@ function OpportunityCard({ item }: { item: OpportunityItem }) {
         <View style={[styles.tag, styles.tagBlue]}>
           <Text style={[styles.tagText, styles.tagTextBlue]}>{item.sourceTag}</Text>
         </View>
+        {!!item.showWaitingTag && (
+          <View style={[styles.tag, styles.tagBlue]}>
+            <Text style={[styles.tagText, styles.tagTextBlue]}>等待对方</Text>
+          </View>
+        )}
         {!!item.timeTag && (
           <View style={[styles.tag, styles.tagGray]}>
             <Text style={[styles.tagText, styles.tagTextGray]}>{item.timeTag}</Text>
@@ -191,9 +206,21 @@ function OpportunityCard({ item }: { item: OpportunityItem }) {
           style={[styles.cardBtn, item.actionTone === 'solid' ? styles.cardBtnSolid : styles.cardBtnLight]}
           onPress={() => {
             if (item.actionText === '查看详情' || item.actionText === '查看申请') {
+              const isApply = item.actionText === '查看申请';
               if (item.intentId) {
                 // 原型批注：仅「等待对方」（查看申请）来源显示意向书分享按钮
-                navigation.navigate('cooperationIntentView', { intentId: item.intentId, showShare: item.actionText === '查看申请' });
+                navigation.navigate('cooperationIntentView', {
+                  intentId: item.intentId,
+                  showShare: isApply,
+                  ...(item.deliveryId ? { deliveryId: item.deliveryId } : {}),
+                });
+              } else if (isApply && item.signalId) {
+                // 历史触达尚未生成意向书时，按来源信号预览合作意向书（本人发出的信号，有权限查看）
+                navigation.navigate('cooperationIntentView', {
+                  signalId: String(item.signalId),
+                  showShare: true,
+                  ...(item.deliveryId ? { deliveryId: item.deliveryId } : {}),
+                });
               } else {
                 console.log('go: 线索详情', item.leadId);
               }

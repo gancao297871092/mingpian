@@ -203,7 +203,20 @@ class ReactNativeDelegate: ExpoReactNativeFactoryDelegate {
   override func bundleURL() -> URL? {
 #if DEBUG
     // dev server 固定 8082（与 Android / npm start 统一）
-    RCTBundleURLProvider.sharedSettings().jsLocation = "localhost:8082"
+    // 真机的 localhost 指向手机自身，用打包脚本写入 ip.txt 的 Mac 局域网 IP + 8082
+    var devServerLocation = "localhost:8082"
+#if !targetEnvironment(simulator)
+    if let ipPath = Bundle.main.path(forResource: "ip", ofType: "txt"),
+      let ip = try? String(contentsOfFile: ipPath, encoding: .utf8)
+        .trimmingCharacters(in: .whitespacesAndNewlines),
+      !ip.isEmpty
+    {
+      devServerLocation = "\(ip):8082"
+    } else {
+      devServerLocation = "192.168.110.44:8082"
+    }
+#endif
+    RCTBundleURLProvider.sharedSettings().jsLocation = devServerLocation
     return RCTBundleURLProvider.sharedSettings().jsBundleURL(forBundleRoot: "index")
 #else
     return Bundle.main.url(forResource: "main", withExtension: "jsbundle")

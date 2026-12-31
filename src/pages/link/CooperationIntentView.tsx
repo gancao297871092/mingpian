@@ -252,8 +252,11 @@ export default function CooperationIntentView() {
   }, [declineOther, declineReason, onRespond]);
 
   const targetIntentId = intentId ?? data.intentId;
-  /** 正式意向书按 intentId 分享；信号进展/草稿预览（仅 signalId）按 signalId 分享只读模板预览 */
-  const canShare = !!(targetIntentId || signalId);
+  /**
+   * 分享按钮显隐（原型批注：仅从「合作中心-等待对方」「我的信号-查看进展」「触达待办-任务详情」跳入时显示）：
+   * 由来源页显式传 showShare=true；正式意向书按 intentId 分享，信号预览（仅 signalId）按 signalId 分享。
+   */
+  const canShare = route.params?.showShare === true && !!(targetIntentId || signalId);
 
   const onShare = useCallback(() => {
     if (!targetIntentId && !signalId) return;

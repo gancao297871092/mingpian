@@ -55,7 +55,8 @@ import WebsiteShare from './WebsiteShare';
 const GLL_TEAL = '#008781';
 const PAGE_BG = GLL_TEAL;
 const HERO_BG = require('@/assets/company-website/gll-hero-bg.jpg');
-const GOLD_CERT_ICON = require('@/assets/badge/cert_gold.png');
+const CERT_BLUE_ICON = require('@/assets/badge/cert_blue.png');
+const CERT_GOLD_ICON = require('@/assets/badge/cert_gold.png');
 /** Figma Rectangle 559 imageTransform：节点纵向 0..1 映射到原图 UV 0.303252..0.999174（横向 0..1 不变） */
 const HERO_IMG_V0 = 0.3032520115375519;
 const HERO_IMG_V_SPAN = 0.6959219574928284;
@@ -784,7 +785,7 @@ export default function WebsiteGreenland({ cpId, data }: WebsiteGreenlandProps) 
   // 头部卡片（与格陵兰设计稿一致，onLayout 幂等回传父级尺寸）
   const headerCards = (
     <>
-      {/* Logo + 企业名 + 金色认证标（figma Group 243 + Frame 992） */}
+      {/* Logo + 企业名 + 认证标（金V=实地核查 LOCATION / 蓝V=基础认证，与企业主页口径一致） */}
       <View style={styles.logoRow}>
         <View style={styles.logoWrap}>
           {data?.avatar ? (
@@ -811,7 +812,7 @@ export default function WebsiteGreenland({ cpId, data }: WebsiteGreenlandProps) 
             accessibilityRole="button"
             accessibilityLabel="查看企业认证信息"
           >
-            <AppImage source={GOLD_CERT_ICON} style={styles.certIcon} contentFit="contain" />
+            <AppImage source={locationVerified ? CERT_GOLD_ICON : CERT_BLUE_ICON} style={styles.certIcon} contentFit="contain" />
           </TouchableOpacity>
         </View>
       </View>
@@ -1005,6 +1006,14 @@ export default function WebsiteGreenland({ cpId, data }: WebsiteGreenlandProps) 
               end={{ x: 0.5, y: 1 }}
               style={StyleSheet.absoluteFill}
             />
+            {/* 还原 Figma Rectangle 557 Alpha 蒙版：0~61.62% 不透明，61.62%~97.77% 线性渐隐融入 #008781 底色，消除底部硬切线 */}
+            <LinearGradient
+              colors={['rgba(0,135,129,0)', 'rgba(0,135,129,0)', 'rgba(0,135,129,0.98)', PAGE_BG]}
+              locations={[0, 0.6162, 0.9777, 1]}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
           </View>
 
           <View
@@ -1108,7 +1117,7 @@ export default function WebsiteGreenland({ cpId, data }: WebsiteGreenlandProps) 
       <ContactSheet ref={contactRef} contacts={contacts} />
       <CertCompanySheet
         ref={certSheetRef}
-        gold
+        gold={locationVerified}
         since={locationVerified ? data?.locationAuthTime : data?.checkTime}
       />
 

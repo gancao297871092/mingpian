@@ -26,8 +26,8 @@ const GRAY = '#6C6C6C';
 const GREEN = '#36BE69';
 
 /**
- * 运营号免费上限兜底值（wq_company.operator_limit 默认 3）。
- * 正常以 /company/operator/list 返回的 currentLimit 为准，常量仅接口异常时兜底。
+ * 运营号免费上限兜底值（后端 freeLimit 恒为 3）。
+ * 免费上限展示以 /company/operator/list 返回的 freeLimit 为准，常量仅接口异常/加载前兜底。
  */
 const DEFAULT_OPERATOR_LIMIT = 3;
 
@@ -134,6 +134,7 @@ export default function CompanyOperators() {
 
   const [list, setList] = useState<OperatorItem[]>([]);
   const [limit, setLimit] = useState(DEFAULT_OPERATOR_LIMIT);
+  const [freeLimit, setFreeLimit] = useState(DEFAULT_OPERATOR_LIMIT);
   const [loaded, setLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const butlerRef = useRef<BottomSheetModal>(null);
@@ -150,6 +151,7 @@ export default function CompanyOperators() {
         if (res.code === '200') {
           setList(res.data?.list ?? []);
           if (res.data?.currentLimit) setLimit(res.data.currentLimit);
+          if (res.data?.freeLimit) setFreeLimit(res.data.freeLimit);
         }
       })
       .catch(() => {
@@ -171,6 +173,7 @@ export default function CompanyOperators() {
     }, [isMasterOperator, load, navigation]),
   );
 
+  // 已创建席位数（含超管席位与空置席位，与原型「已创建 / 上限」及后端配额口径一致）
   const used = list.length;
   const isFull = used >= limit;
   /** 我的超管席位（移交超管的 from；当前登录影子号自己的席位） */
@@ -407,7 +410,7 @@ export default function CompanyOperators() {
           <View style={styles.quotaBarBg}>
             <View style={[styles.quotaBarFill, { width: `${Math.min((used / limit) * 100, 100)}%` }]} />
           </View>
-          <Text style={styles.quotaTip}>免费上限 {limit} 个，扩容需联系管家由平台后台调整</Text>
+          <Text style={styles.quotaTip}>免费上限 {freeLimit} 个，扩容需联系管家由平台后台调整</Text>
         </View>
 
         {/* 席位列表（第一张白卡向上压住蓝卡 23px，figma 层叠设计） */}

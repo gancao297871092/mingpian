@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   PanResponder,
+  Platform,
   RefreshControl,
   StatusBar,
   StyleSheet,
@@ -22,6 +23,7 @@ import Reanimated, {
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
@@ -40,7 +42,7 @@ import { CompanyVBadge } from '@/components/badge/UserBadge';
 import { CertCompanySheet } from '@/components/badge/CertSheets';
 import CompanyPostList from './CompanyPostList';
 import CompanyGallery from './CompanyGallery';
-import { openNavigation } from '@/pages/company/website/common';
+import { mediaThumb, openNavigation } from '@/pages/company/website/common';
 import { ChevronDownIcon, ShareIcon } from '@/pages/company/website/icons';
 import ShareSheet, { type ShareSheetHandle } from '@/components/ShareSheet';
 
@@ -350,6 +352,7 @@ export default function CompanyPage() {
   const [tabBarH, setTabBarH] = useState(0);
   const [tabLayouts, setTabLayouts] = useState<{ x: number; w: number }[]>([]);
   const scrollY = useSharedValue(0);
+  const headerPull = useSharedValue(0);
   const stickyYSV = useSharedValue(0);
   const activeIndexSV = useSharedValue(0);
   const scrollX = useRef(new Animated.Value(0)).current;
@@ -546,31 +549,42 @@ export default function CompanyPage() {
     [onStickyChange],
   );
 
+  // iOS 的 scrollTo 在页顶会被截到 0，超出部分只做视觉回弹，不写入各 tab 的滚动位置。
+  const releaseHeaderPull = () => {
+    if (Platform.OS === 'ios') {
+      headerPull.value = withSpring(0, { stiffness: 260, damping: 30, overshootClamping: true });
+    }
+  };
+  const pullStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: headerPull.value }],
+  }));
+
   /** 头部悬浮层手势：纵向拖动转发给当前 tab 页滚动（带动头部收起）；横向留给 banner 轮播/pager */
   const headerPan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 5 && Math.abs(g.dy) > Math.abs(g.dx),
       onPanResponderGrant: () => {
-        dragStartY.current = pageYsRef.current[TAB_KEYS[activeIndexRef.current]] || 0;
+        dragStartY.current = Math.max(pageYsRef.current[TAB_KEYS[activeIndexRef.current]], 0);
       },
       onPanResponderMove: (_e, g) => {
         const ref = pageRefs.current[TAB_KEYS[activeIndexRef.current]];
-        ref?.scrollTo({ y: Math.max(dragStartY.current - g.dy, 0), animated: false });
+        const y = dragStartY.current - g.dy;
+        if (Platform.OS === 'ios') {
+          const distance = Math.max(-y, 0) * 0.55;
+          headerPull.value = bannerH * distance / (bannerH + distance);
+        }
+        ref?.scrollTo({ y: Math.max(y, 0), animated: false });
       },
+      onPanResponderRelease: releaseHeaderPull,
+      onPanResponderTerminate: releaseHeaderPull,
     }),
   ).current;
 
   // banner 下拉回弹拉伸（原生驱动之外用 Reanimated 共享值）
-  const bannerStretch = useAnimatedStyle(() => ({
-    transform: [
-      {
-        translateY: interpolate(scrollY.value, [-bannerH, 0], [-bannerH / 2, 0], Extrapolation.CLAMP),
-      },
-      {
-        scale: interpolate(scrollY.value, [-bannerH, 0], [2, 1], Extrapolation.CLAMP),
-      },
-    ],
-  }));
+  const bannerStretch = useAnimatedStyle(() => {
+    const stretch = Math.min(Math.max(-scrollY.value, 0) + headerPull.value, bannerH);
+    return { transform: [{ translateY: -stretch / 2 }, { scale: 1 + stretch / bannerH }] };
+  });
 
   /** 头部+tab 栏悬浮层：随当前 tab 滚动 1:1 平移，吸顶后 tab 栏钉在名称栏下方（对齐官网 collapseStyle） */
   const headerFloatStyle = useAnimatedStyle(() => ({
@@ -599,8 +613,9 @@ export default function CompanyPage() {
       : 0;
 
   // ---- 业务数据派生 ----
+  // 视频条目 mdUrl 是 .mp4 播放地址，直接喂 AppImage 在 iOS 上显示不出来；用 mediaThumb 取视频截帧封面（图片原图直出）
   const medias: string[] = (data?.mediaLinkList || [])
-    .map((o: any) => o?.media?.mdUrl || o?.mdUrl)
+    .map((o: any) => mediaThumb(o))
     .filter(Boolean);
   const tags: string[] = (data?.propertyTags || '').split(',').filter(Boolean);
   /** 企业认证类型 code 列表（与小程序/官网页同口径） */
@@ -703,8 +718,8 @@ export default function CompanyPage() {
 
   return (
     <SafeView backgroundColor="#F6F7FB">
-      <View
-        style={styles.flex1}
+      <Reanimated.View
+        style={[styles.flex1, pullStyle]}
         onLayout={(e) => {
           viewportHRef.current = e.nativeEvent.layout.height;
           setContentH(e.nativeEvent.layout.height);
@@ -887,39 +902,39 @@ export default function CompanyPage() {
             <View style={styles.tabsDivider} />
           </Animated.View>
         </Reanimated.View>
+      </Reanimated.View>
 
-        {/* 吸顶名称栏：状态栏占位 + 企业名称，吸顶瞬间从顶部滑入（对齐官网 nickOverlay） */}
-        <Reanimated.View style={[styles.nickOverlay, nickOverlayStyle]} pointerEvents="none">
-          <View style={{ height: insets.top }} />
-          <View style={styles.stickyNickInner}>
-            <Text style={styles.stickyName} numberOfLines={1}>
-              {data?.name || ''}
-            </Text>
-          </View>
-        </Reanimated.View>
+      {/* 吸顶名称栏独立于下拉位移，避免隐藏的白底被拖入屏幕。 */}
+      <Reanimated.View style={[styles.nickOverlay, nickOverlayStyle]} pointerEvents="none">
+        <View style={{ height: insets.top }} />
+        <View style={styles.stickyNickInner}>
+          <Text style={styles.stickyName} numberOfLines={1}>
+            {data?.name || ''}
+          </Text>
+        </View>
+      </Reanimated.View>
 
-        {/* 悬浮返回按钮（固定不动，名称栏吸顶滑入到其下方；吸顶后白底转黑箭头去底色，对齐官网 BackCircle） */}
-        <View pointerEvents="box-none" style={[styles.navOverlay, { paddingTop: insets.top }]}>
-          <View style={styles.navOverlayRow} pointerEvents="box-none">
-            <TouchableOpacity
-              activeOpacity={0.7}
-              hitSlop={8}
-              style={[styles.backCircle, barDark && styles.backCircleOnSticky]}
-              onPress={() => navigation.goBack()}
-            >
-              <BackArrowIcon size={20} color={barDark ? '#000000' : '#1A1A1A'} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="分享企业主页"
-              style={[styles.backCircle, barDark && styles.backCircleOnSticky]}
-              onPress={() => shareSheetRef.current?.present()}
-            >
-              <ShareIcon size={18} color="#1A1A1A" />
-            </TouchableOpacity>
-          </View>
+      {/* 返回和分享按钮固定在屏幕顶部，不跟随页面下拉。 */}
+      <View pointerEvents="box-none" style={[styles.navOverlay, { paddingTop: insets.top }]}>
+        <View style={styles.navOverlayRow} pointerEvents="box-none">
+          <TouchableOpacity
+            activeOpacity={0.7}
+            hitSlop={8}
+            style={[styles.backCircle, barDark && styles.backCircleOnSticky]}
+            onPress={() => navigation.goBack()}
+          >
+            <BackArrowIcon size={20} color={barDark ? '#000000' : '#1A1A1A'} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="分享企业主页"
+            style={[styles.backCircle, barDark && styles.backCircleOnSticky]}
+            onPress={() => shareSheetRef.current?.present()}
+          >
+            <ShareIcon size={18} color="#1A1A1A" />
+          </TouchableOpacity>
         </View>
       </View>
       {/* 「认证企业」弹窗：金V=高级实地认证（时间=实地认证通过时间）/ 蓝V=基础认证（时间=企业认证通过 checkTime）；空则该行隐藏 */}

@@ -293,6 +293,7 @@ function HeaderDone({ onPress }: { onPress: () => void }) {
 export default function LongTextEdit({ route, navigation }: Props) {
   const { initialHtml, insertOnMount, simple, hideTopic, title = '编辑正文' } = route.params || {};
   const quillRef = useRef<QuillEditor>(null!);
+  const editorTouched = useRef(false);
   const [plainLen, setPlainLen] = useState(() => htmlToPlainLen(initialHtml || ''));
   const [panelOpen, setPanelOpen] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -389,32 +390,34 @@ export default function LongTextEdit({ route, navigation }: Props) {
 
   useEffect(() => {
     // 进入页面自动聚焦弹键盘：WebView/quill 桥就绪时间不定（冷启动常 >1s），过早 focus 会被丢弃。
-    // 用 getSelection(true)（聚焦+取选区一体）带超时轮询，直到 quill 响应后停止；带 # 话题入口在聚焦成功后插入。
+    // 先读文档长度，避免提前聚焦到首字。Quill 文末自带一个换行，图片等嵌入内容也占一个位置。
     let cancelled = false;
     let attempts = 0;
     const tryFocus = async () => {
       if (cancelled) return;
       attempts += 1;
       try {
-        await Promise.race([
-          (quillRef.current as any).getSelection(true),
-          new Promise((_, reject) => {
+        const length = await Promise.race([
+          quillRef.current.getLength(),
+          new Promise<never>((_, reject) => {
             setTimeout(() => reject(new Error('quill not ready')), 500);
           }),
         ]);
         if (cancelled) return;
+        const end = Math.max(length - 1, 0);
+        const editor = quillRef.current;
+        // 静默设置初始选区，避免末尾是图片时触发尺寸编辑弹窗。
+        if (!editorTouched.current) editor.setSelection(end, 0, 'silent');
         if (insertOnMount) {
-          const len = await quillRef.current?.getLength().catch(() => 1);
-          quillRef.current?.insertText(Math.max((len ?? 1) - 1, 0), insertOnMount);
+          editor.insertText(end, insertOnMount);
+          if (!editorTouched.current) editor.setSelection(end + insertOnMount.length, 0, 'silent');
         }
-        quillRef.current?.focus();
+        if (!editorTouched.current) editor.focus();
       } catch {
         if (!cancelled && attempts < 8) setTimeout(tryFocus, 500);
       }
     };
-    const timer = setTimeout(() => {
-      void tryFocus();
-    }, 500);
+    const timer = setTimeout(tryFocus, 500);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -684,7 +687,7 @@ export default function LongTextEdit({ route, navigation }: Props) {
   return (
     <SafeView backgroundColor="#fff">
       <Animated.View style={[styles.flex1, { paddingBottom: kbAnim }]}>
-        <View style={styles.scroll}>
+        <View style={styles.scroll} onTouchStart={() => { editorTouched.current = true; }}>
           <QuillEditor
             ref={quillRef}
             initialHtml={initialHtml || '<p><br></p>'}
