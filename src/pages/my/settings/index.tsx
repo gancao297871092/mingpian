@@ -7,6 +7,7 @@ import { Image as ExpoImage } from 'expo-image';
 import Toast from 'react-native-toast-message';
 import SafeView from '@/components/SafeView';
 import { unbindPush } from '@/utils/push';
+import { clearSquareFeedCache } from '@/utils/squareFeedCache';
 import { openSwitchAccount } from '@/components/SwitchAccountSheet';
 import { selectIsOperator, useUserStore } from '@/store/user';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
@@ -65,6 +66,7 @@ export default function Settings() {
       {
         text: '确定',
         onPress: async () => {
+          clearSquareFeedCache();
           await Promise.all([
             ExpoImage.clearMemoryCache().catch(() => false),
             ExpoImage.clearDiskCache().catch(() => false),

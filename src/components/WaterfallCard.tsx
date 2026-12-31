@@ -36,6 +36,8 @@ export const CARD_WIDTH = scaleSizeW(194);
 
 interface CardProps {
   item: WaterfallItem;
+  thumbnailUrl?: string;
+  prioritizeCover?: boolean;
   onToggleLike: (id: string) => void;
   onPress?: (id: string) => void;
   /** 固定图片高度（px），用于横滑区等需要统一尺寸的场景 */
@@ -52,6 +54,8 @@ interface CardProps {
 
 export default function WaterfallCard({
   item,
+  thumbnailUrl,
+  prioritizeCover,
   onToggleLike,
   onPress,
   imageHeightPx,
@@ -60,6 +64,9 @@ export default function WaterfallCard({
   imageWidthPx,
   hideTitle,
 }: CardProps) {
+  const [failedThumb, setFailedThumb] = React.useState<string>();
+  const useThumb = thumbnailUrl && thumbnailUrl !== failedThumb;
+  const cover = useThumb ? thumbnailUrl : item.imageUrl;
   return (
     <TouchableOpacity
       activeOpacity={0.9}
@@ -68,17 +75,18 @@ export default function WaterfallCard({
     >
       {!!item.imageUrl && (
         <AppImage
-          source={{ uri: item.imageUrl }}
+          source={{ uri: cover }}
+          onError={useThumb ? () => setFailedThumb(thumbnailUrl) : undefined}
           style={[
             styles.cardImage,
             imageWidthPx ? { width: imageWidthPx } : null,
             { height: imageHeightPx ?? scaleSizeH(item.imageHeight) },
           ]}
           contentFit="cover"
-          transition={200}
+          transition={prioritizeCover ? 0 : 200}
           cachePolicy="memory-disk"
-          recyclingKey={item.imageUrl}
-          priority="low"
+          recyclingKey={cover}
+          priority={prioritizeCover ? 'high' : 'low'}
         />
       )}
       {item.hasVideo && !!item.imageUrl && (

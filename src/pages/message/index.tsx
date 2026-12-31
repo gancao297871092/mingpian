@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -24,6 +24,11 @@ import Toast from 'react-native-toast-message';
 import SafeView from '@/components/SafeView';
 import EmptyState from '@/components/EmptyState';
 import { useMessageUnreadStore } from '@/store/message';
+import {
+  messageOwner, onPrivateRefresh, privateConversations, reconcileReceipts, useLocalThreads,
+  type PrivateConversation, type PrivateRow,
+} from '@/store/privateMessages';
+import { messageNow } from '@/utils/messageClock';
 import { useUserStore } from '@/store/user';
 import { isPushNotificationEnabled } from '@/native/JPush';
 import { openNotificationSettings } from '@/utils/permission';
@@ -39,6 +44,7 @@ import {
   MsgAvatar,
   PRIMARY,
   RED,
+  SendFailureIcon,
   TEXT_DESC,
   TEXT_MAIN,
   TEXT_SUB,
@@ -77,6 +83,11 @@ const PUSH_BANNER_COOLDOWN = 14 * 24 * 60 * 60 * 1000;
 
 /** 29.消息（私信/互动/系统）：自定义头部压在渐变上，上滑时头部变白底（figma 29.页面上画效果） */
 export default function MessagePage() {
+  const owner = useUserStore(messageOwner);
+  return <MessageCenter key={owner} owner={owner} />;
+}
+
+function MessageCenter({ owner }: { owner: string }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
@@ -149,7 +160,10 @@ export default function MessagePage() {
     openNotificationSettings();
   }, []);
 
-  const [privateList, setPrivateList] = useState<any[]>([]);
+  const [privateRows, setPrivateRows] = useState<PrivateRow[]>([]);
+  const threads = useLocalThreads(owner);
+  const privateList = useMemo(() => privateConversations(privateRows, threads, myId), [privateRows, threads, myId]);
+  const privateRequest = useRef<symbol | null>(null);
   const [privateLoaded, setPrivateLoaded] = useState(false);
   const [summary, setSummary] = useState<Awaited<ReturnType<typeof API.message.interactionSummary>>['data'] | null>(null);
   const [sysList, setSysList] = useState<API.message.SysMessage[]>([]);
@@ -161,15 +175,48 @@ export default function MessagePage() {
 
   // ===== 数据加载 =====
   const loadPrivate = useCallback(async () => {
+    if (!owner) {
+      setPrivateLoaded(true);
+      return;
+    }
+    const seq = Symbol();
+    privateRequest.current = seq;
+    const current = () => privateRequest.current === seq && messageOwner(useUserStore.getState()) === owner;
     try {
-      const res = await API.message.list({ pageNum: 1, pageSize: 50 });
-      setPrivateList(res.data?.list ?? []);
+      // 先展示第一页，再补齐历史会话。草稿可能属于后续页，未读合计也要包含它们。
+      let rows: PrivateRow[] = [];
+      for (let pageNum = 1; current(); pageNum++) {
+        const { data } = await API.message.list({ pageNum, pageSize: 50 });
+        if (!current()) return;
+        const page = data?.list ?? [];
+        for (const row of page) {
+          if (row.clientMsgId) reconcileReceipts(owner, row, [row]);
+        }
+        rows = rows.concat(page);
+        const done = !page.length || rows.length >= (data?.total ?? 0);
+        if (done) setPrivateRows(rows);
+        else if (pageNum === 1) setPrivateRows(prev => page.concat(prev.slice(50)));
+        if (done) break;
+      }
     } catch {
       // 拦截器已提示
     } finally {
-      setPrivateLoaded(true);
+      if (current()) setPrivateLoaded(true);
     }
-  }, []);
+  }, [owner]);
+
+  useEffect(() => {
+    if (!isFocused) return;
+    const unsubscribe = onPrivateRefresh(loadPrivate);
+    const app = AppState.addEventListener('change', state => {
+      if (state === 'active') loadPrivate();
+    });
+    return () => {
+      privateRequest.current = null;
+      unsubscribe();
+      app.remove();
+    };
+  }, [isFocused, loadPrivate]);
 
   const loadSummary = useCallback(async () => {
     try {
@@ -238,7 +285,8 @@ export default function MessagePage() {
     try {
       if (tab === 'private') {
         await API.message.readAllPrivate();
-        setPrivateList(prev => prev.map(it => ({ ...it, noReadCount: 0 })));
+        setPrivateRows(prev => prev.map(it => ({ ...it, noReadCount: 0 })));
+        loadPrivate();
       } else if (tab === 'interaction') {
         await Promise.allSettled([
           API.message.interactionRead({ group: 'comment' }),
@@ -257,25 +305,17 @@ export default function MessagePage() {
     } catch {
       // 后端改造项未上线时静默
     }
-  }, [tab]);
+  }, [tab, loadPrivate]);
 
   // ===== 私信 tab（figma 29）=====
   const renderPrivateItem = useCallback(
-    ({ item }: { item: any }) => {
+    ({ item }: { item: PrivateConversation }) => {
       // 私信列表展示用户昵称（优先昵称/姓名/用户名），不再优先企业名
       const name = item.sendUserNickname || item.sendUserRealName || item.sendUsername || '未知用户';
-      // 名片消息预览：新口径 msgType=2 + 历史 <custom-card> 海报格式，都归一为 [名片]；
-      // 会话列表接口不返回 msgType 时兜底识别 content 形态 `cardId&海报url`（如 458&https://…/cards/…）
-      const content = item.content || '';
-      const isCardMsg =
-        item.msgType === 2 || content.includes('<custom-card>') || /^\d+&https?:\/\//.test(content);
-      const lastContent = isCardMsg ? '[名片]' : content;
-      // 消息摘要前缀（figma 批注 5）：最后一条是我发的且对方已读 → 摘要前加「已读 · 」
-      const peerRead = Number(item.userId) === Number(myId) && item.beMsgStatus === 1;
       return (
         <TouchableOpacity
           activeOpacity={0.7}
-          style={styles.row}
+          style={[styles.row, item.pinned && styles.pinned]}
           onPress={() =>
             // 顺带传入列表已有的昵称/头像，聊天页头部首帧即可展示（接口返回后覆盖）
             navigation.navigate('messageDetail', {
@@ -303,18 +343,22 @@ export default function MessagePage() {
                 }}
               />
             </View>
-            <Text style={styles.rowDesc} numberOfLines={1}>
-              {peerRead ? `已读 · ${lastContent}` : lastContent}
-            </Text>
+            <View style={styles.preview}>
+              {item.kind === 'failed' && <SendFailureIcon />}
+              <Text style={[styles.rowDesc, styles.previewText]} numberOfLines={1} ellipsizeMode="tail">
+                {item.kind === 'draft' && <Text style={styles.draft}>[草稿] </Text>}
+                {item.kind === 'read' && '已读 · '}{item.summary}
+              </Text>
+            </View>
           </View>
           <View style={styles.rowRight}>
-            <Text style={styles.rowTime}>{formatListTime(item.msgTime)}</Text>
+            <Text style={styles.rowTime}>{formatListTime(item.activeAt, new Date(messageNow()))}</Text>
             <UnreadBadge count={item.noReadCount} />
           </View>
         </TouchableOpacity>
       );
     },
-    [navigation, myId],
+    [navigation],
   );
 
   // ===== 互动 tab（figma 30）=====
@@ -473,7 +517,7 @@ export default function MessagePage() {
           <FlatList
             key="private"
             data={privateList}
-            keyExtractor={(item, i) => String(item.msgNumber ?? i)}
+            keyExtractor={item => String(item.jsUserId)}
             renderItem={renderPrivateItem}
             ListEmptyComponent={
               privateLoaded ? emptyNode('暂无私信') : <ActivityIndicator style={styles.loading} color={PRIMARY} />
@@ -704,6 +748,10 @@ const styles = StyleSheet.create({
     color: TEXT_MAIN,
     flexShrink: 1,
   },
+  pinned: { backgroundColor: '#F5F5F5' },
+  preview: { flexDirection: 'row', alignItems: 'center', gap: scaleSizeW(4) },
+  previewText: { flexShrink: 1 },
+  draft: { color: RED },
   rowDesc: {
     fontSize: setSpText(14),
     lineHeight: setSpText(19),

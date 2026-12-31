@@ -173,7 +173,7 @@ export default function CardList({ navigation }: Props) {
               onPress={() => {
                 // 对齐小程序 cardList：点击进入与对方的留言会话
                 if (!item.userId) return;
-                navigation.navigate('messageDetail', { userId: item.userId });
+                navigation.navigate('messageDetail', { userId: item.userId, name: item.cardName, avatar: item.avatar });
               }}
             >
               <ChatIcon />

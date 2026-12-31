@@ -30,10 +30,34 @@ export interface JPushNotificationEvent {
   notificationEventType?: string;
 }
 
-/** 隐私合规授权开关：同意隐私政策后调 true（原生默认 false） */
+/** 隐私合规授权开关：同意隐私政策后调 true（原生默认 false），授权后先关闭非必需扩展采集再 init */
 export function setPushAuth(auth: boolean): void {
   if (!pushSupported) return;
   JCore.setAuth(auth);
+  if (auth) configureMinimalCollection();
+}
+
+/**
+ * 极光最小必要采集配置（须在 setAuth(true) 之后、JPush.init() 之前调用）：
+ * 关闭默认开启的用户分群推送、应用自启动唤醒、链路合并、用户洞察扩展功能，
+ * 以及 IMEI/IMSI/MAC/WiFi/基站等可选信息采集，仅保留基础推送必需的设备标识（AndroidID/OAID 等）与网络状态。
+ */
+function configureMinimalCollection(): void {
+  if (Platform.OS !== 'android') return;
+  try {
+    JCore.enableAutoWakeup(false);
+  } catch {
+    // ignore
+  }
+  try {
+    JPush.setSmartPushEnable(false);
+    JPush.setDataInsightsEnable(false);
+    (JPush as any).setLinkMergeEnable?.(false);
+    const optionalCollect = { imei: false, imsi: false, mac: false, wifi: false, bssid: false, ssid: false, cell: false };
+    JPush.setCollectControl(optionalCollect);
+  } catch {
+    // ignore
+  }
 }
 
 /** 初始化推送服务（须在 setPushAuth(true) 之后） */

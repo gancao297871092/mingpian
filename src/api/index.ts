@@ -1,4 +1,6 @@
 import { request } from '@/utils/request';
+import { clearDeletedConversation, messageOwner } from '@/store/privateMessages';
+import { useUserStore } from '@/store/user';
 
 export namespace API {
   export namespace auth {
@@ -33,8 +35,8 @@ export namespace API {
      * 仅当前账号未绑定手机号时可用；已绑定/手机号被占用由后端 msg 提示。
      * 一键绑定同样涉及取号+写库，超时固定 15s（不随全局配置收紧），避免客户端先于后端超时
      */
-    export function mobileBind(data: { token?: string; phone?: string; authCode?: string; code?: string }) {
-      return request.post<any>('/auth/mobile/bind', data, { timeout: 15000 });
+    export function mobileBind(data: { token?: string; phone?: string; authCode?: string; code?: string }, authToken?: string) {
+      return request.post<any>('/auth/mobile/bind', data, { timeout: 15000, authToken });
     }
 
     /** 我可切换的企业运营号列表（切号弹窗数据源；list 为空=没有可切换的运营号） */
@@ -57,19 +59,41 @@ export namespace API {
   }
 
   export namespace message {
+    export interface ChatEvent {
+      id: number;
+      msgNumber: number;
+      userId: number;
+      beUserId: number;
+      content: string;
+      msgTime: string;
+      msgTimeMs?: number;
+      msgType?: number;
+      beMsgStatus?: number | null;
+      sendStatus?: 1 | 2;
+      failCode?: 'STRANGER_LIMIT' | 'BLOCKED_BY_OTHER' | 'BLOCKED_BY_ME';
+      failReason?: string;
+      replacesId?: number | null;
+      clientMsgId?: string;
+    }
+    export interface ChatGate {
+      showRuleTip?: boolean;
+      ruleTip?: string;
+      mobileBound?: boolean;
+    }
     /** 打开留言会话（初始/加载更多共用：不传 lastId 拉最新一页，传 lastId 往前翻；pageSize 默认服务端 10，App 传 20；服务端顺带把己方未读置已读） */
     export function open(data: { userId?: number; msgNumber?: number; lastId?: number; pageSize?: number }) {
-      return request.post<any[]>('/message/open', data);
+      return request.post<ChatEvent[]>('/message/open', data, { handleBusinessError: true });
     }
-    /** 发送留言（beUserId=对方用户ID；msgNumber 为空时服务端按历史会话复用/新建；返回已入库的留言实体；
-     *  msgType：1 文字（默认）/ 2 名片（content 传名片ID字符串）。失败 msg 由拦截器直接弹提示：超条数/被拉黑/名片不可用） */
-    export function send(data: { beUserId: number; content: string; msgNumber?: number; msgType?: 1 | 2 }) {
-      return request.post<any>('/message/send', data);
+    /** 成功响应中 sendStatus=2 是仅发送方可见的失败事件。网络重试复用 clientMsgId。 */
+    export function send(data: { beUserId: number; content: string; clientMsgId: string; msgType: 1 | 2 }) {
+      return request.post<ChatEvent>('/message/send', data, { handleBusinessError: true });
     }
-    /** 进入会话预检（GET /message/check：canSend=0 输入区禁用+limitTip 提示条；isBlocked=1 被拉黑。
-     *  重调时机：进会话、自己关注状态变化、每次发送尝试后——陌生人文字/名片各限 1 条，发完即锁） */
+    export function resend(data: { messageId: number; clientMsgId: string }) {
+      return request.post<ChatEvent>('/message/resend', data, { handleBusinessError: true });
+    }
+    /** 只在进入私信详情页时读取规则，额度和黑名单由发送接口实时判定。 */
     export function check(params: { beUserId: number | string }) {
-      return request.get<{ canSend?: number; isBlocked?: number; limitTip?: string }>('/message/check', { params });
+      return request.get<ChatGate>('/message/check', { params, handleBusinessError: true });
     }
     /** 私信会话列表（figma 29.消息-私信；list 项含 cpName/sendUserNickname/sendUserAvatar/noReadCount/msgTime/content） */
     export function list(data?: { pageNum?: number; pageSize?: number }) {
@@ -80,8 +104,11 @@ export namespace API {
       return request.get<any>('/message/readAllPrivate');
     }
     /** 删除私信会话（msgNumber 维度，服务端 del_ids 软删） */
-    export function del(params: { msgNumber: number }) {
-      return request.get<any>('/message/del', { params });
+    export async function del({ msgNumber, peerId }: { msgNumber: number; peerId?: number }) {
+      const owner = messageOwner(useUserStore.getState());
+      const result = await request.get<any>('/message/del', { params: { msgNumber } });
+      clearDeletedConversation(owner, msgNumber, peerId);
+      return result;
     }
     /** 互动 tab 聚合（评论与回复/点赞与收藏/关注 三组未读数+最新摘要） */
     export function interactionSummary() {
@@ -251,8 +278,8 @@ export namespace API {
   }
 
   export namespace user {
-    export function info() {
-      return request.get<any>('/user/base/info');
+    export function info(authToken?: string) {
+      return request.get<any>('/user/base/info', { authToken });
     }
     /** 基础字段更新（隐私开关：bbsShow/isLikePrivate/isFavoritePrivate/isFollowShow/isFansShow 等，1公开 0关闭） */
     export function baseUpdate(data: Record<string, number>) {
@@ -441,12 +468,13 @@ export namespace API {
     }) {
       return request.post<any>('/search', data);
     }
-    /** 广场动态流 */
+    /** 广场动态流（personalized：1 开默认，登录后个性化召回混排；0 关，退回置顶+时间倒序） */
     export function feed(data: {
       tab?: string;
       boardType?: number;
       pageNum?: number;
       pageSize?: number;
+      personalized?: number;
     }) {
       return request.post<{
         list: any[];

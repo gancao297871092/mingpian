@@ -70,14 +70,16 @@ export function PersonalInfoList() {
 export function ThirdPartyList() {
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      {thirdParties.map(({ name, company, data, purpose, method, policy, url, websiteOnly }, index) => (
+      {thirdParties.map(({ name, company, pkg, data, purpose, method, frequency, policy, url, websiteOnly }, index) => (
         <Group title={name} subtitle={company} key={name} initial={index === 0}>
           <View style={styles.item}>
             <Field label="第三方公司名称" value={company} />
             <Field label="服务名称" value={name} />
+            {!!pkg && <Field label="Android SDK 包名" value={pkg} />}
             <Field label="涉及个人信息" value={data} />
             <Field label="使用目的" value={purpose} />
-            <Field label="共享方式" value={method} />
+            <Field label="使用方式与场景" value={method} />
+            <Field label="收集频率" value={frequency} />
             <Field label={websiteOnly ? '服务商官网' : '个人信息处理规则'} value={policy} onPress={() => {
               Linking.openURL(url).catch(() => Toast.show({ type: 'error', text1: '无法打开第三方政策链接' }));
             }} />

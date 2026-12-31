@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import AppImage from '@/components/AppImage';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 
 export const PRIMARY = '#2962D4';
@@ -119,10 +119,9 @@ export function parseMsgTime(time?: string | null): Date | null {
 }
 
 /** 消息列表时间（figma 29/30/31）：刚刚 / n分钟前 / HH:mm（今天）/ MM-dd（今年）/ yyyy-MM-dd */
-export function formatListTime(time?: string | null): string {
-  const date = parseMsgTime(time);
+export function formatListTime(time?: string | number | null, now = new Date()): string {
+  const date = typeof time === 'number' ? (time ? new Date(time) : null) : parseMsgTime(time);
   if (!date) return '';
-  const now = new Date();
   const diffMs = now.getTime() - date.getTime();
   const pad = (n: number) => String(n).padStart(2, '0');
   if (diffMs < 60 * 1000) return '刚刚';
@@ -131,6 +130,15 @@ export function formatListTime(time?: string | null): string {
   if (startOf(now) === startOf(date)) return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
   if (now.getFullYear() === date.getFullYear()) return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export function SendFailureIcon({ size = 14 }: { size?: number }) {
+  return (
+    <Svg width={scaleSizeW(size)} height={scaleSizeW(size)} viewBox="0 0 16 16">
+      <Circle cx="8" cy="8" r="8" fill={RED} />
+      <Path d="M8 4v5M8 11.7v.1" stroke="#FFF" strokeLinecap="round" strokeWidth="1.8" />
+    </Svg>
+  );
 }
 
 /** 未读数红色胶囊角标（figma：高 14、左右 padding 5、圆角 90、10px Demibold 白字） */

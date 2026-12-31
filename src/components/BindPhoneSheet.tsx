@@ -36,6 +36,7 @@ type Step = 'sdk' | 'other';
 interface SheetSnapshot {
   visible: boolean;
   step: Step;
+  authToken?: string;
 }
 
 let snapshot: SheetSnapshot = { visible: false, step: 'sdk' };
@@ -57,8 +58,9 @@ function setSnapshot(next: SheetSnapshot) {
 }
 
 /** 弹出绑定手机流程；重复调用共享同一次弹层结果 */
-export function requireBindPhone(): Promise<boolean> {
+export function requireBindPhone(authToken?: string): Promise<boolean> {
   if (snapshot.visible && pendingResolve) {
+    if (snapshot.authToken !== authToken) return Promise.resolve(false);
     return new Promise(resolve => {
       const prev = pendingResolve!;
       pendingResolve = ok => {
@@ -69,7 +71,7 @@ export function requireBindPhone(): Promise<boolean> {
   }
   return new Promise(resolve => {
     pendingResolve = resolve;
-    setSnapshot({ visible: true, step: 'sdk' });
+    setSnapshot({ visible: true, step: 'sdk', authToken });
   });
 }
 
@@ -81,11 +83,14 @@ function finishBindPhone(ok: boolean) {
 }
 
 /** 绑定成功后刷新 userInfo（wqUser.mobile / authStatus 是守卫判断依据） */
-async function refreshUserInfo() {
+async function refreshUserInfo(authToken?: string) {
   try {
-    const res = await API.user.info();
+    const res = await API.user.info(authToken);
     if (res.code === '200' && res.data) {
-      useUserStore.getState().setUserInfo(res.data);
+      const state = useUserStore.getState();
+      if (authToken && authToken === state.personalToken && state.currentAccount === 'operator') {
+        useUserStore.setState({ personalUserInfo: res.data });
+      } else if (!authToken || state.token === authToken) state.setUserInfo(res.data);
     }
   } catch {
     // 绑定已成功，用户信息由后续页面自行刷新
@@ -134,7 +139,7 @@ export function BindPhoneSheetHost() {
     };
   }, []);
 
-  const setStep = (s: Step) => setSnapshot({ visible: true, step: s });
+  const setStep = (s: Step) => setSnapshot({ ...snapshot, step: s });
 
   useEffect(() => navigationRef.addListener('state', () => {
     const trip = agreementTripRef.current;
@@ -180,7 +185,7 @@ export function BindPhoneSheetHost() {
   /** 绑定成功统一收尾：提示 → 刷新 userInfo → 关闭弹层并放行原操作 */
   const onBindSuccess = useCallback(async () => {
     Toast.show({ type: 'success', text1: '绑定成功' });
-    await refreshUserInfo();
+    await refreshUserInfo(snapshot.authToken);
     finishBindPhone(true);
   }, []);
 
@@ -221,7 +226,7 @@ export function BindPhoneSheetHost() {
         return;
       }
       try {
-        const res = await API.auth.mobileBind({ token: auth.token });
+        const res = await API.auth.mobileBind({ token: auth.token }, snapshot.authToken);
         if (res.code !== '200') {
           finishBindPhone(false);
           return;
@@ -254,7 +259,7 @@ export function BindPhoneSheetHost() {
     }
     setBinding(true);
     try {
-      const res = await API.auth.mobileBind({ phone, authCode: smsAuthCode, code });
+      const res = await API.auth.mobileBind({ phone, authCode: smsAuthCode, code }, snapshot.authToken);
       if (res.code !== '200') return;
       await onBindSuccess();
     } catch {

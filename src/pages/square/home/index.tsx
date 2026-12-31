@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import SafeView from '@/components/SafeView';
 import ListFooter from '@/components/ListFooter';
@@ -24,7 +24,8 @@ import { useUserStore } from '@/store/user';
 import { setDetailCache } from '@/utils/detailCache';
 import { usePageList } from '@/hooks/usePageList';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
-import { ossVideoSnapshot } from '@/utils/videoUrl';
+import { ossVideoSnapshot, OSS_ORIGIN, toOssOrigin } from '@/utils/videoUrl';
+import { FEED_PAGE_SIZE, feedOwner, getPersonalizedFeedEnabled, readSquareFeed, saveSquareFeed } from '@/utils/squareFeedCache';
 import type { PageList } from '@/utils/request';
 import type { RootStackParamList } from '@/route/map';
 
@@ -32,6 +33,7 @@ interface FetchParams {
   pageNum: number;
   pageSize: number;
   tab?: string;
+  personalized?: number;
 }
 
 function transformBbsToItem(bbs: any, cardWidth: number): WaterfallItem {
@@ -74,41 +76,23 @@ function transformBbsToItem(bbs: any, cardWidth: number): WaterfallItem {
 
 type HomeTab = 'recommend' | 'follow';
 
+// static CDN 忽略查询参数，缩略图直连 OSS。视频截帧、签名 URL 和外站图片原样使用。
+function coverThumbnail(url: string) {
+  const origin = toOssOrigin(url);
+  if (!origin.startsWith(`${OSS_ORIGIN}/`) || !/^[^?#]+\.(jpe?g|png|webp)$/i.test(origin)) return undefined;
+  return `${origin}?x-oss-process=image/resize,w_600/format,webp/quality,q_80`;
+}
+
 export default function Home() {
+  const owner = useUserStore(feedOwner);
+  return <SquareHome key={owner} owner={owner} />;
+}
+
+function SquareHome({ owner }: { owner: string | null }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const token = useUserStore(s => s.token);
-  const { width: windowWidth } = useWindowDimensions();
-  /** 瀑布流卡片定宽：列表左右留白 5、卡片左右外边距 2（对齐 402 设计稿列宽 192），防止 masonry 下卡片宽度未强制导致撑满/收缩 */
-  const cardWidth = (windowWidth - scaleSizeW(10)) / 2 - scaleSizeW(4);
   const [activeTab, setActiveTab] = useState<HomeTab>('recommend');
   const [followUnread, setFollowUnread] = useState(0);
-  const params = useMemo(() => ({ tab: activeTab }), [activeTab]);
-
-  /** 首拉失败标记（iOS 新装包网络授权弹窗期间请求会失败），供自动重试使用 */
-  const fetchFailedRef = useRef(false);
-  const fetchWaterfallList = useCallback((p: FetchParams): Promise<PageList<WaterfallItem>> => {
-    return API.square.feed(p).then((res) => {
-      fetchFailedRef.current = false;
-      const data = res.data;
-      // 后端随 /square/feed 返回关注流未读数（登录态才有），用于关注 tab 角标
-      if (typeof data.followUnreadCount === 'number') {
-        setFollowUnread(Math.max(0, data.followUnreadCount));
-      }
-      return {
-        code: res.code,
-        msg: res.msg,
-        data: {
-          list: data.list.map((bbs: any) => transformBbsToItem(bbs, cardWidth)),
-          total: data.total,
-          pageNum: data.pageNum,
-          pages: data.pages,
-        },
-      };
-    }).catch(err => {
-      fetchFailedRef.current = true;
-      throw err;
-    });
-  }, [cardWidth]);
 
   /** 关注 tab 需要登录：未登录直接进入登录页，不切换 */
   const onPressFollowTab = useCallback(() => {
@@ -128,14 +112,103 @@ export default function Home() {
     navigation.navigate('search');
   }, [token, navigation]);
 
+  return (
+    <SafeView backgroundColor="#fff" disableTop={false}>
+      <View style={styles.header}>
+        <View style={styles.headerTop}>
+          <View style={styles.tabRow}>
+            <TouchableOpacity activeOpacity={0.7} onPress={() => setActiveTab('recommend')}>
+              <View style={styles.tabItem}>
+                <Text style={[styles.tabText, activeTab === 'recommend' && styles.tabTextActive]}>推荐</Text>
+                {activeTab === 'recommend' && <View style={styles.tabIndicator} />}
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity activeOpacity={0.7} onPress={onPressFollowTab}>
+              <View style={styles.tabItem}>
+                <Text style={[styles.tabText, activeTab === 'follow' && styles.tabTextActive]}>关注</Text>
+                {activeTab === 'follow' && <View style={styles.tabIndicator} />}
+                {!!token && followUnread > 0 && (
+                  <View style={styles.tabBadge}>
+                    <Text style={styles.tabBadgeText}>{followUnread > 99 ? '99+' : followUnread}</Text>
+                  </View>
+                )}
+              </View>
+            </TouchableOpacity>
+          </View>
+          <TouchableOpacity activeOpacity={0.7} style={styles.msgBtn} onPress={onPressSearch}>
+            <Image source={require('@/assets/tab-icons/search-icon.png')} style={styles.msgIcon} resizeMode="contain" />
+          </TouchableOpacity>
+        </View>
+        <View style={styles.divider} />
+      </View>
+      <Feed key={activeTab} tab={activeTab} owner={owner} setFollowUnread={setFollowUnread} />
+    </SafeView>
+  );
+}
+
+function Feed({ tab, owner, setFollowUnread }: {
+  tab: HomeTab;
+  owner: string | null;
+  setFollowUnread: (count: number) => void;
+}) {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const token = useUserStore(s => s.token);
+  const { width } = useWindowDimensions();
+  const cardWidth = (width - scaleSizeW(10)) / 2 - scaleSizeW(4);
+  const isFocused = useIsFocused();
+  const [personalizedEnabled, setPersonalizedEnabled] = useState(getPersonalizedFeedEnabled);
+  // 从「隐私与权限」切换个性化推荐开关返回本页时重新读取并触发刷新
+  useEffect(() => {
+    if (isFocused) setPersonalizedEnabled(getPersonalizedFeedEnabled());
+  }, [isFocused]);
+  const params = useMemo(
+    () => ({ tab, personalized: tab === 'recommend' && personalizedEnabled ? 1 : 0 }),
+    [tab, personalizedEnabled],
+  );
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const fetchFailedRef = useRef(false);
+  const fetchWaterfallList = useCallback(async (p: FetchParams): Promise<PageList<WaterfallItem>> => {
+    const before = useBbsInteractionStore.getState();
+    try {
+      const res = await API.square.feed(p);
+      const { data } = res;
+      const { deletedMap, likeMap } = useBbsInteractionStore.getState();
+      const items = data.list.filter(bbs => !deletedMap[bbs.id]).map(bbs => {
+        const item = transformBbsToItem(bbs, cardWidth);
+        // 后台请求期间用户可能已经给缓存中的卡片点赞。
+        const like = likeMap[item.id];
+        return like && like !== before.likeMap[item.id] ? { ...item, ...like } : item;
+      });
+      fetchFailedRef.current = false;
+      if (mounted.current && token === useUserStore.getState().token) {
+        if (typeof data.followUnreadCount === 'number') setFollowUnread(Math.max(0, data.followUnreadCount));
+        if (p.pageNum === 1 && tab === 'recommend' && personalizedEnabled) saveSquareFeed(owner, cardWidth, items);
+      }
+      return { ...res, data: { ...data, list: items } };
+    } catch (err) {
+      fetchFailedRef.current = true;
+      throw err;
+    }
+  }, [cardWidth, owner, personalizedEnabled, setFollowUnread, tab, token]);
+
   const {
     list,
     setList,
     fetching,
+    refreshing,
     refresh,
     loadMore,
     isLastPage,
-  } = usePageList<WaterfallItem, FetchParams>(fetchWaterfallList, params, 8, true);
+    pageNum,
+  } = usePageList<WaterfallItem, FetchParams>(
+    fetchWaterfallList, params, FEED_PAGE_SIZE, true,
+    () => (tab === 'recommend' && personalizedEnabled ? readSquareFeed(owner, cardWidth) : []),
+  );
 
   // iOS 新装包：网络授权弹窗期间首拉失败会停在「暂无内容」（该弹窗不触发 AppState 事件，
   // 回前台重拉的兜底不生效），改为失败后自动重试，授权后自动恢复（间隔 2s、最多 5 次）
@@ -159,38 +232,23 @@ export default function Home() {
   const favMap = useBbsInteractionStore(s => s.favMap);
   const deletedMap = useBbsInteractionStore(s => s.deletedMap);
 
-  // 首次系统授权弹窗（网络权限等）会让 App 短暂切到后台，授权完成回前台后列表为空则重拉
-  const needRefreshRef = useRef(false);
-  const appStateRef = useRef(AppState.currentState);
-  const listEmptyRef = useRef(list.length === 0);
-  listEmptyRef.current = list.length === 0;
+  // 网络授权结束或离线重回前台时，缓存仍可见也要补拉未成功的第一页。
   useEffect(() => {
+    if (pageNum > 0 || fetching) return;
     const sub = AppState.addEventListener('change', nextState => {
-      const prev = appStateRef.current;
-      appStateRef.current = nextState;
-      console.log('SQ_REFRESH appstate', prev, '->', nextState, 'empty=', listEmptyRef.current);
-      if (nextState === 'active' && prev !== 'active' && listEmptyRef.current) {
-        needRefreshRef.current = true;
-      }
+      if (nextState === 'active') refresh();
     });
     return () => sub.remove();
-  }, []);
-
-  // 请求空闲时统一消费待刷新标记（fetching 中直接 refresh 会被 usePageList 丢弃）
-  useEffect(() => {
-    if (needRefreshRef.current && !fetching) {
-      console.log('SQ_REFRESH trigger refresh');
-      needRefreshRef.current = false;
-      refresh();
-    }
-  }, [fetching, refresh]);
+  }, [fetching, pageNum, refresh]);
 
   // 详情页删除动态后，推荐/关注流同步移除
   useEffect(() => {
+    if (!Object.keys(deletedMap).length) return;
     setList(prev => prev.filter(item => !deletedMap[item.id]));
   }, [deletedMap, setList]);
 
   useEffect(() => {
+    if (!Object.keys(likeMap).length && !Object.keys(favMap).length) return;
     setList(prev =>
       prev.map(item => {
         const like = likeMap[item.id];
@@ -230,6 +288,7 @@ export default function Home() {
     API.bbs
       .like({ bbsId: Number(id), status: next ? 1 : 0 })
       .then(() => {
+        if (token !== useUserStore.getState().token) return;
         useBbsInteractionStore.getState().setLike(id, { isLiked: next, likeCount });
       })
       .catch(() => {
@@ -248,86 +307,45 @@ export default function Home() {
   };
 
   const onEndReached = useCallback(() => {
-    if (!fetching && !isLastPage) {
+    if (!fetching && pageNum > 0 && !isLastPage) {
       loadMore();
     }
-  }, [fetching, isLastPage, loadMore]);
+  }, [fetching, pageNum, isLastPage, loadMore]);
 
-  // 关注 tab 上登出：切回推荐
-  useEffect(() => {
-    if (!token && activeTab === 'follow') setActiveTab('recommend');
-  }, [token, activeTab]);
-
-  const renderHeader = () => (
-    <View style={styles.header}>
-      <View style={styles.headerTop}>
-        <View style={styles.tabRow}>
-          <TouchableOpacity activeOpacity={0.7} onPress={() => setActiveTab('recommend')}>
-            <View style={styles.tabItem}>
-              <Text style={[styles.tabText, activeTab === 'recommend' && styles.tabTextActive]}>推荐</Text>
-              {activeTab === 'recommend' && <View style={styles.tabIndicator} />}
-            </View>
-          </TouchableOpacity>
-          <TouchableOpacity activeOpacity={0.7} onPress={onPressFollowTab}>
-            <View style={styles.tabItem}>
-              <Text style={[styles.tabText, activeTab === 'follow' && styles.tabTextActive]}>关注</Text>
-              {!!token && followUnread > 0 && (
-                <View style={styles.tabBadge}>
-                  <Text style={styles.tabBadgeText}>{followUnread > 99 ? '99+' : followUnread}</Text>
-                </View>
-              )}
-              {activeTab === 'follow' && <View style={styles.tabIndicator} />}
-            </View>
-          </TouchableOpacity>
-        </View>
-        <TouchableOpacity activeOpacity={0.7} style={styles.msgBtn} onPress={onPressSearch}>
-          <Image source={require('@/assets/tab-icons/search-icon.png')} style={styles.msgIcon} resizeMode="contain" />
-        </TouchableOpacity>
-      </View>
-      <View style={styles.divider} />
-    </View>
-  );
-
-  const showSkeleton = fetching && list.length === 0;
+  if (!list.length && (fetching || (!pageNum && !fetchFailedRef.current))) {
+    return <View style={styles.skeletonWrap}><WaterfallSkeleton /></View>;
+  }
 
   return (
-    <SafeView backgroundColor="#fff" disableTop={false}>
-      {renderHeader()}
-      {showSkeleton ? (
-        <View style={styles.skeletonWrap}>
-          <WaterfallSkeleton />
-        </View>
-      ) : (
-        <FlashList
-          data={list}
-          keyExtractor={(item: WaterfallItem) => item.id}
-          masonry
-          numColumns={2}
-          renderItem={({ item }: { item: WaterfallItem }) => (
-            <WaterfallCard
-              item={item}
-              cardWidth={cardWidth}
-              imageWidthPx={cardWidth}
-              imageHeightPx={item.imageHeight}
-              onToggleLike={onToggleLike}
-              onPress={(id) => { setDetailCache(id, item.raw); navigation.navigate('bbsDetail', { id, isFollowed: item.isFollowed }); }}
-            />
-          )}
-          showsVerticalScrollIndicator={false}
-          refreshing={fetching && list.length > 0}
-          onRefresh={refresh}
-          onEndReached={onEndReached}
-          onEndReachedThreshold={0.3}
-          ListEmptyComponent={!fetching ? <EmptyState variant="content" title="暂无内容" /> : null}
-          ListFooterComponent={<ListFooter fetching={fetching} isLastPage={isLastPage} listLength={list.length} />}
-          contentContainerStyle={[{
-            backgroundColor: list.length > 0
-              ? '#F5F5F5'
-              : 'transparent'
-          }, styles.listContent]}
+    <FlashList
+      data={list}
+      keyExtractor={item => item.id}
+      masonry
+      numColumns={2}
+      renderItem={({ item, index }) => (
+        <WaterfallCard
+          item={item}
+          thumbnailUrl={coverThumbnail(item.imageUrl)}
+          prioritizeCover={index < 4}
+          cardWidth={cardWidth}
+          imageWidthPx={cardWidth}
+          imageHeightPx={item.imageHeight}
+          onToggleLike={onToggleLike}
+          onPress={id => {
+            if (item.raw) setDetailCache(id, item.raw);
+            navigation.navigate('bbsDetail', { id, isFollowed: item.isFollowed });
+          }}
         />
       )}
-    </SafeView>
+      showsVerticalScrollIndicator={false}
+      refreshing={refreshing}
+      onRefresh={refresh}
+      onEndReached={onEndReached}
+      onEndReachedThreshold={0.3}
+      ListEmptyComponent={<EmptyState variant="content" title="暂无内容" />}
+      ListFooterComponent={<ListFooter fetching={fetching && !refreshing} isLastPage={isLastPage} listLength={list.length} />}
+      contentContainerStyle={[styles.listContent, list.length ? styles.listBackground : null]}
+    />
   );
 }
 
@@ -403,6 +421,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F5F5F5',
     paddingTop: 5,
+  },
+  listBackground: {
+    backgroundColor: '#F5F5F5',
   },
   listContent: {
     // flexGrow 让内容不足一屏时背景仍铺满，避免露出页面底层（部分 Android 机型为黑色）

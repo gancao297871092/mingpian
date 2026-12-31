@@ -4,6 +4,7 @@ import { storageUtils } from './storage';
 import { env } from '@/config/env';
 import { resetToLogin } from '@/route/navigationRef';
 import { useUserStore } from '@/store/user';
+import { calibrateMessageClock } from './messageClock';
 
 export const BASE_URL = env.apiUrl;
 
@@ -20,12 +21,16 @@ declare module 'axios' {
   interface AxiosRequestConfig {
     /** 业务码非 200 且命中「内容不可用」文案时，拦截器不弹全局错误框，交由页面自行处理 */
     handleContentUnavailable?: boolean;
+    /** 由业务页面区分拦截、重试与失效游标，登录失效仍由全局处理。 */
+    handleBusinessError?: boolean;
     /** 切号弹层可用暂存的个人号凭证刷新可选账号，不提前改变当前身份。 */
     authToken?: string;
   }
 }
 
 export interface ResponseResult<T = any> {
+  ok?: boolean;
+  serverTime?: number;
   code: string;
   msg: string;
   data: T;
@@ -160,14 +165,19 @@ class Request {
           return Promise.reject(new axios.CanceledError('Account changed'));
         }
         const data = response.data as ResponseResult<any>;
+        if (response.config.url?.startsWith('/message/')) {
+          // 旧版服务端暂用 HTTP Date 兼容校时。
+          calibrateMessageClock(data.serverTime, response.headers?.date);
+        }
         // 全量响应日志：前缀为完整接口地址，便于抓包对照
         const url = `${response.config.baseURL ?? ''}${response.config.url ?? ''}`;
         console.log(`[响应] ${url}`, data);
-        if (data.code !== '200') {
+        if (data.code !== '200' || (response.config.handleBusinessError && data.ok === false)) {
           if (AUTH_ERROR_CODES.includes(String(data?.code))) {
             handleAuthError(response.config.headers?.token as string | undefined);
             return Promise.reject(data);
           }
+          if (response.config.handleBusinessError) return Promise.reject(data);
           if (
             data?.msg &&
             !(
@@ -195,18 +205,22 @@ class Request {
   }
 
   get<T>(url: string, config?: AxiosRequestConfig): Promise<ResponseResult<T>> {
+    console.log(`get[请求]`, url, config?.params);
     return this.instance.get(url, config) as any;
   }
 
   post<T>(url: string, data?: any, config?: AxiosRequestConfig): Promise<ResponseResult<T>> {
+    console.log(`post[请求]`, data);
     return this.instance.post(url, data, config) as any;
   }
 
   put<T>(url: string, data?: any, config?: AxiosRequestConfig): Promise<ResponseResult<T>> {
+    console.log(`put[请求]`, data);
     return this.instance.put(url, data, config) as any;
   }
 
   delete<T>(url: string, config?: AxiosRequestConfig): Promise<ResponseResult<T>> {
+    console.log(`delete[请求]`, url);
     return this.instance.delete(url, config) as any;
   }
 }

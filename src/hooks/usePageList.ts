@@ -8,31 +8,28 @@ export function usePageList<T, P extends FetchPageParams>(
   params?: Omit<P, 'pageSize' | 'pageNum'> | any,
   pageSize: number = 20,
   autoFetch: boolean = true,
+  initialList: T[] | (() => T[]) = [],
 ) {
   const [isLastPage, setIsLastPage] = useState(false);
-  const [pageNum] = useState(1);
-  const [fetching, setFetching] = useState(false);
+  // 本地首屏只是占位，翻页从接口实际成功返回的页码继续，不依赖删除后的列表长度。
+  const [pageNum, setPageNum] = useState(0);
+  // 首屏缓存更新与手动下拉共用列表的原生刷新控件，翻页只显示底部加载状态。
+  const [loadingPage, setLoadingPage] = useState<number | null>(null);
+  const inFlight = useRef(false);
   const [total, setTotal] = useState(0);
-  const [list, setList] = useState<T[]>([]);
-  const listRef = useRef<T[]>([]);
-  listRef.current = list;
+  const [list, setList] = useState<T[]>(initialList);
 
   const getList = useCallback(
     (refresh?: boolean) => {
-      if (!params || (!refresh && isLastPage) || fetching) return;
+      if (!params || (!refresh && isLastPage) || inFlight.current) return;
+      const requestParams = { ...params, pageNum: refresh ? 1 : pageNum + 1, pageSize };
 
-      const requestParams = { ...params };
-      if (refresh) {
-        requestParams.pageNum = 1;
-      } else {
-        requestParams.pageNum = Math.floor(listRef.current.length / pageSize) + 1;
-      }
-      requestParams.pageSize = pageSize;
-
-      setFetching(true);
+      inFlight.current = true;
+      setLoadingPage(requestParams.pageNum);
       fn(requestParams as P)
         .then(res => {
           const pageData = res.data;
+          setPageNum(requestParams.pageNum);
           if (refresh || requestParams.pageNum === 1) {
             setList(pageData.list || []);
           } else {
@@ -46,10 +43,11 @@ export function usePageList<T, P extends FetchPageParams>(
           setIsLastPage(false);
         })
         .finally(() => {
-          setFetching(false);
+          inFlight.current = false;
+          setLoadingPage(null);
         });
     },
-    [fn, params, isLastPage, fetching, pageSize],
+    [fn, params, isLastPage, pageNum, pageSize],
   );
 
   const refresh = useCallback(() => {
@@ -71,7 +69,8 @@ export function usePageList<T, P extends FetchPageParams>(
     () => ({
       list,
       setList,
-      fetching,
+      fetching: loadingPage !== null,
+      refreshing: loadingPage === 1,
       getList,
       refresh,
       loadMore,
@@ -79,6 +78,6 @@ export function usePageList<T, P extends FetchPageParams>(
       isLastPage,
       pageNum,
     }),
-    [list, fetching, getList, refresh, loadMore, total, isLastPage, pageNum],
+    [list, loadingPage, getList, refresh, loadMore, total, isLastPage, pageNum],
   );
 }

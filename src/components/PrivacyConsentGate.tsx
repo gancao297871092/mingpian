@@ -80,6 +80,7 @@ export default function PrivacyConsentGate({ onAgree }: PrivacyConsentGateProps)
                   《隐私政策》
                 </Text>
                 ，了解我们收集、使用信息的方式。{'\n\n'}
+                在您同意后，极光推送等第三方 SDK 会读取 AndroidID（Android ID）、OAID 等设备标识用于消息推送与安全保障，具体目的、范围和方式详见《隐私政策》内「第三方 SDK 收集个人信息清单」。{'\n\n'}
                 点击「同意并继续」即表示你已阅读并同意上述协议。
               </Text>
               <TouchableOpacity style={styles.agreeBtn} activeOpacity={0.85} onPress={onAgree}>

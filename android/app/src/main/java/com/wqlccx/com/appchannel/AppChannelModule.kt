@@ -24,6 +24,10 @@ class AppChannelModule(private val reactContext: ReactApplicationContext) :
 
   override fun getName() = "AppChannel"
 
+  companion object {
+    @Volatile private var cachedAndroidId: String? = null
+  }
+
   /** 渠道与设备信息：channel/deviceId/appVersion/os/osVersion/deviceModel。 */
   @ReactMethod
   fun getInfo(promise: Promise) {
@@ -50,10 +54,15 @@ class AppChannelModule(private val reactContext: ReactApplicationContext) :
       }
 
       // ANDROID_ID：无需权限、重装保留（与后端 deviceId 幂等口径匹配），极少数设备为空串则落 unknown-device
-      val deviceId = Settings.Secure.getString(
-        reactContext.contentResolver,
-        Settings.Secure.ANDROID_ID,
-      )?.takeIf { it.isNotBlank() } ?: "unknown-device"
+      // 最小必要频率：同一进程内只读取一次系统 ANDROID_ID 并缓存，避免启动期多次调用重复读取
+      val deviceId = cachedAndroidId ?: run {
+        val raw = Settings.Secure.getString(
+          reactContext.contentResolver,
+          Settings.Secure.ANDROID_ID,
+        )?.takeIf { it.isNotBlank() } ?: "unknown-device"
+        cachedAndroidId = raw
+        raw
+      }
 
       promise.resolve(
         Arguments.createMap().apply {

@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import SafeView from '@/components/SafeView';
 import { API } from '@/api';
 import { selectIsOperator, useUserStore } from '@/store/user';
+import { getPersonalizedFeedEnabled, setPersonalizedFeedEnabled } from '@/utils/squareFeedCache';
 import { scaleSizeH, scaleSizeW, setSpText } from '@/utils/screenUtils';
 import { BLUE, SectionTitle, SettingCard, SettingDivider, SettingRow } from './components';
 import { AiConnectIcon, AiInfoIcon } from './subIcons';
@@ -15,6 +16,13 @@ export default function PrivacySettings() {
   const { userInfo, setUserInfo } = useUserStore();
   const isOperator = useUserStore(selectIsOperator);
   const wqUser = userInfo?.wqUser;
+  const [personalizedEnabled, setPersonalizedEnabled] = useState(getPersonalizedFeedEnabled);
+
+  /** 广场「推荐」个性化开关（本地即时生效，传给 /square/feed 的 personalized 参数） */
+  const onPersonalizedSwitch = (next: boolean) => {
+    setPersonalizedFeedEnabled(next);
+    setPersonalizedEnabled(next);
+  };
 
   /** 个人公开开关：乐观切换，失败回滚（POST /user/info/base/update） */
   const onUserSwitch = async (key: UserSwitchKey) => {
@@ -76,6 +84,14 @@ export default function PrivacySettings() {
           <SettingDivider />
           <SettingRow label="我的粉丝" switchValue={Number(wqUser?.isFansShow) === 1} onSwitchChange={() => onUserSwitch('isFansShow')} />
         </SettingCard>
+
+        <SectionTitle title="个性化推荐" right="关闭后按置顶与时间展示" />
+        <SettingCard>
+          <SettingRow label="个性化推荐" switchValue={personalizedEnabled} onSwitchChange={onPersonalizedSwitch} />
+        </SettingCard>
+        <Text style={styles.sectionDesc}>
+          开启后，广场「推荐」栏目会根据你的关注关系、搜索记录及企业供需信息推荐内容，仅使用本平台内信息，不使用第三方来源个人信息；关闭后推荐栏目按置顶和时间顺序展示，不影响其他功能使用。
+        </Text>
 
         {/* AI 产业连接：仅运营号（企业身份）展示，个人号不显示该开关 */}
         {isOperator && (
@@ -149,6 +165,13 @@ const styles = StyleSheet.create({
   },
   gap: {
     height: scaleSizeH(20),
+  },
+  sectionDesc: {
+    fontSize: setSpText(12),
+    color: '#6C6C6C',
+    lineHeight: scaleSizeH(20),
+    marginHorizontal: scaleSizeW(16),
+    marginTop: scaleSizeH(8),
   },
   aiCard: {
     marginHorizontal: scaleSizeW(16),

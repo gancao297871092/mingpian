@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   BackHandler,
   Dimensions,
   FlatList,
@@ -46,11 +47,17 @@ import AppBottomSheet from '@/components/AppBottomSheet';
 import PersonalPoster from '@/components/posters/PersonalPoster';
 import { getCardPhoto, normalizeCardStyle } from '@/components/cards/types';
 import { API } from '@/api';
-import { useUserStore } from '@/store/user';
+import { selectIsOperator, useUserStore } from '@/store/user';
 import { setFollow, toggleFollow, useFollowStore } from '@/store/follow';
 import { scaleSizeH, scaleSizeW, setSpText, SCREEN_WIDTH } from '@/utils/screenUtils';
-import { ensureInteractVerified } from '@/utils/interactGuard';
-import { storageUtils } from '@/utils/storage';
+import { requireBindPhone } from '@/components/BindPhoneSheet';
+import { messageNow, messageTime } from '@/utils/messageClock';
+import {
+  failureIsLatest, finishSend, localThreads, messageOwner, onPrivateRefresh, reconcileReceipts, recordFailure, refreshPrivateMessages,
+  type FailedMessage, type PrivatePeer,
+} from '@/store/privateMessages';
+import { useChatDraft } from './useChatDraft';
+import { SendFailureIcon } from './common';
 import { goUserHome } from '@/route/navigationRef';
 import type { RootStackParamList } from '@/route/map';
 
@@ -61,17 +68,26 @@ const PAPER = '#FFFFFF';
 const MUTED = '#98A1B0';
 
 /** 留言实体（wq_user_message，后端 JSON camelCase） */
-interface ChatMessage {
-  id: number;
-  msgNumber: number;
-  userId: number;
-  beUserId: number;
-  content: string;
-  msgTime: string;
-  /** 消息类型：1 文字（默认/缺省）/ 2 名片（content=名片ID，渲染名片卡片，点击跳名片详情） */
-  msgType?: number;
-  /** 接收方已读标记：beMsgStatus=1 已读；只在我方最后一条消息下方显示「已读/未读」 */
-  beMsgStatus?: number;
+interface ChatMessage extends API.message.ChatEvent {
+  failure?: FailedMessage;
+}
+
+function requestId() {
+  return `dm-${messageNow()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
+const failureReasons = {
+  STRANGER_LIMIT: '在对方回复或关注你之前，无法再发送更多消息。',
+  BLOCKED_BY_OTHER: '对方拒收，消息无法送达。',
+  BLOCKED_BY_ME: '你已拉黑对方，请解除拉黑后重新发送',
+};
+
+function eventTime(event: ChatMessage) {
+  return event.msgTimeMs ?? messageTime(event.msgTime);
+}
+
+function compareEvents(a: ChatMessage, b: ChatMessage) {
+  return eventTime(a) - eventTime(b) || a.id - b.id;
 }
 
 type DisplayItem =
@@ -156,15 +172,9 @@ async function resolveCardAspects(list: ChatMessage[]): Promise<Record<string, n
   return aspects;
 }
 
-/**
- * 解析留言时间：后端格式为 "yyyy/MM/dd HH:mm:ss"（WqUserMessage.msgTime 的 JsonFormat），
- * Hermes 无法解析该非标准格式，统一归一化为 ISO "yyyy-MM-ddTHH:mm:ss" 再构造。
- */
 function parseMsgTime(msgTime: string): Date | null {
-  if (!msgTime) return null;
-  const normalized = msgTime.includes('T') ? msgTime : msgTime.replace(/\//g, '-').replace(' ', 'T');
-  const d = new Date(normalized);
-  return Number.isNaN(d.getTime()) ? null : d;
+  const time = messageTime(msgTime);
+  return time ? new Date(time) : null;
 }
 
 /** 时间分割线文案（对齐 figma 32.消息详情）：今天 09:36 / 昨天 14:20 / 2026/10/30 09:36 */
@@ -172,7 +182,7 @@ function dividerLabel(msgTime: string): string {
   const date = parseMsgTime(msgTime);
   if (!date) return '';
   const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const dayDiff = Math.round((startOf(new Date()) - startOf(date)) / 86400000);
+  const dayDiff = Math.round((startOf(new Date(messageNow())) - startOf(date)) / 86400000);
   const time = formatHHmm(msgTime);
   if (dayDiff === 0) return `今天 ${time}`;
   if (dayDiff === 1) return `昨天 ${time}`;
@@ -188,11 +198,19 @@ function formatHHmm(msgTime: string): string {
 
 /** 32.消息详情：留言模式会话（无 IM；键盘交互对齐 coingetApp chatSession/index.ios.tsx） */
 export default function MessageChat() {
+  const owner = useUserStore(messageOwner);
+  const route = useRoute<RouteProp<RootStackParamList, 'messageDetail'>>();
+  const originalOwner = useRef(owner);
+  const initialNumber = owner === originalOwner.current ? route.params?.msgNumber : undefined;
+  return <ChatSession key={`${owner}:${route.params?.userId}`} owner={owner} initialNumber={initialNumber} />;
+}
+
+function ChatSession({ owner, initialNumber }: { owner: string; initialNumber?: number }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'messageDetail'>>();
   const insets = useSafeAreaInsets();
   const peerUserId = route.params?.userId;
-  const [msgNumber, setMsgNumber] = useState<number | undefined>(route.params?.msgNumber);
+  const [msgNumber, setMsgNumber] = useState(initialNumber);
 
   const myUser = useUserStore(s => s.userInfo?.wqUser);
   const myId = myUser?.id;
@@ -220,28 +238,19 @@ export default function MessageChat() {
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
-  // 未发送草稿按「我+对方」会话存本地（MMKV），下次进入自动填入；发送成功即清空。
-  // key 必须带 myId：MMKV 是设备级存储，不带我的话同机换账号（C 对 B）会读到别人（A 对 B）的草稿
-  const draftKey = myId && peerUserId ? `chat_draft_${myId}_${peerUserId}` : '';
-  const [input, setInput] = useState(() => (draftKey ? storageUtils.getString(draftKey) || '' : ''));
-  const updateInput = useCallback(
-    (text: string) => {
-      // JS 限长（去掉原生 maxLength，避免 iOS 拼音组合字母被计入字数提前截断）
-      const value = text.slice(0, 500);
-      setInput(value);
-      if (!draftKey) return;
-      if (value) {
-        storageUtils.set(draftKey, value);
-      } else {
-        storageUtils.remove(draftKey);
-      }
-    },
-    [draftKey],
-  );
+  const privatePeer = useMemo<PrivatePeer>(() => ({
+    jsUserId: peerUserId ?? 0, msgNumber, sendUserNickname: peer.name, sendUserAvatar: peer.avatar,
+  }), [peerUserId, msgNumber, peer.name, peer.avatar]);
+  const { input, updateInput, current, flush, clearSubmitted, failures } = useChatDraft(owner, privatePeer);
   const [sending, setSending] = useState(false);
-
-  /** 发送预检（/message/check：canSend=0 输入区禁用 + limitTip 灰色提示条；isBlocked=1 被拉黑） */
-  const [sendGate, setSendGate] = useState<{ canSend?: number; isBlocked?: number; limitTip?: string } | null>(null);
+  const sendingRef = useRef(false);
+  const preparingCard = useRef(false);
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const retryIds = useRef(new Map<number, string>());
+  const [gate, setGate] = useState<API.message.ChatGate>({});
+  const localBound = useUserStore(s => !!(selectIsOperator(s) ? s.personalUserInfo : s.userInfo)?.wqUser?.mobile);
+  const mobileBound = gate.mobileBound ?? localBound;
+  const inputRef = useRef<React.ElementRef<typeof TextInput>>(null);
 
   /** 发送名片 */
   const [myCards, setMyCards] = useState<any[]>([]);
@@ -496,21 +505,29 @@ export default function MessageChat() {
     })();
   }, [peerUserId, route.params?.name, route.params?.avatar]);
 
-  // ===== 发送预检（/message/check）：进会话查一次；关注切换/发送尝试后重查 =====
-  const loadSendGate = useCallback(async () => {
-    if (!peerUserId) return;
-    try {
-      const res = await API.message.check({ beUserId: peerUserId });
-      setSendGate(res.data ?? null);
-    } catch {
-      // 预检失败不阻断输入（后端限制仍以 send 接口返回为准）
-    }
-  }, [peerUserId]);
+  // 本次进页的规则提示保持不变。手机号绑定只更新输入权限。
   useEffect(() => {
-    loadSendGate();
-  }, [loadSendGate]);
-  /** 不可发送（超条数/被拉黑）：输入区整体禁用 + 灰色提示条 */
-  const sendBlocked = !!sendGate && sendGate.canSend !== 1;
+    if (!owner || !peerUserId) return;
+    let active = true;
+    API.message.check({ beUserId: peerUserId }).then(({ data }) => {
+      if (active) setGate(prev => ({ ...data, mobileBound: prev.mobileBound ?? data?.mobileBound }));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [owner, peerUserId]);
+
+  const bindPhone = useCallback(async () => {
+    const state = useUserStore.getState();
+    if (!owner || messageOwner(state) !== owner) return;
+    const token = selectIsOperator(state) ? state.personalToken : state.token;
+    if (!token) {
+      Toast.show({ type: 'info', text1: '请切回个人号绑定手机号' });
+      return;
+    }
+    if (await requireBindPhone(token) && messageOwner(useUserStore.getState()) === owner) {
+      setGate(prev => ({ ...prev, mobileBound: true }));
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  }, [owner]);
 
   // ===== 头部关注按钮：状态走全局 follow store（与他人主页/关注列表同步）=====
   const followed = useFollowStore(s => (peerUserId != null ? s.map[String(peerUserId)] : undefined)) ?? false;
@@ -520,25 +537,41 @@ export default function MessageChat() {
     setFollowBusy(true);
     toggleFollow(peerUserId, followed).finally(() => {
       setFollowBusy(false);
-      // 关注对方即解锁陌生人发送限制，重新预检
-      loadSendGate();
     });
-  }, [peerUserId, followed, followBusy, loadSendGate]);
+  }, [peerUserId, followed, followBusy]);
 
   // ===== 留言加载 =====
+  const removedIds = useRef(new Set<number>());
+  const historyVersion = useRef(0);
+  const receivedDuringLoad = useRef<Set<number> | null>(null);
   const fetchMessages = useCallback(
-    async (lastId?: number) => {
+    async (lastId?: number, reset = false) => {
+      if (!peerUserId || !owner || messageOwner(useUserStore.getState()) !== owner) return;
+      const version = lastId ? historyVersion.current : ++historyVersion.current;
+      if (!lastId) receivedDuringLoad.current = new Set();
       const res = await API.message.open({ userId: peerUserId, msgNumber, lastId, pageSize: PAGE_SIZE });
-      const list: ChatMessage[] = (res.data ?? []) as ChatMessage[];
+      const list = res.data ?? [];
       // 先解析本页名片图的真实宽高比，再连同消息一起渲染：内容首帧即最终高度，贴底滚动落点精确
       const aspects = await resolveCardAspects(list);
+      if (version !== historyVersion.current || messageOwner(useUserStore.getState()) !== owner) return;
+      reconcileReceipts(owner, { jsUserId: peerUserId, msgNumber: list[0]?.msgNumber }, list);
+      const page = list.filter(row => !removedIds.current.has(row.id)).reverse();
       if (Object.keys(aspects).length > 0) {
         setCardAspects(prev => ({ ...aspects, ...prev }));
       }
       if (!lastId) {
         // 最新一页：升序存入，并锁定会话号（吸附底部默认开启，由 onContentSizeChange 贴底）
         if (list[0]?.msgNumber) setMsgNumber(list[0].msgNumber);
-        setMessages(list.slice().reverse());
+        // 最新页范围内已消失的记录已在别处重发或删除。只保留更早的分页和请求期间刚收到的回执。
+        const received = receivedDuringLoad.current;
+        receivedDuringLoad.current = null;
+        const oldest = page[0];
+        const ids = new Set(page.map(row => row.id));
+        setMessages(prev => {
+          const more = prev.filter(m => !ids.has(m.id) && (received?.has(m.id) ||
+            (!reset && list.length >= PAGE_SIZE && oldest && compareEvents(m, oldest) < 0)));
+          return [...page, ...more].sort(compareEvents);
+        });
         // 阈值取新旧服务端页大小的较小值 10：新服务端（pageSize=20）下仅在边界多发起一次空翻页，
         // 旧服务端（固定10条，未升级时）也不会因 10<PAGE_SIZE 误判没有历史而导致无法上滑加载
         setHasMore(list.length >= 10);
@@ -551,31 +584,43 @@ export default function MessageChat() {
         // prepend 历史：视图连贯性由 maintainVisibleContentPosition 原生锚定保证
         setMessages(prev => {
           // 按 id 去重防御：服务端边界若返回重复留言不至于炸 key
-          const incoming = list.slice().reverse().filter(m => !prev.some(p => p.id === m.id));
+          const incoming = page.filter(m => !prev.some(p => p.id === m.id));
           return [...incoming, ...prev];
         });
         setHasMore(list.length >= 10);
       }
     },
-    [peerUserId, msgNumber],
+    [peerUserId, msgNumber, owner],
   );
 
   useEffect(() => {
-    if (!peerUserId) {
+    if (!peerUserId || !owner) {
       setInitialLoaded(true);
       return;
     }
     fetchMessages().catch(() => setInitialLoaded(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [peerUserId]);
+  }, [peerUserId, owner]);
+
+  useFocusEffect(useCallback(() => {
+    const reload = () => { fetchMessages().catch(() => {}); };
+    const unsubscribe = onPrivateRefresh(incoming => { if (incoming) reload(); });
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') reload();
+    });
+    return () => { unsubscribe(); sub.remove(); };
+  }, [fetchMessages]));
 
   /** 滚动到顶部（视觉最上方=最早的消息）时加载更早的留言 */
   const onLoadMore = useCallback(() => {
     if (!initialLoaded || !initialScrollDoneRef.current || loadingMoreRef.current || !hasMore || messages.length === 0) return;
     loadingMoreRef.current = true;
     setLoadingMore(true);
-    const oldestId = Math.min(...messages.map(m => m.id));
+    const oldestId = messages[0].id;
     fetchMessages(oldestId)
+      .catch(error => {
+        if (error?.code === 'MSG_GONE') return fetchMessages(undefined, true);
+      })
       .catch(() => {})
       .finally(() => {
         loadingMoreRef.current = false;
@@ -615,55 +660,133 @@ export default function MessageChat() {
   const displayItems = useMemo<DisplayItem[]>(() => {
     const items: DisplayItem[] = [];
     let lastTime = 0;
-    messages.forEach(m => {
+    // 本地失败气泡不进入服务端分页游标或已读判断。
+    const visible: ChatMessage[] = [...messages];
+    for (const failure of failures ?? []) {
+      visible.push({
+        id: 0, userId: myId ?? 0, beUserId: peerUserId ?? 0, msgNumber: msgNumber ?? 0,
+        content: failure.content, msgType: failure.msgType, msgTime: new Date(failure.failedAt).toISOString(), failure,
+      });
+    }
+    if (failures?.length) visible.sort((a, b) => {
+      if (a.failure && !b.failure) return failureIsLatest(a.failure, eventTime(b), b.id) ? 1 : -1;
+      if (b.failure && !a.failure) return failureIsLatest(b.failure, eventTime(a), a.id) ? -1 : 1;
+      return compareEvents(a, b);
+    });
+    visible.forEach(m => {
+      const key = m.failure?.localId ?? m.id;
       const d = parseMsgTime(m.msgTime);
       if (d) {
         const t = d.getTime();
         if (t - lastTime > DIVIDER_GAP_MS) {
           const label = dividerLabel(m.msgTime);
-          if (label) items.push({ kind: 'divider', key: `divider-${m.id}`, label });
+          if (label) items.push({ kind: 'divider', key: `divider-${key}`, label });
         }
         lastTime = t;
       }
-      items.push({ kind: 'msg', key: `msg-${m.id}`, msg: m });
+      items.push({ kind: 'msg', key: `msg-${key}`, msg: m });
     });
     return items;
-  }, [messages]);
+  }, [messages, failures, myId, peerUserId, msgNumber]);
 
   /** 我方最后一条留言 id：已读/未读状态只显示在这条消息下方 */
   const lastSelfMsgId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
-      if (Number(messages[i].userId) === Number(myId)) return messages[i].id;
+      if (messages[i].sendStatus !== 2 && Number(messages[i].userId) === Number(myId)) return messages[i].id;
     }
     return null;
   }, [messages, myId]);
 
   // ===== 发送留言 =====
   const doSend = useCallback(
-    async (content: string, msgType: 1 | 2 = 1): Promise<boolean> => {
-      if (!peerUserId || sending || !content.trim()) return false;
+    async (content: string, msgType: 1 | 2 = 1, retry?: ChatMessage) => {
+      if (!owner || messageOwner(useUserStore.getState()) !== owner || !peerUserId || sendingRef.current || !content.trim()) return;
+      if (msgType === 1 && preparingCard.current) return;
+      const local = retry?.failure;
+      const remoteId = retry?.sendStatus === 2 ? retry.id : undefined;
+      if (local && !localThreads(owner)[peerUserId]?.failures.includes(local)) return;
+      if (remoteId && removedIds.current.has(remoteId)) return;
+      const sentDraft = !retry && msgType === 1 ? flush() : undefined;
+      if (!retry && msgType === 1 && sentDraft?.text.trim() !== content) return;
+      sendingRef.current = true;
       setSending(true);
+      if (retry) setRetrying(local?.localId ?? String(remoteId));
+      const clientMsgId = (remoteId ? retryIds.current.get(remoteId) : local?.clientMsgId ?? local?.localId) ?? requestId();
+      if (remoteId) retryIds.current.set(remoteId, clientMsgId);
+      const previousId = messages[messages.length - 1]?.id ?? 0;
+      const removeOriginal = (id?: number | null) => {
+        if (!id) return;
+        removedIds.current.add(id);
+        retryIds.current.delete(id);
+        setMessages(prev => prev.filter(m => m.id !== id));
+      };
+      let saved: ChatMessage | undefined;
       try {
-        const res = await API.message.send({ beUserId: peerUserId, content, msgNumber, msgType });
-        const saved: ChatMessage = res.data;
-        if (saved?.msgNumber) setMsgNumber(saved.msgNumber);
-        if (saved?.id) {
-          // 自己发送的消息：强制吸附底部（即使用户此前上滑看历史）
-          stickToBottomRef.current = true;
-          stickToBottomSV.value = true;
-          setMessages(prev => (prev.some(m => m.id === saved.id) ? prev : [...prev, saved]));
+        const res = remoteId
+          ? await API.message.resend({ messageId: remoteId, clientMsgId })
+          : await API.message.send({ beUserId: peerUserId, content, msgType, clientMsgId });
+        if (!res.data?.id) throw new Error('消息未确认入库');
+        saved = res.data;
+      } catch (e: any) {
+        const active = messageOwner(useUserStore.getState()) === owner;
+        const error = e?.response?.data ?? e;
+        const code = String(error?.code ?? '');
+        if (remoteId && code.startsWith('MSG_')) retryIds.current.delete(remoteId);
+        if (code === 'MSG_GONE' || code === 'MSG_DUPLICATE') {
+          removeOriginal(remoteId);
+          clearSubmitted(sentDraft);
+          finishSend(owner, privatePeer, sentDraft, local?.localId);
+          if (active) await fetchMessages(undefined, true).catch(() => {});
+          refreshPrivateMessages();
+          return;
         }
-        return true;
-      } catch {
-        // 拦截器已提示错误（超条数/被拉黑/名片不可用的 msg 直接弹出）
-        return false;
+        if (code === 'MSG_CARD_DELETED' || (local && code === 'MSG_CARD_INVALID')) {
+          removeOriginal(remoteId);
+          finishSend(owner, privatePeer, undefined, local?.localId);
+          cardsLoadedRef.current = false;
+          refreshPrivateMessages();
+          if (active) Toast.show({ type: 'info', text1: '该名片已删除' });
+          return;
+        }
+        if (code === 'MSG_MOBILE_REQUIRED') {
+          if (active) {
+            Keyboard.dismiss();
+            setGate(prev => ({ ...prev, mobileBound: false }));
+            await bindPhone();
+          }
+          return;
+        }
+        if (code === 'MSG_CARD_INVALID') cardsLoadedRef.current = false;
+        if (error?.ok === false || error?.msg || code.startsWith('MSG_') || (e?.response?.status >= 400 && e.response.status < 500)) {
+          if (active && !error.errorPresented) Toast.show({ type: 'info', text1: error.msg || '发送未通过，请稍后重试' });
+          return;
+        }
+        // 重发没拿到回执时保留原气泡，下一次继续使用同一请求标识。
+        if (retry) return;
+        clearSubmitted(sentDraft);
+        recordFailure(owner, privatePeer, {
+          localId: clientMsgId, clientMsgId, content, msgType, failedAt: messageNow(), previousId,
+        }, sentDraft);
       } finally {
+        sendingRef.current = false;
         setSending(false);
-        // 发送尝试后重查预检：陌生人文字/名片各限 1 条，发完即锁输入区
-        loadSendGate();
+        setRetrying(null);
       }
+      if (saved) {
+        const delivered = saved;
+        receivedDuringLoad.current?.add(delivered.id);
+        removeOriginal(delivered.replacesId ?? remoteId);
+        if (delivered.msgNumber) setMsgNumber(delivered.msgNumber);
+        clearSubmitted(sentDraft);
+        finishSend(owner, { ...privatePeer, msgNumber: delivered.msgNumber }, sentDraft, local?.localId);
+        setMessages(prev => (prev.some(m => m.id === delivered.id) ? prev : [...prev, delivered]));
+        refreshPrivateMessages();
+      }
+      stickToBottomRef.current = true;
+      stickToBottomSV.value = true;
+      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
     },
-    [sending, peerUserId, msgNumber, loadSendGate, stickToBottomSV],
+    [owner, peerUserId, messages, privatePeer, flush, clearSubmitted, fetchMessages, bindPhone, stickToBottomSV],
   );
 
   const onSendText = useCallback(() => {
@@ -672,16 +795,9 @@ export default function MessageChat() {
       Toast.show({ type: 'info', text1: '不能发送空白消息' });
       return;
     }
-    // 合规守卫：未实名且未绑手机先走绑定流程，绑定成功后自动继续发送
-    ensureInteractVerified().then(ok => {
-      if (!ok) return;
-      updateInput('');
-      doSend(text).then(sent => {
-        // 发送失败恢复草稿，避免已输入内容丢失
-        if (!sent) updateInput(text);
-      });
-    });
-  }, [input, doSend, updateInput]);
+    if (!mobileBound) return bindPhone();
+    if (current.current === input) return doSend(text);
+  }, [input, doSend, current, mobileBound, bindPhone]);
 
   // ===== 发送名片（生成海报 → 上传 → msgType=2 发送 `cardId&url`，对齐旧版海报交互；后端仅校验首段 cardId）=====
   /** 名片列表懒加载：点「发送名片」时才拉取，失败允许重试 */
@@ -711,14 +827,20 @@ export default function MessageChat() {
   }, [myCards]);
 
   const sendCard = useCallback(
-    async (card: any) => {
+    async (card: any, retry?: ChatMessage) => {
+      if (preparingCard.current || sendingRef.current || !owner || messageOwner(useUserStore.getState()) !== owner) return;
+      if (retry?.failure) setRetrying(retry.failure.localId);
       cardSheetRef.current?.dismiss();
-      // 合规守卫：未实名且未绑手机先走绑定流程，绑定成功后自动继续发送
-      if (!(await ensureInteractVerified())) return;
-      Toast.show({ type: 'info', text1: '名片生成中…' });
+      preparingCard.current = true;
+      if (!retry) Toast.show({ type: 'info', text1: '名片生成中…' });
       try {
+        if (retry) {
+          const cards = await API.card.list({ t: Date.now() });
+          const original = cards.data?.cardsList?.find(c => Number(c.cardId ?? c.id) === Number(card.id));
+          if (original) card = { ...original, id: card.id };
+        }
         // 1. 取完整名片数据（海报需要 cpLogo/mediaLinkList/cardPoster 等，对齐名片夹分享）
-        const res = await API.card.aggregate({ cardId: card.id });
+        const res = await API.card.aggregate({ cardId: card.id }, { handleContentUnavailable: true });
         const userCard = res.data?.userCard;
         if (!userCard) throw new Error('card detail failed');
         // 太阳码二维码：/bbs/cardDetail 直读库不含该字段（太阳码只在 /card/list 流程内存生成不落库），
@@ -754,6 +876,7 @@ export default function MessageChat() {
           type: 'image/png',
           name: `card_${fullCard.id}.png`,
         } as any);
+        if (messageOwner(useUserStore.getState()) !== owner) return;
         const up = await API.file.upload(formData);
         const url = up.data?.mdUrl || up.data?.url;
         if (!url) throw new Error('upload failed');
@@ -765,15 +888,34 @@ export default function MessageChat() {
           setCardAspects(prev => ({ ...prev, [url]: ratio }));
         }
         // 5. 发送名片留言：msgType=2，content=cardId&海报url（后端仅校验首段 cardId；接收端按 url 渲染海报，点击跳名片详情）
-        await doSend(`${fullCard.id}&${url}`, 2);
-      } catch {
-        Toast.show({ type: 'error', text1: '名片发送失败，请重试' });
+        await doSend(`${fullCard.id}&${url}`, 2, retry);
+      } catch (error: any) {
+        if (/名片不存在|名片已删除/.test(error?.msg ?? '')) {
+          cardsLoadedRef.current = false;
+          finishSend(owner, privatePeer, undefined, retry?.failure?.localId);
+          Toast.show({ type: 'info', text1: '该名片已删除' });
+          return;
+        }
+        if (!retry) recordFailure(owner, privatePeer, {
+          localId: requestId(),
+          content: String(card.id), msgType: 2, failedAt: messageNow(), previousId: messages[messages.length - 1]?.id ?? 0,
+        });
       } finally {
+        preparingCard.current = false;
+        setRetrying(null);
         setPosterCard(null);
       }
     },
-    [doSend],
+    [doSend, owner, privatePeer, messages],
   );
+
+  const retryMessage = useCallback((msg: ChatMessage) => {
+    if (sendingRef.current || preparingCard.current) return;
+    if (msg.failure && msg.msgType === 2 && !msg.content.includes('&')) {
+      return sendCard({ id: Number(msg.content) }, msg);
+    }
+    return doSend(msg.content, msg.msgType === 2 ? 2 : 1, msg);
+  }, [sendCard, doSend]);
 
   // ===== 渲染 =====
   const renderItem = useCallback(
@@ -783,6 +925,8 @@ export default function MessageChat() {
       }
       const { msg } = item;
       const isSelf = Number(msg.userId) === Number(myId);
+      const failed = isSelf && (msg.sendStatus === 2 || !!msg.failure);
+      const busy = retrying === (msg.failure?.localId ?? String(msg.id));
       const isCardMsg = msg.msgType === 2;
       // 名片消息（msgType=2）content=cardId&海报url：有 url 按海报图渲染，纯 cardId（过渡期消息）走通用卡片兜底；
       // 历史 `<custom-card>cardId&url` 格式继续按海报图渲染
@@ -818,7 +962,15 @@ export default function MessageChat() {
       return (
         <View style={[styles.msgRow, isSelf ? styles.msgRowMine : styles.msgRowPeer]}>
           {avatarNode}
-          <View style={styles.msgCol}>
+          <View style={[styles.msgCol, failed && styles.failedColumn]}>
+            <View style={failed && styles.failureRow}>
+            {failed && (
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="发送失败，点击重发"
+                hitSlop={6} style={styles.retry} disabled={sending || !!retrying} onPress={() => retryMessage(msg)}>
+                {busy ? <ActivityIndicator accessibilityLabel="正在重发" size="small" color={MUTED} /> : <SendFailureIcon size={18} />}
+              </TouchableOpacity>
+            )}
+            <View style={failed && styles.failedContent}>
             {isCardMsg && !msgCard?.url ? (
               <TouchableOpacity
                 activeOpacity={0.85}
@@ -862,15 +1014,20 @@ export default function MessageChat() {
                 </Text>
               </View>
             )}
-            {/* 已读/未读：只显示在我方最后一条消息下方 */}
-            {isSelf && msg.id === lastSelfMsgId ? (
+            </View>
+            </View>
+            {failed ? (
+              <Text style={styles.failureReason}>
+                {msg.failReason || (msg.failCode && failureReasons[msg.failCode]) || '发送失败，请点击重发'}
+              </Text>
+            ) : isSelf && msg.id === lastSelfMsgId ? (
               <Text style={styles.readFlag}>{msg.beMsgStatus === 1 ? '已读' : '未读'}</Text>
             ) : null}
           </View>
         </View>
       );
     },
-    [myId, myAvatar, peer.avatar, peer.name, peer.cpName, peerUserId, navigation, cardAspects, lastSelfMsgId],
+    [myId, myAvatar, peer.avatar, peer.name, peer.cpName, peerUserId, navigation, cardAspects, lastSelfMsgId, sending, retrying, retryMessage],
   );
 
   return (
@@ -925,6 +1082,11 @@ export default function MessageChat() {
         />
       </View>
       <View style={styles.container} onLayout={handleContainerLayout}>
+        {gate.showRuleTip && (
+          <View style={styles.gateBar}>
+            <Text style={styles.gateBarText}>{gate.ruleTip || '在对方回复或关注你之前，可发送1条文字消息和1张名片。'}</Text>
+          </View>
+        )}
         {/* 留言列表：flex:1 随键盘上方剩余空间自然收缩，与输入区零重叠零缝隙 */}
         <View
           style={styles.listWrap}
@@ -983,42 +1145,40 @@ export default function MessageChat() {
             />
           )}
         </View>
-        {/* 预检不可发送（超条数/被拉黑）时显示灰色限制提示条（位于输入栏正上方，随输入栏一体贴键盘上移） */}
-        {sendBlocked && (
-          <View style={styles.gateBar}>
-            <Text style={styles.gateBarText}>{sendGate?.limitTip || '当前无法发送消息'}</Text>
-          </View>
-        )}
         {/* 输入区：底边与下方 spacer 上沿相连，随 spacer 高度 1:1 贴键盘顶 */}
         <Animated.View style={[styles.compose, composeAnimatedStyle]}>
           <View style={styles.composeTools}>
             <TouchableOpacity
               activeOpacity={0.8}
-              style={[styles.chip, sendBlocked && styles.chipDisabled]}
+              style={styles.chip}
               onPress={openCardSheet}
-              disabled={sendBlocked}
+              disabled={sending || !!posterCard || !!retrying}
             >
-              <Text style={[styles.chipText, sendBlocked && styles.chipTextDisabled]}>发送名片</Text>
+              <Text style={styles.chipText}>发送名片</Text>
             </TouchableOpacity>
           </View>
           <View style={styles.composeRow}>
-            <TextInput
-              style={[styles.input, sendBlocked && styles.inputDisabled]}
-              value={input}
-              onChangeText={updateInput}
-              placeholder={sendBlocked ? '当前无法发送消息' : '请输入留言...'}
-              placeholderTextColor="#9AA3B3"
-              multiline
-              hideDoneAccessory
-              editable={!sendBlocked}
-              // 不可发送时连点击也禁用：editable=false 在 iOS 多行下仍可能响应触摸弹键盘
-              pointerEvents={sendBlocked ? 'none' : 'auto'}
-            />
+            <View style={styles.inputWrap}>
+              <TextInput
+                ref={inputRef}
+                style={styles.input}
+                value={input}
+                onChangeText={mobileBound ? updateInput : undefined}
+                placeholder="请输入留言..."
+                placeholderTextColor="#9AA3B3"
+                multiline
+                hideDoneAccessory
+                editable={mobileBound}
+                pointerEvents={mobileBound ? 'auto' : 'none'}
+              />
+              {!mobileBound && <TouchableOpacity style={StyleSheet.absoluteFill} accessibilityRole="button"
+                accessibilityLabel="绑定手机号后输入留言" onPress={bindPhone} />}
+            </View>
             <TouchableOpacity
               activeOpacity={0.85}
-              style={[styles.sendBtn, (sending || sendBlocked) && styles.sendBtnDisabled]}
+              style={[styles.sendBtn, sending && styles.sendBtnDisabled]}
               onPress={onSendText}
-              disabled={sending || sendBlocked}
+              disabled={sending || !!posterCard || !!retrying}
             >
               <Text style={styles.sendBtnText}>{sending ? '发送中' : '发送'}</Text>
             </TouchableOpacity>
@@ -1205,9 +1365,15 @@ const styles = StyleSheet.create({
     color: '#1463E9',
   },
   msgCol: {
+    flexShrink: 1,
     marginHorizontal: scaleSizeW(8),
     maxWidth: scaleSizeW(260),
   },
+  failedColumn: { alignItems: 'flex-end', maxWidth: scaleSizeW(290) },
+  failureRow: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%' },
+  failedContent: { flexShrink: 1 },
+  retry: { alignSelf: 'center', padding: scaleSizeW(6), marginRight: scaleSizeW(5) },
+  failureReason: { marginTop: scaleSizeH(5), fontSize: setSpText(11), lineHeight: setSpText(16), color: MUTED, textAlign: 'right' },
   bubble: {
     borderRadius: scaleSizeW(13),
     paddingHorizontal: scaleSizeW(12),
@@ -1273,9 +1439,9 @@ const styles = StyleSheet.create({
     fontSize: setSpText(11),
     color: '#A7AFBC',
   },
-  // 发送限制提示条（预检 canSend=0 / 被拉黑时替换 quickHint）
+  // 本次进页的陌生人规则提示
   gateBar: {
-    backgroundColor: '#F4F5F7',
+    backgroundColor: PAPER,
     paddingVertical: scaleSizeH(12),
     paddingHorizontal: scaleSizeW(13),
     alignItems: 'center',
@@ -1315,12 +1481,6 @@ const styles = StyleSheet.create({
     fontSize: setSpText(12),
     color: '#2962D4',
   },
-  chipDisabled: {
-    backgroundColor: '#F4F5F7',
-  },
-  chipTextDisabled: {
-    color: '#A7AFBC',
-  },
   composeRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1328,8 +1488,8 @@ const styles = StyleSheet.create({
     paddingTop: scaleSizeH(8),
     gap: scaleSizeW(7),
   },
+  inputWrap: { flex: 1 },
   input: {
-    flex: 1,
     minHeight: scaleSizeH(39),
     maxHeight: scaleSizeH(120),
     borderRadius: scaleSizeW(14),
@@ -1339,9 +1499,6 @@ const styles = StyleSheet.create({
     paddingBottom: scaleSizeH(10),
     fontSize: setSpText(13),
     color: '#2D3950',
-  },
-  inputDisabled: {
-    color: '#A7AFBC',
   },
   sendBtn: {
     width: scaleSizeW(58),

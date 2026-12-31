@@ -651,7 +651,7 @@ export default function CompanyPage() {
       return;
     }
     if (!targetUserId) return;
-    navigation.navigate('messageDetail', { userId: targetUserId });
+    navigation.navigate('messageDetail', { userId: targetUserId, name: data?.name, avatar: data?.avatar });
   };
 
   const [bannerPage, setBannerPage] = useState(0);

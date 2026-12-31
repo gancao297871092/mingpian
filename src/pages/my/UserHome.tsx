@@ -295,7 +295,7 @@ export default function UserHome() {
   const onSendMessage = () => {
     if (guardLogin()) return;
     if (!targetUserId || isSelf) return;
-    navigation.navigate('messageDetail', { userId: targetUserId });
+    navigation.navigate('messageDetail', { userId: targetUserId, name: shareName, avatar: wqUser?.avatar });
   };
 
   const stats: { num: string | number; label: string; tab?: 'mutual' | 'follow' | 'fans'; onPress?: () => void }[] = [

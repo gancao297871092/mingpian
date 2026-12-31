@@ -16,6 +16,7 @@ import {
 import { goUserHome, navigationRef } from '@/route/navigationRef';
 import { markBbsLinkOpened } from '@/utils/clipboardLink';
 import { useMessageUnreadStore } from '@/store/message';
+import { refreshPrivateMessages } from '@/store/privateMessages';
 import { useUserStore } from '@/store/user';
 
 /**
@@ -192,6 +193,7 @@ function handleNotificationEvent(e: JPushNotificationEvent): void {
     // 前台收到新消息：刷新未读与桌面角标（服务端推送的角标是发送时刻快照，以接口为准）
     useMessageUnreadStore.getState().fetchUnread();
     const params = extractPushParams(e.extras);
+    if (params?.channel === 'privateMsg') refreshPrivateMessages(true);
     showInAppPush({
       title: e.title || '万企佳连',
       content: e.content || '',
